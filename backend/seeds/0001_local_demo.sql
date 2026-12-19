@@ -1,12 +1,13 @@
--- Local-only demo records. Explicitly mark the connection as development:
--- PGOPTIONS='-c app.environment=development' psql "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
--- Both accounts use password123. Never set app.environment=development for production databases.
+-- Local-only demo records. Use psql's stop-on-error mode:
+-- psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
+-- Both accounts use password123; run only against a local development database.
 BEGIN;
 
 DO $$
 BEGIN
-    IF current_setting('app.environment', true) IS DISTINCT FROM 'development' THEN
-        RAISE EXCEPTION 'local demo seed requires app.environment=development';
+    IF current_database() NOT IN ('english_platform', 'english_platform_test')
+       OR current_database() = 'template1' THEN
+        RAISE EXCEPTION 'local demo seed is restricted to named local development databases';
     END IF;
 END;
 $$;
@@ -29,10 +30,7 @@ INSERT INTO app_users (email, display_name, role, password_hash)
 VALUES
     ('step4.teacher@example.com', 'Demo Teacher', 'teacher', '$argon2id$v=19$m=19456,t=2,p=1$ZGVtb3NhbHQ$uN1XbDH5k1bNXJ4kZP6dRvfzGv04COn8xyvjz7ljI3A'),
     ('step3.student@example.com', 'Demo Student', 'student', '$argon2id$v=19$m=19456,t=2,p=1$ZGVtb3NhbHQ$uN1XbDH5k1bNXJ4kZP6dRvfzGv04COn8xyvjz7ljI3A')
-ON CONFLICT (email) DO UPDATE
-SET display_name = EXCLUDED.display_name,
-    password_hash = EXCLUDED.password_hash,
-    is_active = TRUE;
+ON CONFLICT (email) DO NOTHING;
 
 INSERT INTO teacher_profiles (user_id, biography)
 SELECT id, 'Local demo IELTS tutor.' FROM app_users
@@ -50,7 +48,8 @@ FROM app_users WHERE email = 'step4.teacher@example.com' AND role = 'teacher'
 AND NOT EXISTS (
     SELECT 1 FROM courses c
     WHERE c.teacher_id = app_users.id AND c.title = 'IELTS Foundations'
-);
+)
+ON CONFLICT DO NOTHING;
 
 INSERT INTO lessons (course_id, lesson_number, title, objectives, status)
 SELECT c.id, 1, 'Understanding the IELTS Format', 'Identify the four test sections and their timing.', 'published'
