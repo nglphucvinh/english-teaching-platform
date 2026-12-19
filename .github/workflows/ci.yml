@@ -82,8 +82,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          git -c http.extraheader="AUTHORIZATION: bearer ${GH_TOKEN}" \
-            clone "https://github.com/${REPOSITORY}.git" repository
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" repository
           cd repository
           git checkout "${BRANCH}"
 

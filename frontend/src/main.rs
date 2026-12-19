@@ -243,7 +243,12 @@ fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl In
             if !band.is_empty() {
                 match band.parse::<f64>() {
                     Ok(value) if (0.0..=9.0).contains(&value) && (value * 2.0).fract() == 0.0 => {}
-                    _ => { band_error.set("Enter a band from 0 to 9 in 0.5 steps (for example, 6.5).".to_owned()); return; }
+                    _ => {
+                        band_error.set(
+                            "Enter a band from 0 to 9 in 0.5 steps (for example, 6.5).".to_owned(),
+                        );
+                        return;
+                    }
                 }
             }
             saving.set(true);
