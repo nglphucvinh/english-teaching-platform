@@ -225,6 +225,8 @@ fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl In
             let months = duration_months.get().trim().to_owned();
             band_error.set(String::new());
             duration_error.set(String::new());
+            error.set(String::new());
+            message.set(String::new());
             if course_title.is_empty() {
                 error.set("A course title is required.".to_owned());
                 return;
@@ -252,8 +254,6 @@ fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl In
                 }
             }
             saving.set(true);
-            error.set(String::new());
-            message.set(String::new());
             let request = CreateCourseRequest {
                 title: course_title,
                 description: course_description,
