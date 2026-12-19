@@ -19,6 +19,8 @@ docker compose up -d postgres
 
 The backend applies SQLx migrations automatically when it starts. Migrations are stored in `backend/migrations/`.
 
+Set a long, randomly generated `JWT_SECRET` before running outside local development. The backend refuses to start without it unless `APP_ENV=development`; in development mode it generates a temporary secret for the current process.
+
 The current schema includes users, teacher and student profiles, curriculum proposals, approved curricula, courses, lessons, and enrollments.
 
 ## Run the backend
@@ -58,7 +60,14 @@ GET  /api/teacher/courses
 POST /api/teacher/courses
 ```
 
-The Leptos frontend contains the initial teacher course-management screen. It currently accepts a teacher token through a temporary development access field until the frontend login screen is implemented.
+The Leptos frontend contains the teacher course-management screen and the student learning workspace. Student accounts can view their active enrollments and open each course to see its published lesson sequence.
+
+Student course API:
+
+```text
+GET /api/student/courses
+GET /api/student/courses/:course_id
+```
 
 ## Run the frontend
 
@@ -71,7 +80,7 @@ With the backend running on port 3000, start the Leptos browser development serv
 
     trunk serve --open
 
-Run that command from the frontend directory. The browser application is served at http://127.0.0.1:8080. Log in with a user from the authentication API. Teacher accounts are routed to the course-management screen; student accounts receive a placeholder workspace until the student dashboard is implemented.
+Run that command from the frontend directory. The browser application is served at http://127.0.0.1:8080. Log in with a user from the authentication API. Teacher accounts are routed to course management and student accounts are routed to the learning workspace.
 
 ## Check the frontend
 
