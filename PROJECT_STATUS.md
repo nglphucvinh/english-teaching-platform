@@ -3,7 +3,7 @@
 ## English Teaching Platform
 
 **Last updated:** 19 December 2026  
-**Current branch:** `codex/basic-tests-seed-data` (PR #2 open; awaiting merge)
+**Current branch:** `main` (clean; synchronized with `origin/main` at `3807d2d`)  
 **Technology direction:** Full Rust  
 **Current phase:** Backend foundation, authentication, teacher course management, student learning workspace, and CI
 
@@ -200,7 +200,7 @@ Local development test accounts:
 
 These accounts are for the local development database only.
 
-### 7.8 Basic backend tests and local demo seed
+### 7.9 Basic backend tests and local demo seed
 
 - Added unit tests for role authorization, password verification, bearer-token parsing, and valid/invalid registration inputs.
 - Extracted registration input checks into the private `valid_registration` helper so the existing validation behavior can be tested directly.
@@ -213,6 +213,12 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 ```
 
 - The seed has a database-name guard; use only a local development database. The demo accounts use the documented local-only password `password123`.
+
+### 7.10 Course validation and maintenance
+
+- Course creation rejects invalid target bands and durations; target bands use half-band increments and the database enforces the same rule.
+- Teacher course titles are unique per teacher at the database level.
+- Dependency security updates and Renovate configuration are merged.
 
 ## 8. Verification Completed
 
@@ -243,7 +249,7 @@ The following checks have passed:
 - GitHub Actions CI passed on PR #1, including Clippy, tests, WASM checks, and the Trunk production build.
 - Sourcery review findings on PR #1 were addressed and the review passed.
 - `cargo fmt --all -- --check` and `cargo test -p english-platform-backend` passed after adding basic backend unit coverage (5 tests).
-- PR #2 (`https://github.com/nglphucvinh/english-teaching-platform/pull/2`) adds tests and local demo seed data. Initial Sourcery findings were addressed in commit `0ecfaa7`; Sourcery reports success. CI for that follow-up commit was still running at last check.
+- CI, tests, WASM checks, and production Trunk builds are defined in GitHub Actions. The latest merged PRs include backend test and local seed data (#2), dependency security and Renovate updates (#3–#9), CI branch auto-formatting (#10), and course target-band/duration validation (#11).
 
 Health endpoint:
 
@@ -323,7 +329,7 @@ Feature branch: codex/student-course-lesson-screen
 Final feature commit: 3ff921b fix: address student workspace review findings
 ```
 
-The feature branch was pushed and merged. Future work should branch from the updated `main` branch.
+The feature branch was pushed and merged. PR #2 and subsequent PRs through #11 are also merged. The local checkout is clean on `main`, synchronized with `origin/main`; HEAD is `3807d2d` (`Update README.md`). Future work should branch from this updated `main` branch.
 
 ## 12. Next Recommended Work
 
@@ -337,4 +343,4 @@ The next product implementation should build on this foundation:
 6. Add speaking-audio uploads and AI transcription.
 7. Select a production hosting platform and implement CD with protected GitHub environments.
 
-After PR #2 is merged, update this section's Git context and confirm its final CI/Sourcery results before starting new feature work.
+The PR queue through #11 is merged. CI and Sourcery review were completed for the earlier feature PRs; this checkout does not establish the live status of any historical check run. Start the next product feature from `main`. The recommended first feature remains account-management and teacher/admin provisioning, since public signup only creates students and the admin workspace is still a placeholder. Then proceed to course editing/archiving and curriculum proposal workflows, followed by assignments and teacher feedback.
