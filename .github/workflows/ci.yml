@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches:
-      - main
+      - '**'
 
 permissions:
   contents: read
@@ -19,8 +19,46 @@ env:
   JWT_SECRET: ci-only-secret
 
 jobs:
+  auto-format:
+    name: Auto-format Rust
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref_protected != true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: Format Rust files
+        run: cargo fmt --all
+
+      - name: Commit formatting changes
+        shell: bash
+        run: |
+          if git diff --quiet; then
+            echo "Rust formatting is already clean."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u -- '*.rs'
+          git commit -m "chore: auto-format Rust"
+          git push
+
   rust:
     name: Rust and frontend checks
+    needs: auto-format
+    if: always()
     runs-on: ubuntu-latest
 
     services:
@@ -41,6 +79,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          # Re-read the branch after auto-format may have pushed a commit.
+          ref: ${{ github.event_name == 'push' && github.ref_name || github.sha }}
 
       - name: Set up Rust
         uses: actions-rust-lang/setup-rust-toolchain@v2
