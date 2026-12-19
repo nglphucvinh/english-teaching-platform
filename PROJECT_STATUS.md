@@ -5,7 +5,7 @@
 **Last updated:** 19 December 2026  
 **Current branch:** `main`  
 **Technology direction:** Full Rust  
-**Current phase:** Initial backend foundation and authentication
+**Current phase:** Backend foundation, authentication, and frontend login/course management
 
 This document records the project decisions and implementation context established so far.
 
@@ -75,7 +75,10 @@ EnglishTeachingPlatform/
 ├── backend/                 # Axum backend service
 │   ├── migrations/          # SQLx database migrations
 │   └── src/main.rs          # Current API implementation
-├── frontend/                # Leptos WebAssembly frontend shell
+├── frontend/                # Leptos WebAssembly frontend
+│   ├── index.html           # Trunk browser entrypoint
+│   ├── Trunk.toml           # Trunk build configuration
+│   └── src/main.rs          # Login and teacher course UI
 ├── Cargo.toml               # Rust workspace configuration
 ├── Cargo.lock               # Locked Rust dependencies
 ├── docker-compose.yml       # PostgreSQL development service
@@ -162,13 +165,29 @@ GET /api/admin/dashboard
 - Both endpoints require a valid bearer token with the `teacher` role.
 - Course creation validates the title, duration, and IELTS target band.
 - Added a Leptos teacher course-management screen with:
-  - Teacher token access panel for the current development phase.
+  - Authenticated session supplied by the frontend login flow.
   - Course title, description, IELTS target band, and duration fields.
   - Course creation with loading, success, and error states.
   - Course library loading and draft-course display.
   - Responsive styling for desktop and mobile layouts.
 
-The temporary token input will be replaced by the web login flow in a later step.
+### 7.7 Frontend login and browser workflow
+
+- Added a browser login screen calling the authentication API.
+- Stores the JWT in browser local storage.
+- Validates saved sessions on startup.
+- Routes teacher accounts to course management.
+- Shows a temporary signed-in placeholder for student and admin roles.
+- Added sign-out and invalid-session handling.
+- Added Trunk configuration and the browser HTML entrypoint.
+- Trunk was installed locally for development.
+
+Local development test accounts:
+
+- Teacher: step4.teacher@example.com / password123
+- Student: step3.student@example.com / password123
+
+These accounts are for the local development database only.
 
 ## 8. Verification Completed
 
@@ -183,6 +202,8 @@ The following checks have passed:
 - Frontend compilation for `wasm32-unknown-unknown`.
 - Rust formatting check.
 - Database migration application.
+- Trunk frontend bundle build.
+- Trunk server HTTP smoke test at http://127.0.0.1:8080 returning 200 OK.
 - Database-backed health endpoint.
 - Student registration.
 - Student login.
@@ -231,6 +252,13 @@ Check the frontend:
 cargo check -p english-platform-frontend --target wasm32-unknown-unknown
 ```
 
+Run the frontend browser server:
+
+```bash
+cd frontend
+trunk serve --open
+```
+
 Format the workspace:
 
 ```bash
@@ -239,23 +267,22 @@ cargo fmt --all
 
 ## 10. Current Git Context
 
-The last committed implementation before the authentication work was:
+The last committed implementation is:
 
 ```text
 e2d7667 Implement initial Rust database integration
 ```
 
-The authentication implementation and this status document are currently uncommitted changes. They should be reviewed, committed, and pushed when the user requests it.
+The authentication, frontend login, Trunk workflow, and documentation changes are currently uncommitted. They should be reviewed, committed, and pushed when the user requests it.
 
 ## 11. Next Recommended Work
 
 The next product implementation should build on this foundation:
 
 1. Add proper account-management and teacher/admin provisioning workflows.
-2. Add frontend authentication screens.
-3. Add course editing, archiving, and curriculum proposal workflows.
-4. Build student course and lesson screens.
-5. Add assignments, submissions, and teacher feedback.
-6. Add IELTS exams and mock exams.
-7. Add calendar events and Google Meet links.
-8. Add speaking-audio uploads and AI transcription.
+2. Add course editing, archiving, and curriculum proposal workflows.
+3. Build student course and lesson screens.
+4. Add assignments, submissions, and teacher feedback.
+5. Add IELTS exams and mock exams.
+6. Add calendar events and Google Meet links.
+7. Add speaking-audio uploads and AI transcription.

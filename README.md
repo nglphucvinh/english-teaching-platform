@@ -60,10 +60,21 @@ POST /api/teacher/courses
 
 The Leptos frontend contains the initial teacher course-management screen. It currently accepts a teacher token through a temporary development access field until the frontend login screen is implemented.
 
+## Run the frontend
+
+Install Trunk once if it is not already available:
+
+    cargo install trunk
+    rustup target add wasm32-unknown-unknown
+
+With the backend running on port 3000, start the Leptos browser development server:
+
+    trunk serve --open
+
+Run that command from the frontend directory. The browser application is served at http://127.0.0.1:8080. Log in with a user from the authentication API. Teacher accounts are routed to the course-management screen; student accounts receive a placeholder workspace until the student dashboard is implemented.
+
 ## Check the frontend
 
 ```bash
 cargo check -p english-platform-frontend --target wasm32-unknown-unknown
 ```
-
-The Leptos serving workflow will be added after the initial application shell and routing are confirmed.

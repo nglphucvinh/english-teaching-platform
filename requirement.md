@@ -156,7 +156,15 @@ The following do not need to be installed for the initial MVP:
 - Payment-provider SDKs.
 - AI pronunciation-scoring tools.
 
-## 7. Setup Order
+## 7. Browser development server
+
+The current CSR frontend uses Trunk:
+
+    cargo install trunk
+    cd frontend
+    trunk serve --open
+
+## 8. Setup Order
 
 1. Install `rustup` and the stable Rust toolchain.
 2. Add the `wasm32-unknown-unknown` target.
@@ -167,4 +175,3 @@ The following do not need to be installed for the initial MVP:
 7. Add application dependencies to `Cargo.toml`.
 8. Create the first database migration.
 9. Build the initial health-check endpoint and web shell.
-
