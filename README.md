@@ -30,6 +30,24 @@ The health endpoint is available at `http://localhost:3000/api/health`.
 
 It verifies both the backend process and its PostgreSQL connection.
 
+## Authentication
+
+Public student registration:
+
+```bash
+curl -X POST http://localhost:3000/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"student@example.com","password":"password123","display_name":"Example Student"}'
+```
+
+The response contains a bearer token. Send it to protected endpoints with:
+
+```text
+Authorization: Bearer <token>
+```
+
+The MVP creates public registrations with the `student` role. Teacher and admin roles are stored in the database and are not selectable during public registration.
+
 ## Check the frontend
 
 ```bash

@@ -1,12 +1,58 @@
-use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
-use serde::Serialize;
-use sqlx::{PgPool, postgres::PgPoolOptions};
-use std::net::SocketAddr;
+use argon2::{
+    Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
+    password_hash::{SaltString, rand_core::OsRng},
+};
+use axum::{
+    Json, Router,
+    body::Body,
+    extract::{Extension, State},
+    http::{HeaderMap, Request, StatusCode, header::AUTHORIZATION},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
+use serde::{Deserialize, Serialize};
+use sqlx::{FromRow, PgPool, postgres::PgPoolOptions};
+use std::{
+    net::SocketAddr,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 #[derive(Clone)]
 struct AppState {
     database: PgPool,
+    jwt_secret: String,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct UserRow {
+    id: i64,
+    email: String,
+    display_name: String,
+    role: String,
+    is_active: bool,
+    password_hash: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct AuthenticatedUser {
+    id: i64,
+    email: String,
+    display_name: String,
+    role: String,
+}
+
+impl From<UserRow> for AuthenticatedUser {
+    fn from(user: UserRow) -> Self {
+        Self {
+            id: user.id,
+            email: user.email,
+            display_name: user.display_name,
+            role: user.role,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -14,6 +60,58 @@ struct HealthResponse {
     status: &'static str,
     service: &'static str,
     database: &'static str,
+}
+
+#[derive(Debug, Deserialize)]
+struct RegisterRequest {
+    email: String,
+    password: String,
+    display_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct LoginRequest {
+    email: String,
+    password: String,
+}
+
+#[derive(Debug, Serialize)]
+struct PublicUser {
+    id: i64,
+    email: String,
+    display_name: String,
+    role: String,
+}
+
+impl From<AuthenticatedUser> for PublicUser {
+    fn from(user: AuthenticatedUser) -> Self {
+        Self {
+            id: user.id,
+            email: user.email,
+            display_name: user.display_name,
+            role: user.role,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct AuthResponse {
+    token: String,
+    user: PublicUser,
+}
+
+#[derive(Debug, Serialize)]
+struct RoleResponse {
+    message: &'static str,
+    user: PublicUser,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Claims {
+    sub: String,
+    email: String,
+    role: String,
+    exp: usize,
 }
 
 async fn health(State(state): State<AppState>) -> Result<Json<HealthResponse>, StatusCode> {
@@ -32,6 +130,238 @@ async fn health(State(state): State<AppState>) -> Result<Json<HealthResponse>, S
     }))
 }
 
+async fn register(
+    State(state): State<AppState>,
+    Json(payload): Json<RegisterRequest>,
+) -> Result<(StatusCode, Json<AuthResponse>), StatusCode> {
+    let email = payload.email.trim().to_lowercase();
+    let display_name = payload.display_name.trim().to_owned();
+
+    if !email.contains('@') || display_name.is_empty() || payload.password.len() < 8 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    let password_hash = hash_password(&payload.password).map_err(|error| {
+        tracing::error!(%error, "password hashing failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    let user = sqlx::query_as::<_, UserRow>(
+        "INSERT INTO app_users (email, display_name, role, password_hash) \
+         VALUES ($1, $2, 'student', $3) \
+         RETURNING id, email, display_name, role, is_active, password_hash",
+    )
+    .bind(email)
+    .bind(display_name)
+    .bind(password_hash)
+    .fetch_one(&state.database)
+    .await
+    .map_err(|error| {
+        tracing::warn!(%error, "user registration failed");
+        StatusCode::CONFLICT
+    })?;
+
+    let authenticated_user: AuthenticatedUser = user.into();
+    let token = create_token(&authenticated_user, &state.jwt_secret)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(AuthResponse {
+            token,
+            user: authenticated_user.into(),
+        }),
+    ))
+}
+
+async fn login(
+    State(state): State<AppState>,
+    Json(payload): Json<LoginRequest>,
+) -> Result<Json<AuthResponse>, StatusCode> {
+    let email = payload.email.trim().to_lowercase();
+    let user = sqlx::query_as::<_, UserRow>(
+        "SELECT id, email, display_name, role, is_active, password_hash \
+         FROM app_users WHERE email = $1",
+    )
+    .bind(email)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "user lookup failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?
+    .ok_or(StatusCode::UNAUTHORIZED)?;
+
+    if !user.is_active {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    let password_hash = user
+        .password_hash
+        .as_deref()
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    verify_password(&payload.password, password_hash).map_err(|error| {
+        tracing::warn!(%error, "password verification failed");
+        StatusCode::UNAUTHORIZED
+    })?;
+
+    sqlx::query("UPDATE app_users SET last_login_at = NOW() WHERE id = $1")
+        .bind(user.id)
+        .execute(&state.database)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "failed to update last login time");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+    let authenticated_user: AuthenticatedUser = user.into();
+    let token = create_token(&authenticated_user, &state.jwt_secret)?;
+
+    Ok(Json(AuthResponse {
+        token,
+        user: authenticated_user.into(),
+    }))
+}
+
+async fn current_user(Extension(user): Extension<AuthenticatedUser>) -> Json<PublicUser> {
+    Json(user.into())
+}
+
+async fn student_dashboard(
+    Extension(user): Extension<AuthenticatedUser>,
+) -> Result<Json<RoleResponse>, StatusCode> {
+    require_role(&user, "student")?;
+    Ok(Json(RoleResponse {
+        message: "student access granted",
+        user: user.into(),
+    }))
+}
+
+async fn teacher_dashboard(
+    Extension(user): Extension<AuthenticatedUser>,
+) -> Result<Json<RoleResponse>, StatusCode> {
+    require_role(&user, "teacher")?;
+    Ok(Json(RoleResponse {
+        message: "teacher access granted",
+        user: user.into(),
+    }))
+}
+
+async fn admin_dashboard(
+    Extension(user): Extension<AuthenticatedUser>,
+) -> Result<Json<RoleResponse>, StatusCode> {
+    require_role(&user, "admin")?;
+    Ok(Json(RoleResponse {
+        message: "admin access granted",
+        user: user.into(),
+    }))
+}
+
+async fn auth_middleware(
+    State(state): State<AppState>,
+    mut request: Request<Body>,
+    next: Next,
+) -> Response {
+    let authentication_result = match bearer_token(request.headers()) {
+        Some(value) => authenticate_token(&state, value).await,
+        None => Err(StatusCode::UNAUTHORIZED),
+    };
+    let user = match authentication_result {
+        Ok(user) => user,
+        Err(status) => return status.into_response(),
+    };
+
+    request.extensions_mut().insert(user);
+    next.run(request).await
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+}
+
+async fn authenticate_token(
+    state: &AppState,
+    token: &str,
+) -> Result<AuthenticatedUser, StatusCode> {
+    let token_data = decode::<Claims>(
+        token,
+        &DecodingKey::from_secret(state.jwt_secret.as_bytes()),
+        &Validation::new(Algorithm::HS256),
+    )
+    .map_err(|_| StatusCode::UNAUTHORIZED)?;
+
+    let user_id = token_data
+        .claims
+        .sub
+        .parse::<i64>()
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+
+    let user = sqlx::query_as::<_, UserRow>(
+        "SELECT id, email, display_name, role, is_active, password_hash \
+         FROM app_users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .ok_or(StatusCode::UNAUTHORIZED)?;
+
+    if !user.is_active {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    Ok(user.into())
+}
+
+fn require_role(user: &AuthenticatedUser, expected_role: &str) -> Result<(), StatusCode> {
+    if user.role == expected_role {
+        Ok(())
+    } else {
+        Err(StatusCode::FORBIDDEN)
+    }
+}
+
+fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error> {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map(|hash| hash.to_string())
+}
+
+fn verify_password(
+    password: &str,
+    password_hash: &str,
+) -> Result<(), argon2::password_hash::Error> {
+    let parsed_hash = PasswordHash::new(password_hash)?;
+    Argon2::default().verify_password(password.as_bytes(), &parsed_hash)
+}
+
+fn create_token(user: &AuthenticatedUser, secret: &str) -> Result<String, StatusCode> {
+    let expiration = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .as_secs()
+        .saturating_add(24 * 60 * 60) as usize;
+    let claims = Claims {
+        sub: user.id.to_string(),
+        email: user.email.clone(),
+        role: user.role.clone(),
+        exp: expiration,
+    };
+
+    encode(
+        &Header::default(),
+        &claims,
+        &EncodingKey::from_secret(secret.as_bytes()),
+    )
+    .map_err(|error| {
+        tracing::error!(%error, "token creation failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
@@ -40,6 +370,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://english_platform:english_platform_dev@localhost:5432/english_platform"
             .to_owned()
+    });
+    let jwt_secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| {
+        tracing::warn!("JWT_SECRET is not set; using an insecure development secret");
+        "development-only-change-me".to_owned()
     });
     let database = PgPoolOptions::new()
         .max_connections(5)
@@ -51,9 +385,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     tracing::info!("database connected and migrations applied");
 
+    let app_state = AppState {
+        database,
+        jwt_secret,
+    };
+    let protected_routes = Router::new()
+        .route("/api/auth/me", get(current_user))
+        .route("/api/student/dashboard", get(student_dashboard))
+        .route("/api/teacher/dashboard", get(teacher_dashboard))
+        .route("/api/admin/dashboard", get(admin_dashboard))
+        .layer(middleware::from_fn_with_state(
+            app_state.clone(),
+            auth_middleware,
+        ));
     let app = Router::new()
         .route("/api/health", get(health))
-        .with_state(AppState { database })
+        .route("/api/auth/register", post(register))
+        .route("/api/auth/login", post(login))
+        .merge(protected_routes)
+        .with_state(app_state)
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http());
 
