@@ -25,11 +25,13 @@ The current schema includes users, teacher and student profiles, curriculum prop
 
 ## Run the backend
 
+Start the backend from the repository root after PostgreSQL is ready. For local development, set `APP_ENV=development`; this allows the backend to generate a temporary JWT secret when `JWT_SECRET` is unset. The default database URL matches the PostgreSQL credentials in `docker-compose.yml`.
+
 ```bash
-cargo run -p english-platform-backend
+APP_ENV=development cargo run -p english-platform-backend
 ```
 
-The health endpoint is available at `http://localhost:3000/api/health`.
+Keep this terminal open while using the frontend. The health endpoint is available at `http://localhost:3000/api/health` and verifies both the backend process and its PostgreSQL connection.
 
 It verifies both the backend process and its PostgreSQL connection.
 
@@ -76,11 +78,14 @@ Install Trunk once if it is not already available:
     cargo install trunk
     rustup target add wasm32-unknown-unknown
 
-With the backend running on port 3000, start the Leptos browser development server:
+In a separate terminal, start the Leptos browser development server:
 
-    trunk serve --open
+```bash
+cd frontend
+trunk serve --open
+```
 
-Run that command from the frontend directory. The browser application is served at http://127.0.0.1:8080. Log in with a user from the authentication API. Teacher accounts are routed to course management and student accounts are routed to the learning workspace.
+Keep this terminal open too. The browser application is served at http://127.0.0.1:8080 and calls the backend on port 3000. Log in with a user from the authentication API. Teacher accounts are routed to course management and student accounts are routed to the learning workspace. Stop either server with `Ctrl+C` in its terminal.
 
 ## Check the frontend
 
