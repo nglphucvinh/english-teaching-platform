@@ -106,6 +106,24 @@ struct RoleResponse {
     user: PublicUser,
 }
 
+#[derive(Debug, Deserialize)]
+struct CreateCourseRequest {
+    title: String,
+    description: String,
+    target_band: Option<String>,
+    duration_months: Option<i32>,
+}
+
+#[derive(Debug, Serialize, FromRow, Clone)]
+struct CourseResponse {
+    id: i64,
+    title: String,
+    description: String,
+    target_band: Option<String>,
+    duration_months: Option<i32>,
+    status: String,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct Claims {
     sub: String,
@@ -256,6 +274,76 @@ async fn admin_dashboard(
     }))
 }
 
+async fn list_teacher_courses(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<CourseResponse>>, StatusCode> {
+    require_role(&user, "teacher")?;
+
+    let courses = sqlx::query_as::<_, CourseResponse>(
+        "SELECT id, title, description, target_band::text AS target_band, \
+                duration_months, status \
+         FROM courses WHERE teacher_id = $1 ORDER BY created_at DESC",
+    )
+    .bind(user.id)
+    .fetch_all(&state.database)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "failed to list teacher courses");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    Ok(Json(courses))
+}
+
+async fn create_teacher_course(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Json(payload): Json<CreateCourseRequest>,
+) -> Result<(StatusCode, Json<CourseResponse>), StatusCode> {
+    require_role(&user, "teacher")?;
+
+    let title = payload.title.trim().to_owned();
+    let description = payload.description.trim().to_owned();
+    if title.is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    if payload.duration_months.is_some_and(|months| months <= 0) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    if let Some(target_band) = &payload.target_band {
+        let band = target_band
+            .parse::<f64>()
+            .map_err(|_| StatusCode::BAD_REQUEST)?;
+        if !(0.0..=9.0).contains(&band) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    }
+
+    let course = sqlx::query_as::<_, CourseResponse>(
+        "INSERT INTO courses \
+            (teacher_id, title, description, target_band, duration_months, status) \
+         VALUES ($1, $2, $3, CAST($4 AS NUMERIC), $5, 'draft') \
+         RETURNING id, title, description, target_band::text AS target_band, \
+                   duration_months, status",
+    )
+    .bind(user.id)
+    .bind(title)
+    .bind(description)
+    .bind(payload.target_band)
+    .bind(payload.duration_months)
+    .fetch_one(&state.database)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "failed to create teacher course");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    Ok((StatusCode::CREATED, Json(course)))
+}
+
 async fn auth_middleware(
     State(state): State<AppState>,
     mut request: Request<Body>,
@@ -393,6 +481,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/auth/me", get(current_user))
         .route("/api/student/dashboard", get(student_dashboard))
         .route("/api/teacher/dashboard", get(teacher_dashboard))
+        .route(
+            "/api/teacher/courses",
+            get(list_teacher_courses).post(create_teacher_course),
+        )
         .route("/api/admin/dashboard", get(admin_dashboard))
         .layer(middleware::from_fn_with_state(
             app_state.clone(),

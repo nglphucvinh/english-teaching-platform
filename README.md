@@ -9,6 +9,7 @@ Full Rust web platform for an IELTS tutor and adult students.
 - `docker-compose.yml` — PostgreSQL development service for OrbStack/Docker.
 - `BRD.md` — business requirements.
 - `requirement.md` — machine and development requirements.
+- `PROJECT_STATUS.md` — current project decisions, implementation status, and working context.
 
 ## Run PostgreSQL
 
@@ -47,6 +48,17 @@ Authorization: Bearer <token>
 ```
 
 The MVP creates public registrations with the `student` role. Teacher and admin roles are stored in the database and are not selectable during public registration.
+
+## Teacher course API
+
+The teacher course-management API requires a bearer token for a user with the `teacher` role:
+
+```text
+GET  /api/teacher/courses
+POST /api/teacher/courses
+```
+
+The Leptos frontend contains the initial teacher course-management screen. It currently accepts a teacher token through a temporary development access field until the frontend login screen is implemented.
 
 ## Check the frontend
 
