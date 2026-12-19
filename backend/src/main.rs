@@ -46,6 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .connect(&database_url)
         .await?;
 
+    // Migrations are embedded into the backend binary and applied on startup.
     sqlx::migrate!("./migrations").run(&database).await?;
 
     tracing::info!("database connected and migrations applied");

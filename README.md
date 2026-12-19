@@ -16,7 +16,9 @@ Full Rust web platform for an IELTS tutor and adult students.
 docker compose up -d postgres
 ```
 
-The backend applies SQLx migrations automatically when it starts. The first migration is stored in `backend/migrations/`.
+The backend applies SQLx migrations automatically when it starts. Migrations are stored in `backend/migrations/`.
+
+The current schema includes users, teacher and student profiles, curriculum proposals, approved curricula, courses, lessons, and enrollments.
 
 ## Run the backend
 
