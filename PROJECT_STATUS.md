@@ -5,7 +5,7 @@
 **Last updated:** 19 December 2026  
 **Current branch:** `main`  
 **Technology direction:** Full Rust  
-**Current phase:** Backend foundation, authentication, and frontend login/course management
+**Current phase:** Backend foundation, authentication, frontend login/course management, and CI
 
 This document records the project decisions and implementation context established so far.
 
@@ -226,7 +226,22 @@ Expected response:
 {"status":"ok","service":"english-platform-backend","database":"ok"}
 ```
 
-## 9. Development Commands
+## 9. GitHub Actions CI
+
+Added `.github/workflows/ci.yml`. It runs for pull requests and pushes to `main` and currently:
+
+- Starts a PostgreSQL 18 test service.
+- Checks Rust formatting with `cargo fmt --all -- --check`.
+- Runs Clippy with warnings treated as errors.
+- Runs `cargo test --workspace`.
+- Checks the frontend for `wasm32-unknown-unknown`.
+- Builds the frontend with `trunk build --release`.
+- Uploads the built frontend as a workflow artifact.
+- Caches Rust dependencies and cancels superseded runs for the same ref.
+
+The CI workflow has been validated locally with formatting, Clippy, workspace tests, the WASM check, and the Trunk production build. Continuous deployment is not implemented yet because the production hosting platform has not been selected.
+
+## 10. Development Commands
 
 Start PostgreSQL:
 
@@ -265,7 +280,7 @@ Format the workspace:
 cargo fmt --all
 ```
 
-## 10. Current Git Context
+## 11. Current Git Context
 
 The last committed implementation is:
 
@@ -273,9 +288,9 @@ The last committed implementation is:
 e2d7667 Implement initial Rust database integration
 ```
 
-The authentication, frontend login, Trunk workflow, and documentation changes are currently uncommitted. They should be reviewed, committed, and pushed when the user requests it.
+The authentication, frontend login, Trunk workflow, GitHub Actions CI, and documentation changes are currently uncommitted. They should be reviewed, committed, and pushed when the user requests it.
 
-## 11. Next Recommended Work
+## 12. Next Recommended Work
 
 The next product implementation should build on this foundation:
 
@@ -286,3 +301,4 @@ The next product implementation should build on this foundation:
 5. Add IELTS exams and mock exams.
 6. Add calendar events and Google Meet links.
 7. Add speaking-audio uploads and AI transcription.
+8. Select a production hosting platform and implement CD with protected GitHub environments.
