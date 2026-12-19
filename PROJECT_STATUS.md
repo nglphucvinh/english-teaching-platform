@@ -177,7 +177,8 @@ GET /api/admin/dashboard
 - Stores the JWT in browser local storage.
 - Validates saved sessions on startup.
 - Routes teacher accounts to course management.
-- Shows a temporary signed-in placeholder for student and admin roles.
+- Routes student accounts to the student course and lesson workspace.
+- Keeps a signed-in placeholder for admin accounts until the admin workspace is implemented.
 - Added sign-out and invalid-session handling.
 - Added Trunk configuration and the browser HTML entrypoint.
 - Trunk was installed locally for development.
@@ -213,6 +214,7 @@ The following checks have passed:
 - Unauthenticated protected request returning `401`.
 - Teacher course creation and listing.
 - Student access to the teacher course endpoint returning `403`.
+- Student course listing and enrolled-course access are available through `/api/student/courses` and `/api/student/courses/:course_id`.
 
 Health endpoint:
 
@@ -296,8 +298,7 @@ The next product implementation should build on this foundation:
 
 1. Add proper account-management and teacher/admin provisioning workflows.
 2. Add course editing, archiving, and curriculum proposal workflows.
-3. Build student course and lesson screens.
-4. Add assignments, submissions, and teacher feedback.
+3. Add assignments, submissions, and teacher feedback.
 5. Add IELTS exams and mock exams.
 6. Add calendar events and Google Meet links.
 7. Add speaking-audio uploads and AI transcription.

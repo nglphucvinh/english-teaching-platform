@@ -5,7 +5,7 @@ use argon2::{
 use axum::{
     Json, Router,
     body::Body,
-    extract::{Extension, State},
+    extract::{Extension, Path, State},
     http::{HeaderMap, Request, StatusCode, header::AUTHORIZATION},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -122,6 +122,32 @@ struct CourseResponse {
     target_band: Option<String>,
     duration_months: Option<i32>,
     status: String,
+}
+
+#[derive(Debug, Serialize, FromRow, Clone)]
+struct StudentCourseResponse {
+    id: i64,
+    title: String,
+    description: String,
+    target_band: Option<String>,
+    duration_months: Option<i32>,
+    status: String,
+    lesson_count: i64,
+}
+
+#[derive(Debug, Serialize, FromRow, Clone)]
+struct StudentLessonResponse {
+    id: i64,
+    lesson_number: i32,
+    title: String,
+    objectives: String,
+    status: String,
+}
+
+#[derive(Debug, Serialize)]
+struct StudentCourseDetailResponse {
+    course: StudentCourseResponse,
+    lessons: Vec<StudentLessonResponse>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -344,6 +370,74 @@ async fn create_teacher_course(
     Ok((StatusCode::CREATED, Json(course)))
 }
 
+async fn list_student_courses(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<StudentCourseResponse>>, StatusCode> {
+    require_role(&user, "student")?;
+
+    let courses = sqlx::query_as::<_, StudentCourseResponse>(
+        "SELECT c.id, c.title, c.description, c.target_band::text AS target_band, \
+                c.duration_months, c.status, COUNT(l.id)::bigint AS lesson_count \
+         FROM courses c \
+         INNER JOIN enrollments e ON e.course_id = c.id \
+         LEFT JOIN lessons l ON l.course_id = c.id AND l.status = 'published' \
+         WHERE e.student_id = $1 AND e.status = 'active' \
+         GROUP BY c.id ORDER BY e.enrolled_at DESC",
+    )
+    .bind(user.id)
+    .fetch_all(&state.database)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "failed to list student courses");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    Ok(Json(courses))
+}
+
+async fn get_student_course(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path(course_id): Path<i64>,
+) -> Result<Json<StudentCourseDetailResponse>, StatusCode> {
+    require_role(&user, "student")?;
+
+    let course = sqlx::query_as::<_, StudentCourseResponse>(
+        "SELECT c.id, c.title, c.description, c.target_band::text AS target_band, \
+                c.duration_months, c.status, COUNT(l.id)::bigint AS lesson_count \
+         FROM courses c \
+         INNER JOIN enrollments e ON e.course_id = c.id \
+         LEFT JOIN lessons l ON l.course_id = c.id AND l.status = 'published' \
+         WHERE c.id = $1 AND e.student_id = $2 AND e.status = 'active' \
+         GROUP BY c.id",
+    )
+    .bind(course_id)
+    .bind(user.id)
+    .fetch_optional(&state.database)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "failed to load student course");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?
+    .ok_or(StatusCode::NOT_FOUND)?;
+
+    let lessons = sqlx::query_as::<_, StudentLessonResponse>(
+        "SELECT id, lesson_number, title, objectives, status \
+         FROM lessons WHERE course_id = $1 AND status = 'published' \
+         ORDER BY lesson_number",
+    )
+    .bind(course_id)
+    .fetch_all(&state.database)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "failed to load student lessons");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    Ok(Json(StudentCourseDetailResponse { course, lessons }))
+}
+
 async fn auth_middleware(
     State(state): State<AppState>,
     mut request: Request<Body>,
@@ -480,6 +574,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let protected_routes = Router::new()
         .route("/api/auth/me", get(current_user))
         .route("/api/student/dashboard", get(student_dashboard))
+        .route("/api/student/courses", get(list_student_courses))
+        .route("/api/student/courses/{course_id}", get(get_student_course))
         .route("/api/teacher/dashboard", get(teacher_dashboard))
         .route(
             "/api/teacher/courses",

@@ -30,6 +30,19 @@ button:disabled { cursor: wait; opacity: .65; } .content-grid { display: grid; g
 .course-meta { justify-content: flex-start; color: #475569; font-size: 13px; } .empty-state { border: 1px dashed #cbd5e1; border-radius: 12px; padding: 30px 18px; color: #64748b; text-align: center; }
 .success-message, .error-message { margin: 20px 0 0; border-radius: 10px; padding: 12px 14px; } .success-message { color: #166534; background: #dcfce7; } .error-message { color: #991b1b; background: #fee2e2; }
 .user-summary { color: #5b6b82; font-size: 14px; } @media (max-width: 760px) { .page-shell { padding: 28px 16px 48px; } .page-header { align-items: stretch; flex-direction: column; } .content-grid { grid-template-columns: 1fr; } }
+.student-grid { display: grid; grid-template-columns: minmax(260px, .8fr) minmax(360px, 1.2fr); gap: 24px; }
+.student-course-list { display: grid; gap: 12px; }
+.student-course-card { width: 100%; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; color: inherit; background: #fff; text-align: left; cursor: pointer; }
+.student-course-card:hover, .student-course-card.selected { border-color: #14b8a6; box-shadow: 0 0 0 3px #14b8a41a; }
+.student-course-card h3 { margin-bottom: 8px; }
+.student-course-card p { margin-bottom: 12px; color: #64748b; line-height: 1.5; }
+.lesson-list { display: grid; gap: 10px; margin-top: 20px; }
+.lesson-item { display: grid; grid-template-columns: 38px 1fr; gap: 12px; align-items: start; border-top: 1px solid #e2e8f0; padding: 14px 0 4px; }
+.lesson-number { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; color: #0f766e; background: #ccfbf1; font-size: 13px; font-weight: 800; }
+.lesson-item h3 { margin-bottom: 5px; }
+.lesson-item p { margin-bottom: 0; color: #64748b; line-height: 1.5; }
+.detail-placeholder { display: grid; min-height: 250px; place-items: center; border: 1px dashed #cbd5e1; border-radius: 12px; padding: 24px; color: #64748b; text-align: center; }
+@media (max-width: 760px) { .student-grid { grid-template-columns: 1fr; } }
 "#;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -61,6 +74,19 @@ struct Course {
     target_band: Option<String>,
     duration_months: Option<i32>,
     status: String,
+    #[serde(default)]
+    lesson_count: i64,
+}
+#[derive(Debug, Clone, Deserialize)]
+struct StudentCourseDetail {
+    course: Course,
+    lessons: Vec<StudentLesson>,
+}
+#[derive(Debug, Clone, Deserialize)]
+struct StudentLesson {
+    lesson_number: i32,
+    title: String,
+    objectives: String,
 }
 #[derive(Debug, Serialize)]
 struct CreateCourseRequest {
@@ -265,6 +291,85 @@ fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl In
 }
 
 #[component]
+fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView {
+    let token = session.token;
+    let courses = RwSignal::new(Vec::<Course>::new());
+    let selected_course = RwSignal::new(None::<StudentCourseDetail>);
+    let loading = RwSignal::new(true);
+    let detail_loading = RwSignal::new(false);
+    let error = RwSignal::new(String::new());
+
+    {
+        let token = token.clone();
+        spawn_local(async move {
+            let result = Request::get(&format!("{API_BASE_URL}/api/student/courses"))
+                .header("Authorization", &format!("Bearer {token}"))
+                .send()
+                .await;
+            match result {
+                Ok(response) if response.ok() => match response.json::<Vec<Course>>().await {
+                    Ok(items) => courses.set(items),
+                    Err(_) => error.set("The course response could not be read.".to_owned()),
+                },
+                Ok(response) if response.status() == 401 => {
+                    clear_token();
+                    on_logout.run(());
+                }
+                Ok(_) | Err(_) => error.set("Could not load your courses.".to_owned()),
+            }
+            loading.set(false);
+        });
+    }
+
+    let open_course = Callback::new({
+        let token = token.clone();
+        move |course_id: i64| {
+            detail_loading.set(true);
+            error.set(String::new());
+            let token = token.clone();
+            spawn_local(async move {
+                let result =
+                    Request::get(&format!("{API_BASE_URL}/api/student/courses/{course_id}"))
+                        .header("Authorization", &format!("Bearer {token}"))
+                        .send()
+                        .await;
+                match result {
+                    Ok(response) if response.ok() => match response
+                        .json::<StudentCourseDetail>()
+                        .await
+                    {
+                        Ok(detail) => selected_course.set(Some(detail)),
+                        Err(_) => error.set("The lesson response could not be read.".to_owned()),
+                    },
+                    Ok(response) if response.status() == 401 => {
+                        clear_token();
+                        on_logout.run(());
+                    }
+                    Ok(response) if response.status() == 404 => {
+                        error.set("You are no longer enrolled in this course.".to_owned())
+                    }
+                    Ok(_) | Err(_) => error.set("Could not load this course.".to_owned()),
+                }
+                detail_loading.set(false);
+            });
+        }
+    });
+
+    view! { <main class="page-shell">
+        <header class="page-header"><div><p class="eyebrow">"Student workspace"</p><h1>"Your learning journey"</h1><p class="subtitle">"Pick up where you left off and work through your published lessons."</p><p class="user-summary">{format!("Signed in as {}", session.user.email)}</p></div><div><span class="status-pill">"IELTS"</span><button class="secondary-button" on:click=move |_| { clear_token(); on_logout.run(()); } >"Sign out"</button></div></header>
+        <div class="student-grid">
+            <section class="card"><div class="section-heading"><div><p class="eyebrow">"My courses"</p><h2>"Course library"</h2></div><span class="count-label">{move || courses.get().len()}</span></div>
+                {move || if loading.get() { view! { <div class="empty-state">"Loading your courses..."</div> }.into_any() } else if courses.get().is_empty() { view! { <div class="empty-state">"You do not have an active enrollment yet. Your teacher will add your course here."</div> }.into_any() } else { view! { <div class="student-course-list">{move || courses.get().into_iter().map(|course| { let id = course.id; let band = course.target_band.clone().unwrap_or_else(|| "Not set".to_owned()); let duration = course.duration_months.map(|m| format!("{m} months")).unwrap_or_else(|| "Flexible duration".to_owned()); let open_course = open_course.clone(); view! { <button class="student-course-card" on:click=move |_| open_course.run(id)><h3>{course.title}</h3><p>{course.description}</p><div class="course-meta"><span>{format!("Band {band}")}</span><span>{duration}</span></div></button> } }).collect_view()}</div> }.into_any() }}
+            </section>
+            <section class="card"><div class="section-heading"><div><p class="eyebrow">"Course overview"</p><h2>{move || selected_course.get().map(|detail| detail.course.title).unwrap_or_else(|| "Select a course".to_owned())}</h2></div></div>
+                {move || if detail_loading.get() { view! { <div class="detail-placeholder">"Loading lessons..."</div> }.into_any() } else if let Some(detail) = selected_course.get() { view! { <div><p class="subtitle">{detail.course.description}</p><div class="course-meta"><span>{format!("{} published lessons", detail.course.lesson_count)}</span><span>{format!("Status: {}", detail.course.status)}</span></div>{if detail.lessons.is_empty() { view! { <div class="empty-state" style="margin-top:20px;">"Your teacher has not published any lessons yet."</div> }.into_any() } else { view! { <div class="lesson-list">{detail.lessons.into_iter().map(|lesson| view! { <article class="lesson-item"><span class="lesson-number">{lesson.lesson_number}</span><div><h3>{lesson.title}</h3><p>{lesson.objectives}</p></div></article> }).collect_view()}</div> }.into_any() }}</div> }.into_any() } else { view! { <div class="detail-placeholder">"Choose a course to see its lesson sequence and objectives."</div> }.into_any() }}
+            </section>
+        </div>
+        <Show when=move || !error.get().is_empty()><p class="error-message">{move || error.get()}</p></Show>
+    </main> }
+}
+
+#[component]
 fn UnsupportedRole(session: Session, on_logout: Callback<()>) -> impl IntoView {
     view! { <main class="auth-shell"><section class="auth-card"><p class="eyebrow">"Signed in"</p><h1>{format!("Hello, {}", session.user.display_name)}</h1><p class="subtitle">{format!("The {} workspace is coming next in the MVP.", session.user.role)}</p><button class="secondary-button" on:click=move |_| { clear_token(); on_logout.run(()); }>"Sign out"</button></section></main> }
 }
@@ -298,7 +403,7 @@ fn App() -> impl IntoView {
     }
     let on_login = Callback::new(move |new_session: Session| session.set(Some(new_session)));
     let on_logout = Callback::new(move |_: ()| session.set(None));
-    view! { <style>{STYLES}</style>{move || if checking_session.get() { view! { <main class="auth-shell"><p>"Checking your session..."</p></main> }.into_any() } else if let Some(current) = session.get() { if current.user.role == "teacher" { view! { <TeacherCourseManagement session=current on_logout=on_logout /> }.into_any() } else { view! { <UnsupportedRole session=current on_logout=on_logout /> }.into_any() } } else { view! { <LoginScreen on_login=on_login /> }.into_any() }} }
+    view! { <style>{STYLES}</style>{move || if checking_session.get() { view! { <main class="auth-shell"><p>"Checking your session..."</p></main> }.into_any() } else if let Some(current) = session.get() { if current.user.role == "teacher" { view! { <TeacherCourseManagement session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "student" { view! { <StudentWorkspace session=current on_logout=on_logout /> }.into_any() } else { view! { <UnsupportedRole session=current on_logout=on_logout /> }.into_any() } } else { view! { <LoginScreen on_login=on_login /> }.into_any() }} }
 }
 
 fn main() {
