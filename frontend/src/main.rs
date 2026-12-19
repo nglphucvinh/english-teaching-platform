@@ -296,8 +296,19 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
     let courses = RwSignal::new(Vec::<Course>::new());
     let selected_course = RwSignal::new(None::<StudentCourseDetail>);
     let loading = RwSignal::new(true);
+    let course_load_succeeded = RwSignal::new(false);
     let detail_loading = RwSignal::new(false);
+    let detail_request_id = RwSignal::new(0_u64);
     let error = RwSignal::new(String::new());
+    let logout_if_current = {
+        let token = token.clone();
+        Callback::new(move |_: ()| {
+            if saved_token() == token {
+                clear_token();
+                on_logout.run(());
+            }
+        })
+    };
 
     {
         let token = token.clone();
@@ -308,12 +319,14 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
                 .await;
             match result {
                 Ok(response) if response.ok() => match response.json::<Vec<Course>>().await {
-                    Ok(items) => courses.set(items),
+                    Ok(items) => {
+                        courses.set(items);
+                        course_load_succeeded.set(true);
+                    }
                     Err(_) => error.set("The course response could not be read.".to_owned()),
                 },
                 Ok(response) if response.status() == 401 => {
-                    clear_token();
-                    on_logout.run(());
+                    logout_if_current.run(());
                 }
                 Ok(_) | Err(_) => error.set("Could not load your courses.".to_owned()),
             }
@@ -324,9 +337,13 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
     let open_course = Callback::new({
         let token = token.clone();
         move |course_id: i64| {
+            let request_id = detail_request_id.get_untracked().wrapping_add(1);
+            detail_request_id.set(request_id);
+            selected_course.set(None);
             detail_loading.set(true);
             error.set(String::new());
             let token = token.clone();
+            let logout_if_current = logout_if_current;
             spawn_local(async move {
                 let result =
                     Request::get(&format!("{API_BASE_URL}/api/student/courses/{course_id}"))
@@ -334,23 +351,35 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
                         .send()
                         .await;
                 match result {
-                    Ok(response) if response.ok() => match response
-                        .json::<StudentCourseDetail>()
-                        .await
-                    {
-                        Ok(detail) => selected_course.set(Some(detail)),
-                        Err(_) => error.set("The lesson response could not be read.".to_owned()),
-                    },
+                    Ok(response) if response.ok() => {
+                        match response.json::<StudentCourseDetail>().await {
+                            Ok(detail) if detail_request_id.get_untracked() == request_id => {
+                                selected_course.set(Some(detail))
+                            }
+                            Err(_) if detail_request_id.get_untracked() == request_id => {
+                                error.set("The lesson response could not be read.".to_owned())
+                            }
+                            _ => {}
+                        }
+                    }
                     Ok(response) if response.status() == 401 => {
-                        clear_token();
-                        on_logout.run(());
+                        if detail_request_id.get_untracked() == request_id {
+                            logout_if_current.run(());
+                        }
                     }
                     Ok(response) if response.status() == 404 => {
-                        error.set("You are no longer enrolled in this course.".to_owned())
+                        if detail_request_id.get_untracked() == request_id {
+                            error.set("You are no longer enrolled in this course.".to_owned())
+                        }
                     }
-                    Ok(_) | Err(_) => error.set("Could not load this course.".to_owned()),
+                    Ok(_) | Err(_) if detail_request_id.get_untracked() == request_id => {
+                        error.set("Could not load this course.".to_owned())
+                    }
+                    _ => {}
                 }
-                detail_loading.set(false);
+                if detail_request_id.get_untracked() == request_id {
+                    detail_loading.set(false);
+                }
             });
         }
     });
@@ -359,7 +388,7 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
         <header class="page-header"><div><p class="eyebrow">"Student workspace"</p><h1>"Your learning journey"</h1><p class="subtitle">"Pick up where you left off and work through your published lessons."</p><p class="user-summary">{format!("Signed in as {}", session.user.email)}</p></div><div><span class="status-pill">"IELTS"</span><button class="secondary-button" on:click=move |_| { clear_token(); on_logout.run(()); } >"Sign out"</button></div></header>
         <div class="student-grid">
             <section class="card"><div class="section-heading"><div><p class="eyebrow">"My courses"</p><h2>"Course library"</h2></div><span class="count-label">{move || courses.get().len()}</span></div>
-                {move || if loading.get() { view! { <div class="empty-state">"Loading your courses..."</div> }.into_any() } else if courses.get().is_empty() { view! { <div class="empty-state">"You do not have an active enrollment yet. Your teacher will add your course here."</div> }.into_any() } else { view! { <div class="student-course-list">{move || courses.get().into_iter().map(|course| { let id = course.id; let band = course.target_band.clone().unwrap_or_else(|| "Not set".to_owned()); let duration = course.duration_months.map(|m| format!("{m} months")).unwrap_or_else(|| "Flexible duration".to_owned()); view! { <button class="student-course-card" on:click=move |_| open_course.run(id)><h3>{course.title}</h3><p>{course.description}</p><div class="course-meta"><span>{format!("Band {band}")}</span><span>{duration}</span></div></button> } }).collect_view()}</div> }.into_any() }}
+                {move || if loading.get() { view! { <div class="empty-state">"Loading your courses..."</div> }.into_any() } else if !course_load_succeeded.get() { view! { <div class="empty-state">"Your courses could not be loaded. Please try again later."</div> }.into_any() } else if courses.get().is_empty() { view! { <div class="empty-state">"You do not have an active enrollment yet. Your teacher will add your course here."</div> }.into_any() } else { view! { <div class="student-course-list">{move || courses.get().into_iter().map(|course| { let id = course.id; let band = course.target_band.clone().unwrap_or_else(|| "Not set".to_owned()); let duration = course.duration_months.map(|m| format!("{m} months")).unwrap_or_else(|| "Flexible duration".to_owned()); view! { <button class="student-course-card" on:click=move |_| open_course.run(id)><h3>{course.title}</h3><p>{course.description}</p><div class="course-meta"><span>{format!("Band {band}")}</span><span>{duration}</span></div></button> } }).collect_view()}</div> }.into_any() }}
             </section>
             <section class="card"><div class="section-heading"><div><p class="eyebrow">"Course overview"</p><h2>{move || selected_course.get().map(|detail| detail.course.title).unwrap_or_else(|| "Select a course".to_owned())}</h2></div></div>
                 {move || if detail_loading.get() { view! { <div class="detail-placeholder">"Loading lessons..."</div> }.into_any() } else if let Some(detail) = selected_course.get() { view! { <div><p class="subtitle">{detail.course.description}</p><div class="course-meta"><span>{format!("{} published lessons", detail.course.lesson_count)}</span><span>{format!("Status: {}", detail.course.status)}</span></div>{if detail.lessons.is_empty() { view! { <div class="empty-state" style="margin-top:20px;">"Your teacher has not published any lessons yet."</div> }.into_any() } else { view! { <div class="lesson-list">{detail.lessons.into_iter().map(|lesson| view! { <article class="lesson-item"><span class="lesson-number">{lesson.lesson_number}</span><div><h3>{lesson.title}</h3><p>{lesson.objectives}</p></div></article> }).collect_view()}</div> }.into_any() }}</div> }.into_any() } else { view! { <div class="detail-placeholder">"Choose a course to see its lesson sequence and objectives."</div> }.into_any() }}

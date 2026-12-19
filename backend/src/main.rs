@@ -383,7 +383,8 @@ async fn list_student_courses(
          INNER JOIN enrollments e ON e.course_id = c.id \
          LEFT JOIN lessons l ON l.course_id = c.id AND l.status = 'published' \
          WHERE e.student_id = $1 AND e.status = 'active' \
-         GROUP BY c.id ORDER BY e.enrolled_at DESC",
+           AND c.status IN ('active', 'completed') \
+         GROUP BY c.id ORDER BY MAX(e.enrolled_at) DESC",
     )
     .bind(user.id)
     .fetch_all(&state.database)
@@ -410,6 +411,7 @@ async fn get_student_course(
          INNER JOIN enrollments e ON e.course_id = c.id \
          LEFT JOIN lessons l ON l.course_id = c.id AND l.status = 'published' \
          WHERE c.id = $1 AND e.student_id = $2 AND e.status = 'active' \
+           AND c.status IN ('active', 'completed') \
          GROUP BY c.id",
     )
     .bind(course_id)
