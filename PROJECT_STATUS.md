@@ -205,14 +205,14 @@ These accounts are for the local development database only.
 - Added unit tests for role authorization, password verification, bearer-token parsing, and valid/invalid registration inputs.
 - Extracted registration input checks into the private `valid_registration` helper so the existing validation behavior can be tested directly.
 - Added `backend/seeds/0001_local_demo.sql` with teacher/student accounts, profiles, a sample course, lesson, and enrollment.
-- The seed requires PostgreSQL connection setting `app.environment=development`, serializes runs with a transaction advisory lock, rejects reserved demo emails assigned to conflicting roles, and scopes generated records to the demo teacher's course.
+- The seed is restricted to the named local development databases, serializes seed runs, and leaves pre-existing reserved accounts untouched.
 - Run it after migrations with:
 
 ```bash
-PGOPTIONS='-c app.environment=development' psql "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
+psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 ```
 
-- The demo accounts use the documented local-only password `password123`; do not enable the development setting for production databases.
+- The seed has a database-name guard; use only a local development database. The demo accounts use the documented local-only password `password123`.
 
 ## 8. Verification Completed
 
