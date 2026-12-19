@@ -553,10 +553,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "postgres://english_platform:english_platform_dev@localhost:5432/english_platform"
             .to_owned()
     });
-    let jwt_secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| {
-        tracing::warn!("JWT_SECRET is not set; using an insecure development secret");
-        "development-only-change-me".to_owned()
-    });
+    let app_environment = std::env::var("APP_ENV").unwrap_or_else(|_| "production".to_owned());
+    let jwt_secret = match std::env::var("JWT_SECRET") {
+        Ok(secret) if !secret.trim().is_empty() => secret,
+        _ if app_environment == "development" => {
+            tracing::warn!(
+                "JWT_SECRET is not set; generating a temporary development secret for this process"
+            );
+            generate_development_secret()
+        }
+        _ => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "JWT_SECRET must be set to a non-empty secret unless APP_ENV=development",
+            )
+            .into());
+        }
+    };
     let database = PgPoolOptions::new()
         .max_connections(5)
         .connect(&database_url)
@@ -602,4 +615,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     axum::serve(listener, app).await?;
 
     Ok(())
+}
+
+fn generate_development_secret() -> String {
+    use argon2::password_hash::rand_core::{OsRng, RngCore};
+
+    let mut bytes = [0_u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

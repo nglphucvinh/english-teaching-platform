@@ -19,6 +19,8 @@ docker compose up -d postgres
 
 The backend applies SQLx migrations automatically when it starts. Migrations are stored in `backend/migrations/`.
 
+Set a long, randomly generated `JWT_SECRET` before running outside local development. The backend refuses to start without it unless `APP_ENV=development`; in development mode it generates a temporary secret for the current process.
+
 The current schema includes users, teacher and student profiles, curriculum proposals, approved curricula, courses, lessons, and enrollments.
 
 ## Run the backend

@@ -147,6 +147,7 @@ postgres://english_platform:english_platform_dev@localhost:5432/english_platform
 - Argon2 password hashing.
 - JWT tokens valid for 24 hours.
 - Active-account validation on every authenticated request.
+- Startup refuses to run without a non-empty `JWT_SECRET` outside explicit `APP_ENV=development`; local development receives a random per-process secret instead of a shared fallback.
 - Role checks for student, teacher, and admin routes.
 - Public registration cannot self-select teacher or admin roles.
 
