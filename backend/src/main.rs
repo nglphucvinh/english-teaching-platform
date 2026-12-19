@@ -1,7 +1,8 @@
 use argon2::{
     Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
-    password_hash::{SaltString, rand_core::OsRng},
+    password_hash::SaltString,
 };
+use rand_core::OsRng;
 use axum::{
     Json, Router,
     body::Body,
@@ -624,7 +625,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn generate_development_secret() -> String {
-    use argon2::password_hash::rand_core::{OsRng, RngCore};
+    use rand_core::RngCore;
 
     let mut bytes = [0_u8; 32];
     OsRng.fill_bytes(&mut bytes);
