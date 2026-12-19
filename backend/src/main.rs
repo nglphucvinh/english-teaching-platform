@@ -345,7 +345,7 @@ async fn create_teacher_course(
         let band = target_band
             .parse::<f64>()
             .map_err(|_| StatusCode::BAD_REQUEST)?;
-        if !(0.0..=9.0).contains(&band) {
+        if !(0.0..=9.0).contains(&band) || (band * 2.0).fract() != 0.0 {
             return Err(StatusCode::BAD_REQUEST);
         }
     }

@@ -22,6 +22,7 @@ h2 { margin-bottom: 0; font-size: 22px; } h3 { margin-bottom: 0; font-size: 17px
 input, textarea { width: 100%; border: 1px solid #cbd5e1; border-radius: 10px; padding: 11px 12px; color: #18212f; background: #fff; outline: none; }
 input:focus, textarea:focus { border-color: #0f766e; box-shadow: 0 0 0 3px #14b8a426; } textarea { resize: vertical; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 4px; }
+.field-error { margin: 6px 0 0; border: 1px solid #fca5a5; border-radius: 8px; padding: 8px 10px; color: #991b1b; background: #fee2e2; font-size: 12px; }
 .primary-button, .secondary-button { border: 0; border-radius: 10px; padding: 11px 15px; cursor: pointer; font-weight: 700; }
 .primary-button { margin-top: 10px; color: #fff; background: #0f766e; } .secondary-button { color: #0f766e; background: #ccfbf1; }
 button:disabled { cursor: wait; opacity: .65; } .content-grid { display: grid; grid-template-columns: minmax(280px, .85fr) minmax(320px, 1.15fr); gap: 24px; }
@@ -182,6 +183,8 @@ fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl In
     let saving = RwSignal::new(false);
     let message = RwSignal::new(String::new());
     let error = RwSignal::new(String::new());
+    let band_error = RwSignal::new(String::new());
+    let duration_error = RwSignal::new(String::new());
     let load_courses = {
         let token = token.clone();
         move |_| {
@@ -220,6 +223,10 @@ fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl In
             let course_description = description.get().trim().to_owned();
             let band = target_band.get().trim().to_owned();
             let months = duration_months.get().trim().to_owned();
+            band_error.set(String::new());
+            duration_error.set(String::new());
+            error.set(String::new());
+            message.set(String::new());
             if course_title.is_empty() {
                 error.set("A course title is required.".to_owned());
                 return;
@@ -230,14 +237,23 @@ fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl In
                 match months.parse::<i32>() {
                     Ok(value) if value > 0 => Some(value),
                     _ => {
-                        error.set("Duration must be a positive number of months.".to_owned());
+                        duration_error.set("Enter a whole number greater than 0.".to_owned());
                         return;
                     }
                 }
             };
+            if !band.is_empty() {
+                match band.parse::<f64>() {
+                    Ok(value) if (0.0..=9.0).contains(&value) && (value * 2.0).fract() == 0.0 => {}
+                    _ => {
+                        band_error.set(
+                            "Enter a band from 0 to 9 in 0.5 steps (for example, 6.5).".to_owned(),
+                        );
+                        return;
+                    }
+                }
+            }
             saving.set(true);
-            error.set(String::new());
-            message.set(String::new());
             let request = CreateCourseRequest {
                 title: course_title,
                 description: course_description,
@@ -282,7 +298,7 @@ fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl In
         <div class="content-grid"><section class="card"><div class="section-heading"><div><p class="eyebrow">"Course setup"</p><h2>"Create a course"</h2></div><span class="draft-label">"Draft"</span></div>
             <form on:submit=create_course class="course-form"><label for="course-title">"Course title"</label><input id="course-title" placeholder="e.g. IELTS Writing Task 2" prop:value=move || title.get() on:input=move |e| title.set(event_target_value(&e)) />
                 <label for="course-description">"Description"</label><textarea id="course-description" rows="4" placeholder="Describe the course outcomes and target learners." prop:value=move || description.get() on:input=move |e| description.set(event_target_value(&e))></textarea>
-                <div class="field-row"><div><label for="target-band">"Target IELTS band"</label><input id="target-band" inputmode="decimal" placeholder="e.g. 6.5" prop:value=move || target_band.get() on:input=move |e| target_band.set(event_target_value(&e)) /></div><div><label for="duration-months">"Duration (months)"</label><input id="duration-months" inputmode="numeric" placeholder="e.g. 16" prop:value=move || duration_months.get() on:input=move |e| duration_months.set(event_target_value(&e)) /></div></div>
+                <div class="field-row"><div><label for="target-band">"Target IELTS band"</label><input id="target-band" inputmode="decimal" placeholder="e.g. 6.5" prop:value=move || target_band.get() on:input=move |e| target_band.set(event_target_value(&e)) />{move || (!band_error.get().is_empty()).then(|| view! { <p class="field-error" role="alert">{band_error.get()}</p> })}</div><div><label for="duration-months">"Duration (months)"</label><input id="duration-months" inputmode="numeric" placeholder="e.g. 16" prop:value=move || duration_months.get() on:input=move |e| duration_months.set(event_target_value(&e)) />{move || (!duration_error.get().is_empty()).then(|| view! { <p class="field-error" role="alert">{duration_error.get()}</p> })}</div></div>
                 <button class="primary-button" type="submit" disabled=move || saving.get()>{move || if saving.get() { "Saving..." } else { "Create draft course" }}</button></form></section>
             <section class="card"><div class="section-heading"><div><p class="eyebrow">"Your courses"</p><h2>"Course library"</h2></div><span class="count-label">{move || courses.get().len()}</span></div>
                 {move || if courses.get().is_empty() { view! { <div class="empty-state">"No courses found. Create your first draft course."</div> }.into_any() } else { view! { <div class="course-list">{move || courses.get().into_iter().map(|course| { let band = course.target_band.clone().unwrap_or_else(|| "Not set".to_owned()); let duration = course.duration_months.map(|m| format!("{m} months")).unwrap_or_else(|| "Flexible duration".to_owned()); view! { <article class="course-item" data-course-id=course.id><div class="course-item-topline"><h3>{course.title}</h3><span class="draft-label">{course.status}</span></div><p>{course.description}</p><div class="course-meta"><span>{format!("IELTS band: {band}")}</span><span>{duration}</span></div></article> } }).collect_view()}</div> }.into_any() }}</section></div>
