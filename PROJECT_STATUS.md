@@ -5,7 +5,7 @@
 **Last updated:** 19 December 2026  
 **Current branch:** `main`  
 **Technology direction:** Full Rust  
-**Current phase:** Backend foundation, authentication, frontend login/course management, and CI
+**Current phase:** Backend foundation, authentication, teacher course management, student learning workspace, and CI
 
 This document records the project decisions and implementation context established so far.
 
@@ -184,6 +184,15 @@ GET /api/admin/dashboard
 - Added Trunk configuration and the browser HTML entrypoint.
 - Trunk was installed locally for development.
 
+### 7.8 Student course and lesson workspace
+
+- Added student-only `GET /api/student/courses` for active enrollments in active or completed courses.
+- Added student-only `GET /api/student/courses/:course_id` for enrolled course details and published lessons.
+- Student course queries exclude draft and archived courses and order enrollments safely with an aggregate timestamp.
+- Added a responsive Leptos student workspace with course library, enrollment empty state, course detail, and published lesson objectives.
+- Guarded asynchronous course selections against out-of-order responses and stale sessions.
+- Prevented failed loads from displaying a previous course or incorrectly claiming the student has no enrollment.
+
 Local development test accounts:
 
 - Teacher: step4.teacher@example.com / password123
@@ -216,6 +225,9 @@ The following checks have passed:
 - Teacher course creation and listing.
 - Student access to the teacher course endpoint returning `403`.
 - Student course listing and enrolled-course access are available through `/api/student/courses` and `/api/student/courses/:course_id`.
+- Production startup without `JWT_SECRET` fails closed; explicit development mode generates a random per-process secret.
+- GitHub Actions CI passed on PR #1, including Clippy, tests, WASM checks, and the Trunk production build.
+- Sourcery review findings on PR #1 were addressed and the review passed.
 
 Health endpoint:
 
@@ -285,13 +297,15 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
-The last committed implementation is:
+The student course and lesson implementation was merged through PR #1:
 
 ```text
-e2d7667 Implement initial Rust database integration
+PR: https://github.com/nglphucvinh/english-teaching-platform/pull/1
+Feature branch: codex/student-course-lesson-screen
+Final feature commit: 3ff921b fix: address student workspace review findings
 ```
 
-The authentication, frontend login, Trunk workflow, GitHub Actions CI, and documentation changes are currently uncommitted. They should be reviewed, committed, and pushed when the user requests it.
+The feature branch was pushed and merged. Future work should branch from the updated `main` branch.
 
 ## 12. Next Recommended Work
 
@@ -300,7 +314,7 @@ The next product implementation should build on this foundation:
 1. Add proper account-management and teacher/admin provisioning workflows.
 2. Add course editing, archiving, and curriculum proposal workflows.
 3. Add assignments, submissions, and teacher feedback.
-5. Add IELTS exams and mock exams.
-6. Add calendar events and Google Meet links.
-7. Add speaking-audio uploads and AI transcription.
-8. Select a production hosting platform and implement CD with protected GitHub environments.
+4. Add IELTS exams and mock exams.
+5. Add calendar events and Google Meet links.
+6. Add speaking-audio uploads and AI transcription.
+7. Select a production hosting platform and implement CD with protected GitHub environments.
