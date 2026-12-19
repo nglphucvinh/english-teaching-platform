@@ -259,7 +259,7 @@ Expected response:
 
 ## 9. GitHub Actions CI
 
-Added `.github/workflows/ci.yml`. It runs for pull requests and pushes to `main` and currently:
+Added `.github/workflows/ci.yml`. It runs for pull requests and pushes to every branch and currently:
 
 - Starts a PostgreSQL 18 test service.
 - Checks Rust formatting with `cargo fmt --all -- --check`.
@@ -269,7 +269,7 @@ Added `.github/workflows/ci.yml`. It runs for pull requests and pushes to `main`
 - Builds the frontend with `trunk build --release`.
 - Uploads the built frontend as a workflow artifact.
 - Caches Rust dependencies and cancels superseded runs for the same ref.
-- Automatically commits `cargo fmt --all` changes as `chore: auto-format Rust` on unprotected non-`main` branches pushed within the repository.
+- Automatically prepares and commits `cargo fmt --all` changes as `chore: auto-format Rust` on unprotected non-`main` branches pushed within the repository.
 
 The CI workflow has been validated locally with formatting, Clippy, workspace tests, the WASM check, and the Trunk production build. Auto-formatting is intentionally not enabled for `main`, protected branches, or fork pull requests. Continuous deployment is not implemented yet because the production hosting platform has not been selected.
 
