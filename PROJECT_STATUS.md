@@ -270,6 +270,7 @@ Added `.github/workflows/ci.yml`. It runs for pull requests and pushes to every 
 - Uploads the built frontend as a workflow artifact.
 - Caches Rust dependencies and cancels superseded runs for the same ref.
 - Automatically prepares and commits `cargo fmt --all` changes as `chore: auto-format Rust` on unprotected non-`main` branches pushed within the repository.
+- Dispatches a fresh CI run after an automatic formatting commit so the formatted branch head receives its own passing checks.
 
 The CI workflow has been validated locally with formatting, Clippy, workspace tests, the WASM check, and the Trunk production build. Auto-formatting is intentionally not enabled for `main`, protected branches, or fork pull requests. Continuous deployment is not implemented yet because the production hosting platform has not been selected.
 
