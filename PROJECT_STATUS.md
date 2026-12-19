@@ -3,7 +3,7 @@
 ## English Teaching Platform
 
 **Last updated:** 19 December 2026  
-**Current branch:** `main`  
+**Current branch:** `codex/basic-tests-seed-data` (PR #2 open; awaiting merge)
 **Technology direction:** Full Rust  
 **Current phase:** Backend foundation, authentication, teacher course management, student learning workspace, and CI
 
@@ -200,6 +200,20 @@ Local development test accounts:
 
 These accounts are for the local development database only.
 
+### 7.8 Basic backend tests and local demo seed
+
+- Added unit tests for role authorization, password verification, bearer-token parsing, and valid/invalid registration inputs.
+- Extracted registration input checks into the private `valid_registration` helper so the existing validation behavior can be tested directly.
+- Added `backend/seeds/0001_local_demo.sql` with teacher/student accounts, profiles, a sample course, lesson, and enrollment.
+- The seed requires PostgreSQL connection setting `app.environment=development`, serializes runs with a transaction advisory lock, rejects reserved demo emails assigned to conflicting roles, and scopes generated records to the demo teacher's course.
+- Run it after migrations with:
+
+```bash
+PGOPTIONS='-c app.environment=development' psql "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
+```
+
+- The demo accounts use the documented local-only password `password123`; do not enable the development setting for production databases.
+
 ## 8. Verification Completed
 
 The following checks have passed:
@@ -228,6 +242,8 @@ The following checks have passed:
 - Production startup without `JWT_SECRET` fails closed; explicit development mode generates a random per-process secret.
 - GitHub Actions CI passed on PR #1, including Clippy, tests, WASM checks, and the Trunk production build.
 - Sourcery review findings on PR #1 were addressed and the review passed.
+- `cargo fmt --all -- --check` and `cargo test -p english-platform-backend` passed after adding basic backend unit coverage (5 tests).
+- PR #2 (`https://github.com/nglphucvinh/english-teaching-platform/pull/2`) adds tests and local demo seed data. Initial Sourcery findings were addressed in commit `0ecfaa7`; Sourcery reports success. CI for that follow-up commit was still running at last check.
 
 Health endpoint:
 
@@ -318,3 +334,5 @@ The next product implementation should build on this foundation:
 5. Add calendar events and Google Meet links.
 6. Add speaking-audio uploads and AI transcription.
 7. Select a production hosting platform and implement CD with protected GitHub environments.
+
+After PR #2 is merged, update this section's Git context and confirm its final CI/Sourcery results before starting new feature work.
