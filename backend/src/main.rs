@@ -181,7 +181,7 @@ async fn register(
     let email = payload.email.trim().to_lowercase();
     let display_name = payload.display_name.trim().to_owned();
 
-    if !email.contains('@') || display_name.is_empty() || payload.password.len() < 8 {
+    if !valid_registration(&email, &display_name, &payload.password) {
         return Err(StatusCode::BAD_REQUEST);
     }
 
@@ -215,6 +215,10 @@ async fn register(
             user: authenticated_user.into(),
         }),
     ))
+}
+
+fn valid_registration(email: &str, display_name: &str, password: &str) -> bool {
+    email.contains('@') && !display_name.trim().is_empty() && password.len() >= 8
 }
 
 async fn login(
@@ -625,4 +629,67 @@ fn generate_development_secret() -> String {
     let mut bytes = [0_u8; 32];
     OsRng.fill_bytes(&mut bytes);
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(role: &str) -> AuthenticatedUser {
+        AuthenticatedUser {
+            id: 1,
+            email: "test@example.com".to_owned(),
+            display_name: "Test User".to_owned(),
+            role: role.to_owned(),
+        }
+    }
+
+    #[test]
+    fn role_guard_allows_matching_role_and_rejects_other_roles() {
+        assert_eq!(require_role(&user("teacher"), "teacher"), Ok(()));
+        assert_eq!(
+            require_role(&user("student"), "teacher"),
+            Err(StatusCode::FORBIDDEN)
+        );
+    }
+
+    #[test]
+    fn password_hash_verifies_only_original_password() {
+        let hash = hash_password("password123").expect("hash password");
+        assert!(verify_password("password123", &hash).is_ok());
+        assert!(verify_password("wrong-password", &hash).is_err());
+    }
+
+    #[test]
+    fn bearer_token_parser_requires_bearer_scheme() {
+        let mut headers = HeaderMap::new();
+        headers.insert(AUTHORIZATION, "Bearer abc".parse().unwrap());
+        assert_eq!(bearer_token(&headers), Some("abc"));
+        headers.insert(AUTHORIZATION, "Basic abc".parse().unwrap());
+        assert_eq!(bearer_token(&headers), None);
+    }
+
+    #[test]
+    fn registration_validation_rejects_invalid_fields() {
+        assert!(!valid_registration("invalid", "Student", "password123"));
+        assert!(!valid_registration(
+            "student@example.com",
+            " ",
+            "password123"
+        ));
+        assert!(!valid_registration(
+            "student@example.com",
+            "Student",
+            "short"
+        ));
+    }
+
+    #[test]
+    fn registration_validation_accepts_valid_input() {
+        assert!(valid_registration(
+            "student@example.com",
+            "Student",
+            "password123"
+        ));
+    }
 }
