@@ -1,0 +1,12 @@
+[package]
+name = "english-platform-frontend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+
+[lints]
+workspace = true
+

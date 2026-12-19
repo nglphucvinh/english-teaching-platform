@@ -13,6 +13,8 @@ The initial product is intended for one English tutor and their adult students. 
 
 The tutor may propose course content and lesson plans. The platform administrator can review successful proposals and convert them into approved curricula for future students. AI will initially be limited to helping transcribe student speaking homework.
 
+**Technology direction:** The platform will use a full-Rust implementation. The web interface and backend services should be built with Rust-based technologies, with PostgreSQL as the primary database. A Rust web framework such as Leptos may be used for the frontend and Axum for backend APIs, subject to technical validation during implementation.
+
 ## 1. Executive Summary
 
 The English Teaching Platform will provide a shared digital workspace for English teachers, students, administrators, and optionally parents. It will support lesson delivery, course management, assignments, communication, assessment, and progress tracking in one system.
@@ -499,3 +501,19 @@ This BRD can be considered ready for detailed product planning when stakeholders
 - Speaking-homework transcription approach.
 - Curriculum proposal and approval workflow.
 - First-release success metrics.
+
+## 17. Technology Decision
+
+The selected implementation direction is **Full Rust**.
+
+### Initial technology expectations
+
+- Rust for frontend and backend application code.
+- Leptos or another suitable Rust web framework for the web interface.
+- Axum or another suitable Rust HTTP framework for backend APIs and services.
+- PostgreSQL for relational application data.
+- Rust-compatible authentication and file-storage integrations.
+- OpenAI API integration for speaking-homework transcription.
+- Web-first delivery for the MVP.
+
+The exact Rust framework and deployment approach should be confirmed during technical design and proof-of-concept work. The product requirements remain independent of specific framework choices.

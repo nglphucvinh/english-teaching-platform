@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: english-platform-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: english_platform
+      POSTGRES_USER: english_platform
+      POSTGRES_PASSWORD: english_platform_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      # PostgreSQL 18 stores cluster data in a version-specific subdirectory.
+      # Mount the parent directory so upgrades can be handled correctly.
+      - english-platform-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U english_platform -d english_platform"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  english-platform-postgres-data:
