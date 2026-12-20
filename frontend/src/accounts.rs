@@ -93,7 +93,7 @@ impl Api {
             408 => Err("The upload timed out. Try again."),
             413 if file_upload => Err("Choose a file no larger than 200 MiB."),
             413 => Err("This form is too large. Shorten the content and try again."),
-            415 => Err("Choose a valid PPTX or PDF with a simple filename."),
+            415 => Err("Choose a supported file with a matching extension and a simple filename."),
             400 => Err("Check your entries and try again."),
             422 => Err(self.validation),
             401 => {

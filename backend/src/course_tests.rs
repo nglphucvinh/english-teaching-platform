@@ -580,3 +580,6 @@ mod lesson_tests;
 
 #[path = "curriculum_tests.rs"]
 mod curriculum_tests;
+
+#[path = "assignment_tests.rs"]
+mod assignment_tests;

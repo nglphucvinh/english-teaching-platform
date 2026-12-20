@@ -676,6 +676,7 @@ version = "0.1.0"
 dependencies = [
  "gloo-net 0.8.0",
  "gloo-timers",
+ "js-sys",
  "leptos",
  "percent-encoding",
  "serde",

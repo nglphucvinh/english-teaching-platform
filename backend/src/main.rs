@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod account_tests;
 mod accounts;
+mod assignments;
 #[cfg(test)]
 mod course_tests;
 mod courses;
@@ -540,6 +541,26 @@ fn router(app_state: AppState) -> Router {
         .route("/api/student/dashboard", get(student_dashboard))
         .route("/api/student/courses", get(list_student_courses))
         .route("/api/student/courses/{course_id}", get(get_student_course))
+        .route(
+            "/api/courses/{course_id}/assignments",
+            get(assignments::list).post(assignments::create),
+        )
+        .route(
+            "/api/courses/{course_id}/assignments/{assignment}/attempts",
+            get(assignments::attempts).post(assignments::submit),
+        )
+        .route(
+            "/api/courses/{course_id}/assignments/{assignment}/attempts/{attempt}",
+            axum::routing::patch(assignments::review),
+        )
+        .route(
+            "/api/courses/{course_id}/assignment-files",
+            post(assignments::files::upload),
+        )
+        .route(
+            "/api/courses/{course_id}/assignment-files/{file}",
+            get(assignments::files::download),
+        )
         .route("/api/curriculum-workspace", get(curricula::workspace))
         .route("/api/teacher/proposals", post(curricula::submit))
         .route(

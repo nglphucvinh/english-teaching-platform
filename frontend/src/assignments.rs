@@ -1,0 +1,539 @@
+use super::*;
+use accounts::{Api, Payload};
+use gloo_net::http::RequestBuilder;
+use js_sys::Date;
+use lessons::{Download, Material};
+use serde_json::{Value, json};
+use web_sys::HtmlInputElement;
+
+#[derive(Clone, Deserialize)]
+struct Task {
+    id: i64,
+    title: String,
+    instructions: String,
+    due_at: i64,
+    recipient: Option<String>,
+    resource: Option<Material>,
+    pending: i64,
+    latest: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Attempt {
+    id: i64,
+    attempt: i32,
+    student: Option<String>,
+    answer: String,
+    file: Option<Material>,
+    submitted_at: i64,
+    late: bool,
+    feedback: Option<String>,
+    score: Option<i32>,
+    revision_requested: bool,
+    reviewed_at: Option<i64>,
+}
+
+fn local_time(seconds: i64) -> String {
+    Date::new(&((seconds as f64) * 1000.0).into())
+        .to_locale_string("en-GB", &leptos::wasm_bindgen::JsValue::UNDEFINED)
+        .into()
+}
+
+#[derive(Clone, Copy)]
+struct Panel {
+    api: Api,
+    course: i64,
+    teacher: bool,
+    active: bool,
+    now: RwSignal<f64>,
+    tasks: RwSignal<Option<Vec<Task>>>,
+    selected: RwSignal<Option<i64>>,
+    attempts: RwSignal<Option<Vec<Attempt>>>,
+    composing: RwSignal<bool>,
+    busy: RwSignal<bool>,
+    error: RwSignal<&'static str>,
+    notice: RwSignal<&'static str>,
+}
+
+impl Panel {
+    fn url(self) -> String {
+        format!("{API_BASE_URL}/api/courses/{}/assignments", self.course)
+    }
+    fn history(self, id: i64) -> String {
+        format!("{}/{id}/attempts", self.url())
+    }
+    fn refresh(self, selected: Option<i64>) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        self.error.set("");
+        if selected != self.selected.get_untracked() {
+            self.attempts.set(None);
+        }
+        self.selected.set(selected);
+        self.now.set(Date::now());
+        spawn_local(async move {
+            let result = self
+                .api
+                .send::<Vec<Task>>(Request::get(&self.url()), None)
+                .await;
+            if self.busy.is_disposed() {
+                return;
+            }
+            match result {
+                Ok(items) => {
+                    self.tasks.set(Some(items));
+                    if let Some(id) = selected {
+                        let response = self.api.send(Request::get(&self.history(id)), None).await;
+                        if self.busy.is_disposed() {
+                            return;
+                        }
+                        match response {
+                            Ok(attempts) => self.attempts.set(Some(attempts)),
+                            Err(error) => self.error.set(error),
+                        }
+                    }
+                }
+                Err(error) => {
+                    self.tasks.set(None);
+                    self.error.set(error);
+                }
+            }
+            self.busy.set(false);
+        });
+    }
+
+    fn save(
+        self,
+        request: RequestBuilder,
+        mut data: Value,
+        upload: Option<Attachment>,
+        id: Option<i64>,
+        message: &'static str,
+    ) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        self.error.set("");
+        self.notice.set("");
+        spawn_local(async move {
+            if let Some(file) = upload {
+                let result = file.stage(self, id).await;
+                if self.busy.is_disposed() {
+                    return;
+                }
+                match result {
+                    Ok(value) => {
+                        data[if id.is_some() {
+                            "file_id"
+                        } else {
+                            "resource_id"
+                        }] = json!(value)
+                    }
+                    Err(reason) => {
+                        self.busy.set(false);
+                        self.error.set(reason);
+                        return;
+                    }
+                }
+            }
+            let result = self.api.send::<i64>(request, Some(data)).await;
+            if self.busy.is_disposed() {
+                return;
+            }
+            self.busy.set(false);
+            match result {
+                Ok(_) => {
+                    self.notice.set(message);
+                    self.composing.set(false);
+                    self.refresh(id);
+                }
+                Err(reason) => self.error.set(reason),
+            }
+        });
+    }
+}
+
+#[component]
+pub(super) fn Assignments(api: Api, course: i64, teacher: bool, active: bool) -> impl IntoView {
+    let now = RwSignal::new(Date::now());
+    if !teacher
+        && active
+        && let Ok(timer) = set_interval_with_handle(
+            move || {
+                now.try_set(Date::now());
+            },
+            std::time::Duration::from_secs(60),
+        )
+    {
+        on_cleanup(move || timer.clear());
+    }
+    let api=api
+        .with_conflict("This work changed or the upload expired. Refresh assignments or choose the file again.")
+        .with_validation("Choose a future deadline and an active student or the whole class.");
+    let panel = Panel {
+        api,
+        course,
+        teacher,
+        active,
+        now,
+        tasks: RwSignal::new(None),
+        selected: RwSignal::new(None),
+        attempts: RwSignal::new(None),
+        composing: RwSignal::new(false),
+        busy: RwSignal::new(false),
+        error: RwSignal::new(""),
+        notice: RwSignal::new(""),
+    };
+    panel.refresh(None);
+    let busy = move || panel.busy.get();
+    view! {
+        <section class="assignments">
+            <div class="section-heading">
+                <h3>"Assignments"</h3>
+                <button type="button" class="link-button" disabled=busy on:click=move |_| {
+                    panel.notice.set(""); panel.refresh(panel.selected.get_untracked());
+                }>"Refresh assignments"</button>
+            </div>
+            {(teacher && active).then(||view!{
+                <button class="secondary-button" disabled=move ||busy() || panel.composing.get()
+                    on:click=move |_|{panel.composing.set(true);panel.error.set("");panel.notice.set("");panel.selected.set(None);}>"New assignment"</button>
+            })}
+            <Show when=move || panel.composing.get()><TaskEditor panel=panel /></Show>
+            <Show when=busy><p role="status">"Updating assignments…"</p></Show>
+            <Show when=move || !panel.notice.get().is_empty()><p class="success-message" role="status">{move|| panel.notice.get()}</p></Show>
+            <Show when=move || !panel.error.get().is_empty()><p class="error-message" role="alert">{move||panel.error.get()}</p></Show>
+            <Show when=move ||panel.tasks.with(|tasks|tasks.as_ref().is_some_and(Vec::is_empty))>
+                <p class="empty-state">"No assignments yet."</p>
+            </Show>
+            <For each=move ||panel.tasks.get().unwrap_or_default() key=|t|(t.id,t.latest.clone(),t.recipient.clone())
+                children=move |task|view!{<TaskCard panel=panel task=task />} />
+        </section>
+    }
+}
+
+#[component]
+fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
+    let id = task.id;
+    let open = move || panel.selected.get() == Some(id);
+    let status = move || {
+        if panel.teacher {
+            let pending = panel.tasks.with(|items| {
+                items
+                    .as_ref()
+                    .and_then(|list| list.iter().find(|item| item.id == id))
+                    .map_or(0, |t| t.pending)
+            });
+            if pending == 0 {
+                "No pending reviews".to_owned()
+            } else {
+                format!("{pending} to review")
+            }
+        } else {
+            task.latest.clone().unwrap_or_else(|| "Not started".into())
+        }
+    };
+    let needs_work =
+        matches!(status().as_str(), "Not started" | "Correction requested") && panel.active;
+    let deadline = local_time(task.due_at);
+    let reminder = move || {
+        let seconds = task.due_at as f64 - panel.now.get() / 1000.0;
+        if !needs_work {
+            ""
+        } else if seconds < 0.0 {
+            " · Overdue"
+        } else if seconds <= 86400.0 {
+            " · Due within 24 hours"
+        } else {
+            ""
+        }
+    };
+    view! {
+        <article class="homework">
+            <button class="task-summary" disabled=move||panel.busy.get() || panel.composing.get()
+                aria-expanded=move ||open().to_string() on:click=move |_|{
+                    panel.notice.set("");
+                    if open(){panel.selected.set(None);}else{panel.refresh(Some(id));}
+                }>
+                <span class="task-title">{task.title}</span>
+                <span class="course-status">{status}</span>
+                <span class="task-date">{format!("Due {deadline}")}<strong>{reminder}</strong></span>
+                {panel.teacher.then(||view!{<span class="task-date">{task.recipient.unwrap_or_else(||"Whole class".into())}</span>})}
+            </button>
+            <div hidden=move||!open()>
+                <p class="task-copy">{task.instructions}</p>
+                {task.resource.map(|file|view!{<Download api=panel.api file=file assignment_course=panel.course />})}
+                <Show when=open>
+                    <Show when=move ||panel.attempts.with(Option::is_some)>
+                        {(!panel.teacher && panel.active).then(||view!{
+                            <For each=move ||panel.attempts.with(|items|match items.as_ref()?.first(){
+                                None=>Some(1),
+                                Some(last) if last.revision_requested=>last.attempt.checked_add(1),
+                                _=>None,
+                            }) key=|n|*n children=move|attempt|view!{<Answer panel=panel id=id attempt=attempt />} />
+                        })}
+                        <Show when=move ||panel.attempts.with(|a|a.as_ref().is_some_and(Vec::is_empty))>
+                            {panel.teacher.then(||view!{<p>"No submissions yet."</p>})}
+                        </Show>
+                        <Show when=move ||panel.attempts.with(|a|a.as_ref().is_some_and(|v|!v.is_empty()))>
+                            <h4>{if panel.teacher {"Submissions"}else{"Submission history"}}</h4>
+                        </Show>
+                        <For each=move ||panel.attempts.get().unwrap_or_default() key=|a|(a.id,a.reviewed_at)
+                            children=move |item|view!{<AttemptCard panel=panel id=id item=item />} />
+                    </Show>
+                </Show>
+            </div>
+        </article>
+    }
+}
+
+// A retry after a lost form response must use the same private upload ID.
+#[derive(Clone, Copy)]
+struct Attachment {
+    input: NodeRef<leptos::html::Input>,
+    uploaded: RwSignal<Option<i64>>,
+}
+
+impl Attachment {
+    fn new() -> Self {
+        Self {
+            input: NodeRef::new(),
+            uploaded: RwSignal::new(None),
+        }
+    }
+    fn file(self) -> Option<web_sys::File> {
+        self.input
+            .get_untracked()
+            .and_then(|e: HtmlInputElement| e.files())
+            .and_then(|files| files.get(0))
+    }
+    async fn stage(self, panel: Panel, id: Option<i64>) -> Result<Option<i64>, &'static str> {
+        if let Some(saved) = self.uploaded.get_untracked() {
+            return Ok(Some(saved));
+        }
+        let Some(file) = self.file() else {
+            return Ok(None);
+        };
+        if file.size() == 0.0 || file.size() > 209715200.0 {
+            return Err("Choose a non-empty file up to 200 MiB.");
+        }
+        let mut request = Request::post(&format!(
+            "{API_BASE_URL}/api/courses/{}/assignment-files",
+            panel.course
+        ))
+        .header(
+            "X-Material-Name",
+            &percent_encoding::utf8_percent_encode(
+                &file.name(),
+                percent_encoding::NON_ALPHANUMERIC,
+            )
+            .to_string(),
+        );
+        if let Some(assignment) = id {
+            request = request.query([("assignment_id", assignment.to_string())]);
+        }
+        let response = panel.api.fetch(request, Some(Payload::File(file))).await?;
+        let saved = response
+            .json::<i64>()
+            .await
+            .map_err(|_| "Upload interrupted. Please retry.")?;
+        self.uploaded.try_set(Some(saved));
+        Ok(Some(saved))
+    }
+}
+
+#[component]
+fn FileField(file: Attachment, label: &'static str) -> impl IntoView {
+    view! {<label>{label}
+        <input type="file" node_ref=file.input accept=".pdf,.docx,.pptx,.jpg,.jpeg,.png,.wav,.mp3,.mp4"
+            on:change=move |_|file.uploaded.set(None)/>
+        <small>"PDF, DOCX, PPTX, JPEG, PNG, WAV, MP3 or MP4 · up to 200 MiB"</small>
+    </label>}
+}
+
+#[derive(Deserialize)]
+struct Roster {
+    students: Vec<Member>,
+}
+#[derive(Deserialize)]
+struct Member {
+    student_id: i64,
+    display_name: String,
+    email: String,
+    status: String,
+    eligible: bool,
+}
+
+#[component]
+fn TaskEditor(panel: Panel) -> impl IntoView {
+    let members = RwSignal::new(None::<Vec<Member>>);
+    let recipient = RwSignal::new(String::new());
+    let title = RwSignal::new(String::new());
+    let instructions = RwSignal::new(String::new());
+    let due = RwSignal::new(String::new());
+    let key = window().crypto().ok().map(|c| c.random_uuid());
+    let file = Attachment::new();
+    spawn_local(async move {
+        let result = panel
+            .api
+            .send::<Roster>(
+                Request::get(&format!(
+                    "{API_BASE_URL}/api/courses/{}/enrollments",
+                    panel.course
+                )),
+                None,
+            )
+            .await;
+        if members.is_disposed() {
+            return;
+        }
+        match result {
+            Ok(roster) => members.set(Some(roster.students)),
+            Err(message) => panel.error.set(message),
+        }
+    });
+    let submit = move |event: SubmitEvent| {
+        event.prevent_default();
+        let Some(key) = key.as_deref() else {
+            panel
+                .error
+                .set("Use a secure connection to create assignments.");
+            return;
+        };
+        let student_id = match recipient.get_untracked().as_str() {
+            "class" => None,
+            value => match value.parse::<i64>() {
+                Ok(id) => Some(id),
+                Err(_) => {
+                    panel.error.set("Select the whole class or one student.");
+                    return;
+                }
+            },
+        };
+        let timestamp = Date::parse(&due.get_untracked());
+        if !timestamp.is_finite() {
+            panel.error.set("Choose a valid deadline.");
+            return;
+        }
+        let data = json!({"title":title.get_untracked(),"instructions":instructions.get_untracked(),
+            "due_at":(timestamp/1000.0) as i64,"student_id":student_id});
+        panel.save(
+            Request::post(&panel.url()).header("Idempotency-Key", key),
+            data,
+            Some(file),
+            None,
+            "Assignment shared.",
+        );
+    };
+    view! {
+        <form on:submit=submit>
+            <fieldset class="account-form" disabled=move||panel.busy.get()>
+                <label>"Assignment title"<input required maxlength="200" on:input=move|e|title.set(event_target_value(&e)) /></label>
+                <label>"Instructions"<textarea required rows="4" maxlength="20000" on:input=move|e|instructions.set(event_target_value(&e)) /></label>
+                <label>"Assign to"
+                    <select required on:change=move|e|{
+                        let value=event_target_value(&e);
+                        recipient.set(value);
+                    }>
+                        <option value="">"Choose recipients"</option>
+                        <option value="class">"Whole class"</option>
+                        {move||members.with(|v|v.as_ref().map(|list|list.iter().filter(|m|m.eligible && m.status=="active")
+                            .map(|m|view!{<option value=m.student_id.to_string()>{format!("{} · {}",m.display_name,m.email)}</option>}).collect_view()))}
+                    </select>
+                </label>
+                <label>"Due date and time (local)"<input type="datetime-local" required on:input=move|e|due.set(event_target_value(&e)) /></label>
+                <FileField file=file label="Resource (optional)" />
+                <div class="course-actions">
+                    <button class="primary-button">"Assign work"</button>
+                    <button class="link-button" type="button" on:click=move |_|{panel.composing.set(false);panel.error.set("");}>"Cancel"</button>
+                </div>
+            </fieldset>
+        </form>
+    }
+}
+
+#[component]
+fn Answer(panel: Panel, id: i64, attempt: i32) -> impl IntoView {
+    let answer = RwSignal::new(String::new());
+    let file = Attachment::new();
+    let submit = move |e: SubmitEvent| {
+        e.prevent_default();
+        if answer.with_untracked(|a| a.trim().is_empty()) && file.file().is_none() {
+            panel.error.set("Write an answer or attach a file.");
+            return;
+        }
+        panel.save(
+            Request::post(&panel.history(id)),
+            json!({"attempt":attempt,"answer":answer.get_untracked()}),
+            Some(file),
+            Some(id),
+            "Work submitted.",
+        );
+    };
+    view! {
+        <form on:submit=submit>
+            <fieldset class="account-form" disabled=move || panel.busy.get()>
+                <label>"Your answer"<textarea rows="5" maxlength="20000" on:input=move|e|answer.set(event_target_value(&e)) /></label>
+                <FileField file=file label="Your file (optional)" />
+                <button class="primary-button">{if attempt==1 {"Submit work"}else{"Submit correction"}}</button>
+            </fieldset>
+        </form>
+    }
+}
+
+#[component]
+fn AttemptCard(panel: Panel, id: i64, item: Attempt) -> impl IntoView {
+    let feedback = RwSignal::new(String::new());
+    let score = RwSignal::new(String::new());
+    let revision = RwSignal::new(false);
+    let attempt = item.id;
+    let review = move |e: SubmitEvent| {
+        e.prevent_default();
+        let points = match score.get_untracked().as_str() {
+            "" => None,
+            value => match value.parse::<i32>() {
+                Ok(n) if (0..=100).contains(&n) => Some(n),
+                _ => {
+                    panel.error.set("Enter a whole score from 0 to 100.");
+                    return;
+                }
+            },
+        };
+        let data = json!({"feedback":feedback.get_untracked(),"score":points,"revision_requested":revision.get_untracked()});
+        panel.save(
+            Request::patch(&format!("{}/{attempt}", panel.history(id))),
+            data,
+            None,
+            Some(id),
+            "Feedback returned.",
+        );
+    };
+    view! {
+        <article class="work-attempt">
+            {item.student.map(|name|view!{<strong>{name}</strong>})}
+            <p class="task-date">{format!("Attempt {} · {}{}",item.attempt,local_time(item.submitted_at),if item.late{" · Late"}else{""})}</p>
+            <p class="task-copy">{item.answer}</p>
+            {item.file.map(|file|view!{<Download file=file api=panel.api assignment_course=panel.course />})}
+            {item.feedback.map(|comment|view!{
+                <div class="returned">
+                    <strong>{if item.revision_requested {"Correction requested"} else {"Reviewed"}}</strong>
+                    {item.score.map(|s|view!{<strong>{format!(" · {s}/100")}</strong>})}
+                    <p class="task-copy">{comment}</p>
+                    {item.reviewed_at.map(|date|view!{<small>{local_time(date)}</small>})}
+                </div>
+            })}
+            {(panel.teacher && panel.active && item.reviewed_at.is_none()).then(||view!{
+                <form on:submit=review>
+                    <fieldset class="account-form" disabled=move||panel.busy.get()>
+                        <label>"Feedback"<textarea required maxlength="4000" rows="3" on:input=move|e|feedback.set(event_target_value(&e)) /></label>
+                        <label>"Score out of 100 (optional)"<input type="number" min="0" max="100" step="1" on:input=move|e|score.set(event_target_value(&e)) /></label>
+                        <label class="toggle"><input type="checkbox" on:change=move|e|revision.set(event_target_checked(&e)) />"Request correction"</label>
+                        <button class="primary-button">"Return feedback"</button>
+                    </fieldset>
+                </form>
+            })}
+        </article>
+    }
+}
