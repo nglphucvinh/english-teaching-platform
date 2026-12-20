@@ -68,6 +68,7 @@ impl Api {
     ) -> Result<gloo_net::http::Response, &'static str> {
         let token = self.token.get_value();
         let request = request.header("Authorization", &format!("Bearer {token}"));
+        let file_upload = matches!(data, Some(Payload::File(_)));
         let response = match data {
             Some(Payload::File(file)) => {
                 request
@@ -90,7 +91,8 @@ impl Api {
             200 | 201 => Ok(response),
             404 => Err("This item is no longer available. Refresh the page."),
             408 => Err("The upload timed out. Try again."),
-            413 => Err("Choose a file no larger than 200 MiB."),
+            413 if file_upload => Err("Choose a file no larger than 200 MiB."),
+            413 => Err("This form is too large. Shorten the content and try again."),
             415 => Err("Choose a valid PPTX or PDF with a simple filename."),
             400 => Err("Check your entries and try again."),
             422 => Err(self.validation),
@@ -237,6 +239,7 @@ pub(super) fn AdminWorkspace(session: Session, on_logout: Callback<()>) -> impl 
                 </div>
                 <button class="secondary-button" on:click=move |_| { clear_token(); on_logout.run(()); }>"Sign out"</button>
             </header>
+            <curricula::Panel api=api />
             <enrollments::AdminEnrollments api=api />
             <div class="account-grid">
                 <section class="card">

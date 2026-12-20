@@ -46,6 +46,8 @@ The administrator can:
 
 The database separates curriculum proposals, approved curricula, and delivered course instances.
 
+Step 11 is on `codex/curriculum-proposals`. The [curriculum workflow](README.md#curriculum-proposals) uses versioned reviews and stores a snapshot at approval. Publication is a separate administrator action. Teachers can copy a published plan into an independent draft course with ordered draft lessons. Revision history stays in `curriculum_reviews`. Publishing a curriculum does not enroll students or publish lessons.
+
 ## 4. AI Direction
 
 AI is limited in the MVP to draft transcription of student speaking homework.
@@ -377,4 +379,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 11–18. The next milestone starts with teacher curriculum proposals and administrator review in Step 11.
+Use the [implementation checklist](checklist.md) to track Steps 11–18. Confirm the Step 11 merge before checking it off and starting Step 12, assignments.

@@ -86,7 +86,7 @@ pub(super) async fn list(
     finish(begin(&state.database, &user, course, false).await?, course).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Fields {
     title: String,
@@ -97,7 +97,7 @@ pub(super) struct Fields {
 }
 
 impl Fields {
-    fn validate(&self) -> Result<(), StatusCode> {
+    pub(super) fn validate(&self) -> Result<(), StatusCode> {
         if self.title.trim().is_empty()
             || self.title.chars().count() > 200
             || self.objectives.chars().count() > 4000

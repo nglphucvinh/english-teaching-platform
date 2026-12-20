@@ -150,6 +150,42 @@ GET /api/student/courses
 GET /api/student/courses/:course_id
 ```
 
+## Curriculum proposals
+
+1. In the teacher workspace, choose **Open curricula → New proposal**. Enter the course overview, learning objectives and duration in whole months. Add lessons in teaching order and submit the plan.
+2. In the admin workspace, choose **Review proposals** and expand the submission. Enter feedback to request a revision. The teacher can open the returned plan, edit it and resubmit. Use **Refresh list** to see changes made in another session.
+3. Choose **Approve curriculum** to save a snapshot. Reopen the approved item and choose **Publish curriculum** to share it with all teachers. Review notes stay private to the author and administrators.
+4. Under **Published curricula**, a teacher can name a new course and choose **Create draft from curriculum**. This copies the overview and objectives into the course description and creates ordered draft lessons. Edit, enroll and publish through the existing course tools. Changes to a class leave the template and other classes intact.
+
+Migration `0013_curriculum_review.sql` runs at API startup. Deploy the backend before the frontend. It adds proposal versions, a review history with the submitted plan for each decision, and publication details on the approved snapshot. Existing courses and lessons stay unchanged.
+
+| Authenticated endpoint | Purpose |
+| --- | --- |
+| `GET /api/curriculum-workspace` | Teachers see their proposals and the published library. Administrators see all proposals. |
+| `POST /api/teacher/proposals` | Submit the fields below. |
+| `PUT /api/teacher/proposals/{id}` | Resubmit a returned proposal with its current `version` and replacement `fields`. |
+| `PATCH /api/admin/proposals/{id}` | Send `{"action":"request_revision","version":0,"notes":"Add a mock exam"}` or `{"action":"approve","version":0}`. |
+| `POST /api/admin/curricula/{id}/publish` | Publish once, using the `curriculum_id` from the approved proposal. |
+| `POST /api/teacher/curricula/{id}/courses` | Send a unique course title such as `{"title":"IELTS evening cohort"}`. |
+
+Example submission with one lesson
+
+```json
+{
+  "title": "IELTS writing",
+  "description": "Academic writing workshops",
+  "duration_months": 1,
+  "plan": {
+    "objectives": "Write a clear argument",
+    "lessons": [
+      {"title": "Essay structure", "objectives": "Organize ideas", "instructions": "Outline a response."}
+    ]
+  }
+}
+```
+
+Each proposal needs 1–200 lessons. Titles are limited to 200 characters, overview, objectives and feedback to 4,000 characters each, and lesson instructions to 20,000 characters. Keep the JSON request within 2 MiB. A stale version, invalid transition or duplicate course title returns 409. Refresh before retrying a review.
+
 ## Student enrollment
 
 Teachers open **Course library → Students** on their own courses. Administrators open **Student enrollment → Manage courses** and choose a course by title and teacher email. Enter the exact email address of an active student account and select **Enroll student**. Select **Remove** and confirm to revoke access. Use **Refresh roster** to see changes made by someone else.
