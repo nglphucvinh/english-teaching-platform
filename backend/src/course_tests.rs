@@ -317,3 +317,260 @@ async fn blocked_course_requests_time_out_and_can_be_retried(pool: PgPool) {
     client.call("GET", &detail, token, Value::Null, 200).await;
     client.call("PATCH", &path, &owner, archive, 200).await;
 }
+
+#[sqlx::test]
+async fn enrollment_grants_and_revokes_access_in_the_same_session(pool: PgPool) {
+    let client = Client::new(&pool);
+    let admin = client.admin(&pool).await;
+    let owner = teacher(&client, &admin, "teacher@example.com").await;
+    let student = student(&client).await;
+    let token = student["token"].as_str().unwrap();
+    let sid = student["user"]["id"].as_i64().unwrap();
+    let id = client.call("POST", COURSES, &owner, fields(), 201).await["id"]
+        .as_i64()
+        .unwrap();
+    let path = format!("/api/courses/{id}/enrollments");
+    let remove = format!("{path}/{sid}?version=0");
+    let detail = format!("{LIBRARY}/{id}");
+    let email = json!({"email":" Student@Example.com "});
+    let options = client
+        .call("GET", "/api/admin/courses", &admin, Value::Null, 200)
+        .await;
+    assert_eq!(
+        options,
+        json!([{"id":id,"title":"IELTS","teacher_email":"teacher@example.com","status":"draft"}])
+    );
+    let added = client.call("POST", &path, &owner, email.clone(), 200).await;
+    assert_eq!(
+        added,
+        json!({"status":"draft","students":[{"student_id":sid,"status":"active","email":"student@example.com",
+        "display_name":"Student","eligible":true,"version":0}]})
+    );
+    assert_eq!(
+        client.call("GET", &path, &admin, Value::Null, 200).await,
+        added
+    );
+    client.call("GET", &detail, token, Value::Null, 404).await;
+    client
+        .call(
+            "PATCH",
+            &format!("{COURSES}/{id}"),
+            &owner,
+            json!({"action":"activate","version":0}),
+            200,
+        )
+        .await;
+    sqlx::query("INSERT INTO lessons (course_id, lesson_number, title, status) VALUES ($1,1,'Intro','published')")
+        .bind(id).execute(&pool).await.unwrap();
+    assert_eq!(
+        client.call("GET", LIBRARY, token, Value::Null, 200).await[0]["id"],
+        id
+    );
+    assert_eq!(
+        client.call("GET", &detail, token, Value::Null, 200).await["lessons"][0]["title"],
+        "Intro"
+    );
+    let removed = client
+        .call("DELETE", &remove, &admin, Value::Null, 200)
+        .await;
+    assert_eq!(removed, json!({"status":"active","students":[]}));
+    assert_eq!(
+        client.call("GET", LIBRARY, token, Value::Null, 200).await,
+        json!([])
+    );
+    client.call("GET", &detail, token, Value::Null, 404).await;
+
+    let renewed = client.call("POST", &path, &admin, email, 200).await;
+    assert_eq!(renewed["students"][0]["version"], 2);
+    client
+        .call("DELETE", &remove, &owner, Value::Null, 409)
+        .await;
+    client.call("GET", &detail, token, Value::Null, 200).await;
+    client
+        .call(
+            "DELETE",
+            &format!("{path}/{sid}?version=2"),
+            &owner,
+            Value::Null,
+            200,
+        )
+        .await;
+    client.call("GET", &detail, token, Value::Null, 404).await;
+    let audit: Vec<(String, String)> = sqlx::query_as(
+        "SELECT a.action, u.role FROM enrollment_audit a JOIN app_users u ON u.id=a.actor_id
+         JOIN enrollments e ON e.id=a.enrollment_id WHERE e.status='cancelled' ORDER BY a.version",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        json!(audit),
+        json!([
+            ["enroll", "teacher"],
+            ["remove", "admin"],
+            ["enroll", "admin"],
+            ["remove", "teacher"]
+        ])
+    );
+}
+
+#[sqlx::test]
+async fn enrollment_limits_roster_access_and_rejects_ineligible_students(pool: PgPool) {
+    let client = Client::new(&pool);
+    let admin = client.admin(&pool).await;
+    let owner = teacher(&client, &admin, "teacher@example.com").await;
+    let other = teacher(&client, &admin, "other@example.com").await;
+    let student = student(&client).await;
+    let token = student["token"].as_str().unwrap();
+    let sid = student["user"]["id"].as_i64().unwrap();
+    let id = client.call("POST", COURSES, &owner, fields(), 201).await["id"]
+        .as_i64()
+        .unwrap();
+    let path = format!("/api/courses/{id}/enrollments");
+    let remove = format!("{path}/{sid}?version=0");
+    let email = json!({"email":"student@example.com"});
+    for (actor, code) in [("", 401), (token, 403), (&other, 404)] {
+        client.call("GET", &path, actor, Value::Null, code).await;
+        client.call("POST", &path, actor, email.clone(), code).await;
+        client
+            .call("DELETE", &remove, actor, Value::Null, code)
+            .await;
+    }
+    for actor in [token, &owner] {
+        client
+            .call("GET", "/api/admin/courses", actor, Value::Null, 403)
+            .await;
+    }
+    for address in [
+        "admin@example.com",
+        "teacher@example.com",
+        "absent@example.com",
+        "invalid\0@example.com",
+    ] {
+        client
+            .call("POST", &path, &owner, json!({"email":address}), 422)
+            .await;
+    }
+    let (first, second) = tokio::join!(
+        client.request("POST", &path, &owner, email.clone()),
+        client.request("POST", &path, &admin, email.clone())
+    );
+    let mut codes = [first.status().as_u16(), second.status().as_u16()];
+    codes.sort();
+    assert_eq!(codes, [200, 409]);
+    sqlx::query("UPDATE app_users SET is_active=false WHERE id=$1")
+        .bind(sid)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let roster = client.call("GET", &path, &owner, Value::Null, 200).await;
+    assert_eq!(roster["students"][0]["eligible"], false);
+    client
+        .call("DELETE", &remove, &owner, Value::Null, 200)
+        .await;
+    client.call("POST", &path, &owner, email.clone(), 422).await;
+    sqlx::query("UPDATE courses SET status='archived' WHERE id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    client.call("GET", &path, &owner, Value::Null, 409).await;
+    client.call("POST", &path, &admin, email, 409).await;
+    client
+        .call("DELETE", &remove, &admin, Value::Null, 409)
+        .await;
+    assert_eq!(
+        client
+            .call("GET", "/api/admin/courses", &admin, Value::Null, 200)
+            .await,
+        json!([])
+    );
+}
+
+#[sqlx::test]
+async fn completed_courses_allow_revocation_only(pool: PgPool) {
+    let client = Client::new(&pool);
+    let admin = client.admin(&pool).await;
+    let owner = teacher(&client, &admin, "teacher@example.com").await;
+    let student = student(&client).await;
+    let sid = student["user"]["id"].as_i64().unwrap();
+    let id = client.call("POST", COURSES, &owner, fields(), 201).await["id"]
+        .as_i64()
+        .unwrap();
+    let path = format!("/api/courses/{id}/enrollments");
+    let email = json!({"email":"student@example.com"});
+    client.call("POST", &path, &owner, email.clone(), 200).await;
+    sqlx::query("UPDATE courses SET status='completed' WHERE id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    client
+        .call(
+            "DELETE",
+            &format!("{path}/{sid}?version=0"),
+            &admin,
+            Value::Null,
+            200,
+        )
+        .await;
+    client.call("POST", &path, &owner, email, 409).await;
+}
+
+#[sqlx::test]
+async fn paused_and_completed_enrollments_require_explicit_removal_before_reenrolling(
+    pool: PgPool,
+) {
+    let client = Client::new(&pool);
+    let admin = client.admin(&pool).await;
+    let owner = teacher(&client, &admin, "teacher@example.com").await;
+    let student = student(&client).await;
+    let sid = student["user"]["id"].as_i64().unwrap();
+    let token = student["token"].as_str().unwrap();
+    let email = json!({"email":"student@example.com"});
+
+    for status in ["paused", "completed"] {
+        let mut course = fields();
+        course["title"] = json!(format!("Course with {status} enrollment"));
+        let id = client.call("POST", COURSES, &owner, course, 201).await["id"]
+            .as_i64()
+            .unwrap();
+        client
+            .call(
+                "PATCH",
+                &format!("{COURSES}/{id}"),
+                &owner,
+                json!({"action":"activate","version":0}),
+                200,
+            )
+            .await;
+        sqlx::query("INSERT INTO enrollments (course_id, student_id, status) VALUES ($1,$2,$3)")
+            .bind(id)
+            .bind(sid)
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let path = format!("/api/courses/{id}/enrollments");
+        let detail = format!("{LIBRARY}/{id}");
+        let roster = client.call("GET", &path, &owner, Value::Null, 200).await;
+        assert_eq!(roster["students"][0]["status"], status);
+        client.call("POST", &path, &admin, email.clone(), 409).await;
+        client.call("GET", &detail, token, Value::Null, 404).await;
+        let removed = client
+            .call(
+                "DELETE",
+                &format!("{path}/{sid}?version=0"),
+                &owner,
+                Value::Null,
+                200,
+            )
+            .await;
+        assert_eq!(removed["students"], json!([]));
+        client.call("GET", &detail, token, Value::Null, 404).await;
+        let restored = client.call("POST", &path, &admin, email.clone(), 200).await;
+        assert_eq!(restored["students"][0]["status"], "active");
+        assert_eq!(restored["students"][0]["version"], 2);
+        client.call("GET", &detail, token, Value::Null, 200).await;
+    }
+}

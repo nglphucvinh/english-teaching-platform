@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Step 8 — Course lifecycle is in progress on `codex/course-lifecycle`.**
+**Step 9 — Student enrollment is in progress on `codex/student-enrollment`.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -45,8 +45,10 @@ Verification
 
 ### Step 8 — Course lifecycle
 
-- [ ] Let teachers edit their courses, activate drafts and archive courses.
-- [ ] Verify draft and archived courses stay hidden from students.
+Merged in [PR #19](https://github.com/nglphucvinh/english-teaching-platform/pull/19) on 20 December 2026.
+
+- [x] Let teachers edit their courses, activate drafts and archive courses.
+- [x] Verify draft and archived courses stay hidden from students.
 
 ### Step 9 — Student enrollment
 
@@ -65,7 +67,7 @@ Run this in the browser with fresh accounts, without demo data or manual databas
 
 - [x] Sign in as the administrator and create a teacher account ([#18](https://github.com/nglphucvinh/english-teaching-platform/pull/18)).
 - [x] Register a student through the browser ([#18](https://github.com/nglphucvinh/english-teaching-platform/pull/18)).
-- [ ] Sign in as the teacher and create and activate a 16-month IELTS course.
+- [x] Sign in as the teacher and create and activate a 16-month IELTS course ([#19](https://github.com/nglphucvinh/english-teaching-platform/pull/19)).
 - [ ] Enroll the student in the course.
 - [ ] Create a lesson, attach materials and publish it.
 - [ ] Sign in as the student and open the course, lesson and materials.

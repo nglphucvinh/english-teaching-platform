@@ -148,6 +148,25 @@ GET /api/student/courses
 GET /api/student/courses/:course_id
 ```
 
+## Student enrollment
+
+Teachers open **Course library → Students** on their own courses. Administrators open **Student enrollment → Manage courses** and choose a course by title and teacher email. Enter the exact email address of an active student account and select **Enroll student**. Select **Remove** and confirm to revoke access. Use **Refresh roster** to see changes made by someone else.
+
+You can enroll students in drafts and active courses. Drafts become visible to enrolled students on activation. Completed courses allow removals only. Archived courses are excluded from roster management. Removing a student cancels the enrollment and blocks further course and lesson requests, including requests within an existing session. Refresh an open student workspace to update the library.
+
+```text
+GET    /api/admin/courses
+GET    /api/courses/{course_id}/enrollments
+POST   /api/courses/{course_id}/enrollments
+DELETE /api/courses/{course_id}/enrollments/{student_id}?version={version}
+```
+
+Only admins can list courses across teachers. Roster requests require a bearer token for an admin or the course owner with the teacher role. POST accepts `{"email":"student@example.com"}`. Each successful roster request returns the course status and all non-cancelled enrollments with enrollment status, student ID, name, email, account eligibility and enrollment version. Use the returned version for removal. A missing or ineligible student account returns 422. A duplicate enrollment, stale removal or disallowed course state returns 409.
+
+Paused and completed enrollments appear on the roster but do not grant access. To restore access on an active course, remove the old enrollment first, then enroll the student again.
+
+Migration 0010 runs at API startup. Each change records the actor, action, enrollment and version in `enrollment_audit`. Re-enrolling a removed student reuses the cancelled record and advances its version so an older removal request cannot revoke the new enrollment.
+
 ## Run the frontend
 
 Install Trunk once if it is not already available:

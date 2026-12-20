@@ -4,6 +4,7 @@ mod accounts;
 #[cfg(test)]
 mod course_tests;
 mod courses;
+mod enrollments;
 mod profiles;
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -205,12 +206,15 @@ fn valid_registration(email: &str, display_name: &str, password: &str) -> bool {
 }
 
 fn valid_identity(email: &str, display_name: &str) -> bool {
+    valid_email(email) && (1..=100).contains(&display_name.trim().chars().count())
+}
+
+fn valid_email(email: &str) -> bool {
     email.len() <= 254
         && !email.chars().any(|c| c.is_whitespace() || c.is_control())
         && email.split_once('@').is_some_and(|(local, domain)| {
             !local.is_empty() && !domain.is_empty() && !domain.contains('@')
         })
-        && (1..=100).contains(&display_name.trim().chars().count())
 }
 
 async fn login(
@@ -540,6 +544,15 @@ fn router(app_state: AppState) -> Router {
         .route(
             "/api/teacher/courses/{course_id}",
             axum::routing::patch(courses::change),
+        )
+        .route("/api/admin/courses", get(enrollments::admin_courses))
+        .route(
+            "/api/courses/{course_id}/enrollments",
+            get(enrollments::list).post(enrollments::enroll),
+        )
+        .route(
+            "/api/courses/{course_id}/enrollments/{student_id}",
+            axum::routing::delete(enrollments::remove),
         )
         .route("/api/admin/dashboard", get(admin_dashboard))
         .route("/api/admin/users", get(accounts::list).post(accounts::add))

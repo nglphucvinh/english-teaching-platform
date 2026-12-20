@@ -23,6 +23,7 @@ pub(super) struct Api {
     token: StoredValue<String>,
     on_logout: Callback<()>,
     conflict: &'static str,
+    validation: &'static str,
 }
 
 impl Api {
@@ -31,11 +32,16 @@ impl Api {
             token: StoredValue::new(token),
             on_logout,
             conflict,
+            validation: "Check your entries and try again.",
         }
     }
 
     pub(super) fn with_conflict(self, conflict: &'static str) -> Self {
         Self { conflict, ..self }
+    }
+
+    pub(super) fn with_validation(self, validation: &'static str) -> Self {
+        Self { validation, ..self }
     }
 
     pub(super) async fn send<T: serde::de::DeserializeOwned>(
@@ -61,7 +67,8 @@ impl Api {
                 .json()
                 .await
                 .map_err(|_| "Could not read the response."),
-            400 | 422 => Err("Check your entries and try again."),
+            400 => Err("Check your entries and try again."),
+            422 => Err(self.validation),
             401 => {
                 if !self.token.is_disposed() {
                     if saved_token() == token {
@@ -202,6 +209,7 @@ pub(super) fn AdminWorkspace(session: Session, on_logout: Callback<()>) -> impl 
                 </div>
                 <button class="secondary-button" on:click=move |_| { clear_token(); on_logout.run(()); }>"Sign out"</button>
             </header>
+            <enrollments::AdminEnrollments api=api />
             <div class="account-grid">
                 <section class="card">
                     <div class="section-heading">
