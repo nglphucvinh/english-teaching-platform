@@ -124,6 +124,7 @@ fn CourseCard(
         },
     );
     let editing = RwSignal::new(false);
+    let roster = RwSignal::new(false);
     let confirming = RwSignal::new(false);
     let pending = RwSignal::new(false);
     let error = RwSignal::new("");
@@ -182,10 +183,17 @@ fn CourseCard(
                                 error.set(""); editing.set(true);
                             }>"Edit"</button>
                         })}
+                        <button class="secondary-button" disabled=move || pending.get() aria-expanded=move || roster.get().to_string()
+                            on:click=move |_| roster.update(|v| *v = !*v)>
+                            {move || if roster.get() { "Close roster" } else { "Students" }}
+                        </button>
                         <button class="link-button archive" disabled=move || pending.get() on:click=move |_| {
                             error.set(""); confirming.set(true);
                         }>"Archive"</button>
                     </div>
+                </Show>
+                <Show when=move || roster.get() && !confirming.get() && !editing.get()>
+                    <enrollments::Roster api=api course=id />
                 </Show>
                 <Show when=move || confirming.get()>
                     <div class="archive-confirm">

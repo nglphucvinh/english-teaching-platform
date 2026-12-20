@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 8 merged. Step 9 covers student enrollment.
+**Current phase:** Step 8 merged. Step 9 is in review on `codex/student-enrollment`.
 
 This document records the project decisions and implementation context established so far.
 
@@ -236,6 +236,14 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - Migration 0009 adds course versions. The teacher API checks the owner, current session, course version and allowed transition before saving.
 - The student library and detail API only expose active or completed courses with active enrollment. Browser checks covered a 16-month course, editing, invalid bands, conflicting changes and archive confirmation.
 - PR #19 merged on 20 December 2026 at `15e815c`. All 17 tests and both CI runs passed. Both Sourcery threads were resolved. Course writes and student detail reads now return 503 on database timeouts.
+
+### 7.13 Student enrollment (Step 9 branch)
+
+- Teachers open **Students** on their own courses. Admins use **Student enrollment → Manage courses** to choose a course across teachers. Both use the [same roster API](README.md#student-enrollment).
+- Enroll an active student by exact email on a draft or active course. A draft stays hidden until activation. Completed courses allow removals only and archived courses are read-only.
+- Migration 0010 adds enrollment versions and an audit trail. Removal cancels the enrollment, immediately blocking further course and lesson requests. Re-enrollment restores the same row with a new version.
+- All 20 tests passed on PostgreSQL 19. Browser checks covered invalid email lookup, teacher enrollment, student access, admin cancellation and confirmed removal, and the empty student library afterward.
+- Leave Step 9 unchecked until merge. Step 10 covers lessons and materials.
 
 ## 8. Verification Completed
 

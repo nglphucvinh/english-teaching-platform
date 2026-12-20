@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Step 9 — Student enrollment is next.**
+**Step 9 — Student enrollment is in progress on `codex/student-enrollment`.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 

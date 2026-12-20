@@ -1,5 +1,6 @@
 mod accounts;
 mod courses;
+mod enrollments;
 use courses::TeacherCourseManagement;
 mod profile;
 
