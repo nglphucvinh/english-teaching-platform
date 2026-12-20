@@ -9,7 +9,7 @@ impl Client {
     fn new(pool: &PgPool) -> Self {
         Self(router(AppState {
             database: pool.clone(),
-            jwt_secret: generate_development_secret(),
+            jwt_keys: Arc::new(JwtKeys::from_secret(&generate_development_secret()).unwrap()),
         }))
     }
 

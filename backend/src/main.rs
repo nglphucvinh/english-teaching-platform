@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool, postgres::PgPoolOptions};
 use std::{
     net::SocketAddr,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
@@ -26,7 +27,21 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 #[derive(Clone)]
 struct AppState {
     database: PgPool,
-    jwt_secret: String,
+    jwt_keys: Arc<JwtKeys>,
+}
+
+struct JwtKeys {
+    encoding: EncodingKey,
+    decoding: DecodingKey,
+}
+
+impl JwtKeys {
+    fn from_secret(secret: &str) -> jsonwebtoken::errors::Result<Self> {
+        Ok(Self {
+            encoding: EncodingKey::from_secret(secret.as_bytes())?,
+            decoding: DecodingKey::from_secret(secret.as_bytes())?,
+        })
+    }
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -189,7 +204,7 @@ async fn register(
 ) -> Result<(StatusCode, Json<AuthResponse>), StatusCode> {
     let user = accounts::create(&state.database, payload, accounts::Source::Registration).await?;
     let authenticated_user: AuthenticatedUser = user.into();
-    let token = create_token(&authenticated_user, &state.jwt_secret)?;
+    let token = create_token(&authenticated_user, &state.jwt_keys.encoding)?;
 
     Ok((
         StatusCode::CREATED,
@@ -263,7 +278,7 @@ async fn login(
     .await
     .map_err(accounts::database_error)?
     .ok_or(StatusCode::UNAUTHORIZED)?;
-    let token = create_token(&authenticated_user, &state.jwt_secret)?;
+    let token = create_token(&authenticated_user, &state.jwt_keys.encoding)?;
     tx.commit().await.map_err(accounts::database_error)?;
 
     Ok(Json(AuthResponse {
@@ -488,7 +503,7 @@ async fn authenticate_token(
 ) -> Result<AuthenticatedUser, StatusCode> {
     let token_data = decode::<Claims>(
         token,
-        &DecodingKey::from_secret(state.jwt_secret.as_bytes()),
+        &state.jwt_keys.decoding,
         &Validation::new(Algorithm::HS256),
     )
     .map_err(|_| StatusCode::UNAUTHORIZED)?;
@@ -538,7 +553,7 @@ fn verify_password(
     Argon2::default().verify_password(password.as_bytes(), &parsed_hash)
 }
 
-fn create_token(user: &AuthenticatedUser, secret: &str) -> Result<String, StatusCode> {
+fn create_token(user: &AuthenticatedUser, key: &EncodingKey) -> Result<String, StatusCode> {
     let expiration = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
@@ -552,12 +567,7 @@ fn create_token(user: &AuthenticatedUser, secret: &str) -> Result<String, Status
         exp: expiration,
     };
 
-    encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
-    )
-    .map_err(|error| {
+    encode(&Header::default(), &claims, key).map_err(|error| {
         tracing::error!(%error, "token creation failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })
@@ -579,8 +589,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "postgres://english_platform:english_platform_dev@localhost:5432/english_platform"
             .to_owned()
     });
-    let jwt_secret = if args.is_empty() {
-        Some(server_secret()?)
+    let jwt_keys = if args.is_empty() {
+        Some(JwtKeys::from_secret(&server_secret()?)?)
     } else {
         None
     };
@@ -594,12 +604,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     tracing::info!("database connected and migrations applied");
 
-    let Some(jwt_secret) = jwt_secret else {
+    let Some(jwt_keys) = jwt_keys else {
         return accounts::bootstrap(&database, &args).await;
     };
     let app_state = AppState {
         database,
-        jwt_secret,
+        jwt_keys: Arc::new(jwt_keys),
     };
     let app = router(app_state);
     let address: SocketAddr = "0.0.0.0:3000".parse()?;
@@ -680,6 +690,11 @@ mod tests {
             display_name: "Test User".to_owned(),
             role: role.to_owned(),
         }
+    }
+
+    #[test]
+    fn jwt_keys_reject_empty_secret() {
+        assert!(JwtKeys::from_secret("").is_err());
     }
 
     #[test]
