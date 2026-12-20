@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - '**'
+      - main
 
 permissions:
   contents: read
@@ -20,103 +20,8 @@ env:
   JWT_SECRET: ci-only-secret
 
 jobs:
-  format:
-    name: Check Rust formatting
-    runs-on: ubuntu-latest
-    outputs:
-      changed: ${{ steps.diff.outputs.changed }}
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Rust
-        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
-        with:
-          toolchain: stable
-          components: rustfmt
-
-      - name: Create formatting patch
-        id: diff
-        shell: bash
-        run: |
-          cargo fmt --all
-
-          if git diff --quiet -- . ':(glob)**/*.rs'; then
-            echo "Rust formatting is already clean."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          git diff --binary -- . ':(glob)**/*.rs' > rustfmt.patch
-          echo "changed=true" >> "$GITHUB_OUTPUT"
-
-      - name: Upload formatting patch
-        if: steps.diff.outputs.changed == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: rustfmt-patch
-          path: rustfmt.patch
-          if-no-files-found: error
-
-  apply-format:
-    name: Apply Rust formatting
-    needs: format
-    if: ${{ !cancelled() && needs.format.outputs.changed == 'true' && github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref_protected != true }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download formatting patch
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: rustfmt-patch
-
-      - name: Apply and push formatting commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          git clone "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" repository
-          cd repository
-          git checkout "${BRANCH}"
-
-          for attempt in 1 2 3; do
-            git fetch origin "${BRANCH}"
-            git reset --hard "origin/${BRANCH}"
-
-            if git apply --reverse --check ../rustfmt.patch; then
-              echo "Rust formatting is already present on the latest branch head."
-              exit 0
-            fi
-
-            git apply --3way ../rustfmt.patch
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -u -- '*.rs'
-            git commit -m "chore: auto-format Rust"
-
-            if git -c http.extraheader="AUTHORIZATION: bearer ${GH_TOKEN}" \
-              push origin "HEAD:${BRANCH}"; then
-              gh workflow run ci.yml --ref "${BRANCH}"
-              exit 0
-            fi
-
-            echo "Push raced with another branch update; retrying (${attempt}/3)."
-          done
-
-          echo "Could not push the formatting commit after three attempts."
-          exit 1
-
   rust:
     name: Rust and frontend checks
-    needs: [format, apply-format]
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
 
     services:
@@ -138,8 +43,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Re-read the branch after auto-format may have pushed a commit.
-          ref: ${{ github.event_name == 'push' && github.ref_name || github.sha }}
+          persist-credentials: false
 
       - name: Set up Rust
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2

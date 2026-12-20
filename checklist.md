@@ -88,6 +88,7 @@ Run this in the browser with fresh accounts, without demo data or manual databas
 
 - [ ] **Step 16 — Speaking homework.** Accept audio uploads and generate draft transcripts for teacher review and correction.
 - [ ] **Step 17 — Communication.** Add notifications and messaging for teachers and students.
+
 ### Step 18 — Production deployment
 
 - [x] Choose Cloudflare R2 Standard for private production lesson materials. Keep file metadata and access rules in PostgreSQL.

@@ -307,7 +307,7 @@ Expected response:
 
 ## 9. GitHub Actions CI
 
-Added `.github/workflows/ci.yml`. It runs for pull requests and pushes to every branch and currently:
+The read-only [CI workflow](.github/workflows/ci.yml) runs on pull requests, pushes to `main` and manual dispatch. It checks the event commit, including the proposed merge on pull requests.
 
 - Starts a PostgreSQL 19 test service.
 - Checks Rust formatting with `cargo fmt --all -- --check`.
@@ -317,10 +317,10 @@ Added `.github/workflows/ci.yml`. It runs for pull requests and pushes to every 
 - Builds the frontend with `trunk build --release`.
 - Uploads the built frontend as a workflow artifact.
 - Caches Rust dependencies and cancels superseded runs for the same ref.
-- Automatically prepares and commits `cargo fmt --all` changes as `chore: auto-format Rust` on unprotected non-`main` branches pushed within the repository.
-- Dispatches a fresh CI run after an automatic formatting commit so the formatted branch head receives its own passing checks.
 
-The CI workflow has been validated locally with formatting, Clippy, workspace tests, the WASM check, and the Trunk production build. Auto-formatting is intentionally not enabled for `main`, protected branches, or fork pull requests. Continuous deployment is not implemented yet because the production hosting platform has not been selected.
+The [Rust auto-format workflow](.github/workflows/format.yml) runs on pushes to unprotected feature branches. A read-only job prepares a Rust-only patch. If formatting is needed, a separate job commits it as `chore: auto-format Rust` only while the branch still points to the triggering commit. Only an open PR needs a full CI dispatch for the bot commit. Opening a PR later triggers normal PR checks. Fork PRs, protected branches and `main` receive no formatting writes from this repository.
+
+Continuous deployment is tracked in Step 18.
 
 ## 10. Development Commands
 

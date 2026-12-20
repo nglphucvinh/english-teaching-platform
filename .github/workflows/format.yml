@@ -1,0 +1,109 @@
+name: Rust auto-format
+
+on:
+  push:
+    branches-ignore:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rustfmt-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: Prepare Rust formatting
+    if: ${{ !github.ref_protected && !github.event.deleted }}
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
+        with:
+          toolchain: stable
+          components: rustfmt
+          cache: false
+
+      - name: Create formatting patch
+        id: diff
+        shell: bash
+        run: |
+          cargo fmt --all
+
+          if git diff --quiet -- . ':(glob)**/*.rs'; then
+            echo "Rust formatting is already clean."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git diff --binary -- . ':(glob)**/*.rs' > rustfmt.patch
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload formatting patch
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: rustfmt-patch
+          path: rustfmt.patch
+          if-no-files-found: error
+
+  apply-format:
+    name: Apply Rust formatting
+    needs: format
+    if: needs.format.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: write
+
+    steps:
+      - name: Check out the commit that produced the patch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Download formatting patch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: rustfmt-patch
+          path: ${{ runner.temp }}/fmt
+
+      - name: Commit formatting on the original branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git apply --index --include='*.rs' "$RUNNER_TEMP/fmt/rustfmt.patch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: auto-format Rust"
+
+          # Only advance the exact commit we formatted. Never overwrite a newer
+          # push or recreate a deleted branch, even if the job was rerun.
+          if ! git push --force-with-lease="$GITHUB_REF:$GITHUB_SHA" origin "HEAD:$GITHUB_REF"; then
+            current=$(git ls-remote --refs origin "$GITHUB_REF" | cut -f1)
+            if [[ "$current" != "$GITHUB_SHA" ]]; then
+              echo "Branch moved or was deleted. Skipping this patch."
+              exit 0
+            fi
+            exit 1
+          fi
+
+          # A GITHUB_TOKEN push cannot be relied on to start checks on the
+          # formatted SHA. Branches without an open PR get CI when one opens.
+          open_prs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f "head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq 'length')
+          if [[ "$open_prs" -gt 0 ]]; then
+            gh workflow run ci.yml --ref "$GITHUB_REF_NAME"
+          fi
