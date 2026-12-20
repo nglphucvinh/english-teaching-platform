@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** The first teaching milestone and CI cleanup are merged. Step 11 is in progress.
+**Current phase:** Step 11 is merged. Step 12 covers assignments, submissions and teacher feedback.
 
 This document records the project decisions and implementation context established so far.
 
@@ -46,7 +46,7 @@ The administrator can:
 
 The database separates curriculum proposals, approved curricula, and delivered course instances.
 
-Step 11 is in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull/23) on `codex/curriculum-proposals`. The [curriculum workflow](README.md#curriculum-proposals) uses versioned reviews and stores a snapshot at approval. Publication is a separate administrator action. Teachers can copy a published plan into an independent draft course with ordered draft lessons. Revision history stays in `curriculum_reviews`. Publishing a curriculum does not enroll students or publish lessons.
+Step 11 merged in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull/23) on 20 December 2026 (`88cf940`). The [curriculum workflow](README.md#curriculum-proposals) uses versioned reviews and stores a snapshot at approval. Publication is a separate administrator action. Teachers can copy a published plan into an independent draft course with ordered draft lessons. Revision history stays in `curriculum_reviews`. Publishing a curriculum does not enroll students or publish lessons.
 
 ## 4. AI Direction
 
@@ -379,4 +379,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 11–18. Confirm the Step 11 merge before checking it off and starting Step 12, assignments.
+Use the [implementation checklist](checklist.md) to track Steps 12–18. Confirm the Step 12 merge before checking it off and starting Step 13, the calendar.
