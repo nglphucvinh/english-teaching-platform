@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 7 merged. Step 8 is in review on `codex/course-lifecycle`.
+**Current phase:** Step 8 merged. Step 9 covers student enrollment.
 
 This document records the project decisions and implementation context established so far.
 
@@ -230,12 +230,12 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - PR #18 merged on 20 December 2026 at `ce9c74d`. All 11 tests and both CI runs passed. All six Sourcery threads were resolved. Browser checks covered account creation, student signup, status changes and conflicting profile edits across two tabs.
 - Follow the [deployment procedure](README.md#deploy-account-management) to drain old instances. Directory search indexing remains deferred in the checklist.
 
-### 7.12 Course lifecycle (Step 8 branch)
+### 7.12 Course lifecycle ([PR #19](https://github.com/nglphucvinh/english-teaching-platform/pull/19))
 
 - Teachers edit draft and active courses, activate drafts and confirm archiving from the course library. Completed courses can be archived. Archived courses stay read-only in the teacher library and retain lessons and enrollment records.
 - Migration 0009 adds course versions. The teacher API checks the owner, current session, course version and allowed transition before saving.
 - The student library and detail API only expose active or completed courses with active enrollment. Browser checks covered a 16-month course, editing, invalid bands, conflicting changes and archive confirmation.
-- Leave Step 8 unchecked until merge. Step 9 adds enrollment and removal workflows.
+- PR #19 merged on 20 December 2026 at `15e815c`. All 17 tests and both CI runs passed. Both Sourcery threads were resolved. Course writes and student detail reads now return 503 on database timeouts.
 
 ## 8. Verification Completed
 
@@ -350,4 +350,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 8–18. Step 8 covers teacher-owned course editing, activation and archiving, including student visibility checks. The first milestone covers account management, course activation, enrollment and lesson publishing. It ends with a browser test in which a newly registered student opens a lesson without demo data or manual database edits.
+Use the [implementation checklist](checklist.md) to track Steps 9–18. Step 9 lets teachers and administrators manage enrollment and verifies that removing a student revokes access. The first milestone covers account management, course activation, enrollment and lesson publishing. It ends with a browser test in which a newly registered student opens a lesson without demo data or manual database edits.
