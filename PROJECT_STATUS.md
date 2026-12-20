@@ -318,7 +318,7 @@ The read-only [CI workflow](.github/workflows/ci.yml) runs on pull requests, pus
 - Uploads the built frontend as a workflow artifact.
 - Caches Rust dependencies and cancels superseded runs for the same ref.
 
-The [Rust auto-format workflow](.github/workflows/format.yml) runs on pushes to unprotected feature branches. A read-only job prepares a Rust-only patch. If formatting is needed, a separate job commits it as `chore: auto-format Rust` only while the branch still points to the triggering commit. Only an open PR needs a full CI dispatch for the bot commit. Opening a PR later triggers normal PR checks. Fork PRs, protected branches and `main` receive no formatting writes from this repository.
+The [Rust auto-format workflow](.github/workflows/format.yml) runs on pushes to unprotected feature branches. A read-only job prepares a Rust-only patch. If formatting is needed, a separate job commits it as `chore: auto-format Rust` only while the branch still points to the triggering commit. A separate, retryable job dispatches CI for open PRs on the formatted branch. CI verifies that the proposed merge includes the dispatched head. Opening a PR later triggers normal PR checks. The formatter skips forks, protected branches, deleted branches and `main`.
 
 Continuous deployment is tracked in Step 18.
 

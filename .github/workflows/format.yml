@@ -15,7 +15,7 @@ concurrency:
 jobs:
   format:
     name: Prepare Rust formatting
-    if: ${{ !github.ref_protected && !github.event.deleted }}
+    if: ${{ !github.event.repository.fork && !github.ref_protected && !github.event.deleted }}
     runs-on: ubuntu-latest
     outputs:
       changed: ${{ steps.diff.outputs.changed }}
@@ -63,8 +63,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: read
-      actions: write
+    outputs:
+      formatted_sha: ${{ steps.commit.outputs.formatted_sha }}
 
     steps:
       - name: Check out the commit that produced the patch
@@ -79,8 +79,7 @@ jobs:
           path: ${{ runner.temp }}/fmt
 
       - name: Commit formatting on the original branch
-        env:
-          GH_TOKEN: ${{ github.token }}
+        id: commit
         shell: bash
         run: |
           set -euo pipefail
@@ -100,10 +99,59 @@ jobs:
             exit 1
           fi
 
-          # A GITHUB_TOKEN push cannot be relied on to start checks on the
-          # formatted SHA. Branches without an open PR get CI when one opens.
-          open_prs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
-            -f state=open -f "head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq 'length')
-          if [[ "$open_prs" -gt 0 ]]; then
-            gh workflow run ci.yml --ref "$GITHUB_REF_NAME"
-          fi
+          echo "formatted_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  # Keep API retries independent of the write job. A failed dispatch can be
+  # rerun without trying to push the formatting commit a second time.
+  dispatch-ci:
+    name: Request CI for formatted pull requests
+    needs: apply-format
+    if: needs.apply-format.outputs.formatted_sha != ''
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+      actions: write
+    steps:
+      - name: Find open PRs and dispatch checks for their merge results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FORMATTED_SHA: ${{ needs.apply-format.outputs.formatted_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          retry() {
+            local delay output
+            for delay in 0 3 10 20; do
+              sleep "$delay"
+              if output=$("$@"); then
+                printf '%s\n' "$output"
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          # Workflow-token pushes do not reliably trigger automatic PR checks.
+          # Wait for the API to reflect the formatting push before dispatching.
+          find_prs() {
+            local prs number head
+            prs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" --paginate \
+              -f state=open -f "head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" \
+              --jq '.[] | [.number, .head.sha] | @tsv') || return 1
+            while read -r number head; do
+              if [[ "$head" == "$GITHUB_SHA" ]]; then
+                return 1  # GitHub still reports the pre-format commit.
+              fi
+              if [[ "$head" == "$FORMATTED_SHA" ]]; then
+                echo "$number"
+              fi
+            done <<< "$prs"
+          }
+
+          prs=$(retry find_prs)
+          while read -r number; do
+            if [[ -n "$number" ]]; then
+              retry gh workflow run ci.yml --ref "$GITHUB_REF_NAME" -f "pr_number=$number"
+            fi
+          done <<< "$prs"
