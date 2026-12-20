@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 10 merged. The first teaching milestone is complete. Step 11 covers curriculum proposals.
+**Current phase:** The first teaching milestone and CI cleanup are merged. Step 11 is in progress.
 
 This document records the project decisions and implementation context established so far.
 
@@ -306,6 +306,8 @@ Expected response:
 ```
 
 ## 9. GitHub Actions CI
+
+[PR #22](https://github.com/nglphucvinh/english-teaching-platform/pull/22) merged into `main` on 20 December 2026 (`cd66b9d`). A push to the open PR verified one full CI run and a separate lightweight formatting check.
 
 The read-only [CI workflow](.github/workflows/ci.yml) runs on pull requests, pushes to `main` and manual dispatch. It checks the event commit, including the proposed merge on pull requests.
 

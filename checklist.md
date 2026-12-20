@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Next up is Step 11 — Curriculum proposals.**
+**In progress — Step 11, curriculum proposals.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -13,6 +13,7 @@ Use this file to track delivery. Check off work once it is verified and merged i
 - [x] Student workspace for viewing enrolled courses and published lessons ([#1](https://github.com/nglphucvinh/english-teaching-platform/pull/1))
 - [x] Basic backend tests and local demo data ([#2](https://github.com/nglphucvinh/english-teaching-platform/pull/2))
 - [x] GitHub Actions CI, Sourcery reviews and Renovate dependency updates
+- [x] Run full CI once per PR update and retain automatic Rust formatting ([#22](https://github.com/nglphucvinh/english-teaching-platform/pull/22)).
 - [x] IELTS target band and course duration validation ([#11](https://github.com/nglphucvinh/english-teaching-platform/pull/11))
 
 ## Critical priority — First usable teaching milestone
@@ -78,7 +79,15 @@ Run this in the browser with fresh accounts, without demo data or manual databas
 
 ## High priority
 
-- [ ] **Step 11 — Curriculum proposals.** Let teachers submit proposals and administrators request revisions, approve and publish reusable curricula.
+### Step 11 — Curriculum proposals
+
+- [ ] Let teachers submit a teaching plan with duration, objectives and an ordered lesson sequence. Show feedback and allow resubmission after a revision request.
+- [ ] Let administrators review proposals, request changes with notes, approve a snapshot and publish it separately.
+- [ ] Let teachers reuse a published curriculum as an independent draft course with editable draft lessons.
+- [ ] Verify role and ownership checks, stale review protection and isolation of proposals, approved curricula and delivered courses.
+
+### Upcoming steps
+
 - [ ] **Step 12 — Assignments.** Let teachers assign work, students submit it and teachers return feedback.
 - [ ] **Step 13 — Calendar.** Schedule lessons, exams, mock exams and homework deadlines. Support Google Meet links for one-to-one lessons.
 - [ ] **Step 14 — Assessment.** Support IELTS exams, mock exams, quizzes and grading.
