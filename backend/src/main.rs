@@ -40,7 +40,7 @@ struct UserRow {
     password_hash: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, FromRow)]
 struct AuthenticatedUser {
     session_version: i64,
     id: i64,
@@ -244,17 +244,27 @@ async fn login(
         StatusCode::UNAUTHORIZED
     })?;
 
-    sqlx::query("UPDATE app_users SET last_login_at = NOW() WHERE id = $1")
-        .bind(user.id)
-        .execute(&state.database)
+    // Password verification happens outside the transaction. Only issue a token
+    // if the account we verified is still current, holding its lock through signing.
+    let mut tx = state
+        .database
+        .begin()
         .await
-        .map_err(|error| {
-            tracing::error!(%error, "failed to update last login time");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
-
-    let authenticated_user: AuthenticatedUser = user.into();
+        .map_err(accounts::database_error)?;
+    let authenticated_user = sqlx::query_as::<_, AuthenticatedUser>(
+        "UPDATE app_users SET last_login_at = NOW()
+         WHERE id = $1 AND is_active AND session_version = $2 AND password_hash = $3
+         RETURNING id, email, display_name, role, session_version",
+    )
+    .bind(user.id)
+    .bind(user.session_version)
+    .bind(password_hash)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(accounts::database_error)?
+    .ok_or(StatusCode::UNAUTHORIZED)?;
     let token = create_token(&authenticated_user, &state.jwt_secret)?;
+    tx.commit().await.map_err(accounts::database_error)?;
 
     Ok(Json(AuthResponse {
         token,
@@ -348,6 +358,12 @@ async fn create_teacher_course(
         }
     }
 
+    let mut tx = state
+        .database
+        .begin()
+        .await
+        .map_err(accounts::database_error)?;
+    accounts::lock_session(&mut tx, &user).await?;
     let course = sqlx::query_as::<_, CourseResponse>(
         "INSERT INTO courses \
             (teacher_id, title, description, target_band, duration_months, status) \
@@ -360,13 +376,14 @@ async fn create_teacher_course(
     .bind(description)
     .bind(payload.target_band)
     .bind(payload.duration_months)
-    .fetch_one(&state.database)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|error| {
         tracing::error!(%error, "failed to create teacher course");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
+    tx.commit().await.map_err(accounts::database_error)?;
     Ok((StatusCode::CREATED, Json(course)))
 }
 
@@ -551,11 +568,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt::init();
 
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args
+        .first()
+        .is_some_and(|arg| arg == "reset-admin-password")
+    {
+        return accounts::recover_admin(&args).await;
+    }
     let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
         "postgres://english_platform:english_platform_dev@localhost:5432/english_platform"
             .to_owned()
     });
-    let args: Vec<_> = std::env::args().skip(1).collect();
     let jwt_secret = if args.is_empty() {
         Some(server_secret()?)
     } else {

@@ -14,11 +14,34 @@ pub(super) fn database_error(error: sqlx::Error) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
+// Keep this shared row lock until the protected write commits. Account edits
+// and password resets need an exclusive lock, so revocation cannot race the write.
+pub(super) async fn lock_session(
+    conn: &mut PgConnection,
+    user: &AuthenticatedUser,
+) -> Result<(), StatusCode> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM app_users
+         WHERE id = $1 AND session_version = $2 AND role = $3 AND is_active FOR SHARE",
+    )
+    .bind(user.id)
+    .bind(user.session_version)
+    .bind(&user.role)
+    .fetch_optional(conn)
+    .await
+    .map_err(database_error)?
+    .ok_or(StatusCode::UNAUTHORIZED)?;
+    Ok(())
+}
+
 // No HTTP handler accepts this enum from the client.
-pub(super) enum Source {
+pub(super) enum Source<'a> {
     Bootstrap,
     Registration,
-    Admin { id: i64, role: String },
+    Admin {
+        actor: &'a AuthenticatedUser,
+        role: String,
+    },
 }
 
 pub(super) async fn bootstrap(
@@ -49,6 +72,91 @@ pub(super) async fn bootstrap(
     Ok(())
 }
 
+pub(super) async fn recover_admin(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let [_, email] = args else {
+        return Err("usage: reset-admin-password EMAIL (supply the new password on stdin)".into());
+    };
+    if std::io::stdin().is_terminal() {
+        return Err("pipe the new password via stdin".into());
+    }
+    // Never use the server's connection string or development defaults here.
+    let url = std::env::var("ADMIN_RECOVERY_DATABASE_URL")
+        .ok()
+        .filter(|url| !url.trim().is_empty())
+        .ok_or(
+            "set ADMIN_RECOVERY_DATABASE_URL to the intended database as its account table owner",
+        )?;
+    let mut password = String::new();
+    std::io::stdin().read_line(&mut password)?;
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&url)
+        .await?;
+    reset_admin_password(
+        &pool,
+        email,
+        password.trim_end_matches(['\r', '\n']).to_owned(),
+    )
+    .await
+    .map_err(|status| match status {
+        StatusCode::BAD_REQUEST => "password must be 8 to 1024 bytes",
+        StatusCode::NOT_FOUND => "no active administrator with that email",
+        StatusCode::FORBIDDEN => "recovery requires the database role that owns app_users",
+        _ => "administrator recovery failed; verify that migrations are current",
+    })?;
+    println!("Password changed. Existing administrator sessions revoked.");
+    Ok(())
+}
+
+pub(super) async fn reset_admin_password(
+    pool: &PgPool,
+    email: &str,
+    password: String,
+) -> Result<(), StatusCode> {
+    if !(8..=1024).contains(&password.len()) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let hash = password_digest(password).await?;
+    let mut tx = pool.begin().await.map_err(database_error)?;
+    let authorized = sqlx::query_scalar::<_, bool>(
+        "SELECT pg_has_role(current_user, relowner, 'USAGE')
+         FROM pg_class WHERE oid = 'app_users'::regclass",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    if !authorized {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let id = sqlx::query_scalar::<_, i64>(
+        "UPDATE app_users SET password_hash=$2, session_version=session_version+1, updated_at=NOW()
+         WHERE email=$1 AND role='admin' AND is_active RETURNING id",
+    )
+    .bind(email.trim().to_lowercase())
+    .bind(hash)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(StatusCode::NOT_FOUND)?;
+    sqlx::query(
+        "INSERT INTO account_audit
+         (operator_role, target_id, action, previous_role, new_role, previously_active, is_active)
+         VALUES (current_user, $1, 'admin_password_reset', 'admin', 'admin', TRUE, TRUE)",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    tx.commit().await.map_err(database_error)
+}
+
+async fn password_digest(password: String) -> Result<String, StatusCode> {
+    tokio::task::spawn_blocking(move || hash_password(&password))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 async fn ensure_profile(conn: &mut PgConnection, id: i64, role: &str) -> Result<(), StatusCode> {
     let query = match role {
         "teacher" => {
@@ -67,7 +175,7 @@ async fn ensure_profile(conn: &mut PgConnection, id: i64, role: &str) -> Result<
 pub(super) async fn create(
     pool: &PgPool,
     input: RegisterRequest,
-    source: Source,
+    source: Source<'_>,
 ) -> Result<UserRow, StatusCode> {
     let role = match &source {
         Source::Registration => "student",
@@ -80,11 +188,12 @@ pub(super) async fn create(
     if !valid_registration(&email, name, &input.password) {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let hash = tokio::task::spawn_blocking(move || hash_password(&input.password))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let hash = password_digest(input.password).await?;
     let mut tx = pool.begin().await.map_err(database_error)?;
+    if let Source::Admin { actor, .. } = &source {
+        require_role(actor, "admin")?;
+        lock_session(&mut tx, actor).await?;
+    }
     if matches!(source, Source::Bootstrap) {
         // Serialize competing setup commands even when the user table is empty.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext('english-platform-bootstrap-admin'))")
@@ -116,7 +225,7 @@ pub(super) async fn create(
     ensure_profile(&mut tx, user.id, role).await?;
     let audit = match source {
         Source::Bootstrap => Some((user.id, "bootstrap")),
-        Source::Admin { id, .. } => Some((id, "create")),
+        Source::Admin { actor, .. } => Some((actor.id, "create")),
         Source::Registration => None,
     };
     if let Some((actor, action)) = audit {
@@ -208,7 +317,7 @@ pub(super) async fn add(
         &state.database,
         request,
         Source::Admin {
-            id: actor.id,
+            actor: &actor,
             role: input.role,
         },
     )
@@ -249,6 +358,7 @@ pub(super) async fn edit(
         return Err(StatusCode::BAD_REQUEST);
     }
     let mut tx = state.database.begin().await.map_err(database_error)?;
+    lock_session(&mut tx, &actor).await?;
     let old = sqlx::query_as::<_, Account>(
         "SELECT id, email, display_name, role, is_active, session_version AS version
          FROM app_users WHERE id = $1 FOR UPDATE",

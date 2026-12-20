@@ -22,13 +22,15 @@ struct Page {
 pub(super) struct Api {
     token: StoredValue<String>,
     on_logout: Callback<()>,
+    conflict: &'static str,
 }
 
 impl Api {
-    pub(super) fn new(token: String, on_logout: Callback<()>) -> Self {
+    pub(super) fn new(token: String, on_logout: Callback<()>, conflict: &'static str) -> Self {
         Self {
             token: StoredValue::new(token),
             on_logout,
+            conflict,
         }
     }
 
@@ -66,7 +68,7 @@ impl Api {
                 Err("Please sign in again.")
             }
             403 => Err("You do not have permission for this action."),
-            409 => Err("This email is taken or the account has changed. Search again to refresh."),
+            409 => Err(self.conflict),
             _ => Err("The request failed. Please try again."),
         }
     }
@@ -74,7 +76,11 @@ impl Api {
 
 #[component]
 pub(super) fn AdminWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView {
-    let api = Api::new(session.token, on_logout);
+    let api = Api::new(
+        session.token,
+        on_logout,
+        "This email is taken or the account has changed. Search again to refresh.",
+    );
     let users = RwSignal::new(Vec::<Account>::new());
     let more = RwSignal::new(false);
     let query = RwSignal::new(String::new());

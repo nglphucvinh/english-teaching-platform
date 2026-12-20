@@ -81,3 +81,7 @@ Run this in the browser with fresh accounts, without demo data or manual databas
 - [ ] **Step 16 — Speaking homework.** Accept audio uploads and generate draft transcripts for teacher review and correction.
 - [ ] **Step 17 — Communication.** Add notifications and messaging for teachers and students.
 - [ ] **Step 18 — Production deployment.** Select hosting, configure production secrets and set up continuous deployment with protected GitHub environments.
+
+## Deferred performance work
+
+- [ ] Revisit [directory substring search](https://github.com/nglphucvinh/english-teaching-platform/pull/18#discussion_r4990911591) when directory size or measured latency warrants it. Preserve literal matching and pagination when evaluating indexes.

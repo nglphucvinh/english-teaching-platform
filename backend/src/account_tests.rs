@@ -105,14 +105,8 @@ async fn admin_lifecycle_and_session_revocation(pool: PgPool) {
     let path = format!("{USERS}/{}", account["id"]);
     let login = client.login("teacher@example.com", 200).await;
     let teacher = login["token"].as_str().unwrap();
-    let profile = json!({"role":"teacher","biography":"IELTS teacher","teaching_experience_years":4,"certifications":"CELTA"});
-    client
-        .call("PUT", PROFILE, teacher, profile.clone(), 200)
-        .await;
-    assert_eq!(
-        client.call("GET", PROFILE, teacher, Value::Null, 200).await,
-        profile
-    );
+    let profile = json!({"version":0,"role":"teacher","biography":"IELTS teacher","teaching_experience_years":4,"certifications":"CELTA"});
+    check_profile_updates(&client, teacher, profile).await;
 
     let mut edit = json!({"email":"new@example.com","display_name":"Lee Nguyen","role":"teacher","is_active":false,"version":0});
     client.call("PUT", &path, &admin, edit.clone(), 200).await;
@@ -194,8 +188,7 @@ async fn public_signup_and_admin_boundaries(pool: PgPool) {
         )
         .await;
     let token = student["token"].as_str().unwrap();
-    let mut profile =
-        json!({"role":"student","learning_goals":"IELTS","target_band":7.5,"current_band":6.0});
+    let mut profile = json!({"version":0,"role":"student","learning_goals":"IELTS","target_band":7.5,"current_band":6.0});
     client
         .call(
             "PUT",
@@ -205,13 +198,7 @@ async fn public_signup_and_admin_boundaries(pool: PgPool) {
             403,
         )
         .await;
-    client
-        .call("PUT", PROFILE, token, profile.clone(), 200)
-        .await;
-    assert_eq!(
-        client.call("GET", PROFILE, token, Value::Null, 200).await,
-        profile
-    );
+    check_profile_updates(&client, token, profile.clone()).await;
     profile["target_band"] = json!(7.1);
     client.call("PUT", PROFILE, token, profile, 400).await;
 }
@@ -256,4 +243,146 @@ async fn directory_paginates_and_searches_literal_text(pool: PgPool) {
         .call("GET", "/api/admin/users?q=%25", &admin, Value::Null, 200)
         .await;
     assert_eq!(empty["users"], json!([]));
+}
+
+// Exercise both profile types with two tabs holding the same original version.
+async fn check_profile_updates(client: &Client, token: &str, mut edit: Value) {
+    let stale = client.call("GET", PROFILE, token, Value::Null, 200).await;
+    assert_eq!(stale["version"], edit["version"]);
+    let saved = client.call("PUT", PROFILE, token, edit.clone(), 200).await;
+    edit["version"] = json!(1);
+    assert_eq!(saved, edit);
+    client.call("PUT", PROFILE, token, stale, 409).await;
+    assert_eq!(
+        client.call("GET", PROFILE, token, Value::Null, 200).await,
+        saved
+    );
+    let next = client.call("PUT", PROFILE, token, saved, 200).await;
+    assert_eq!(next["version"], 2);
+}
+
+#[sqlx::test]
+async fn admin_recovery_is_scoped_audited_and_revokes_sessions(pool: PgPool) {
+    let client = Client::new(&pool);
+    let admin = client.admin(&pool).await;
+    client.call("POST", USERS, &admin, new_teacher(), 201).await;
+    let new_password = "new-admin-password";
+    assert_eq!(
+        accounts::reset_admin_password(&pool, "teacher@example.com", new_password.into()).await,
+        Err(StatusCode::NOT_FOUND)
+    );
+    assert_eq!(
+        accounts::reset_admin_password(&pool, "admin@example.com", "short".into()).await,
+        Err(StatusCode::BAD_REQUEST)
+    );
+    client.call("GET", USERS, &admin, Value::Null, 200).await;
+    accounts::reset_admin_password(&pool, "Admin@example.com", new_password.into())
+        .await
+        .unwrap();
+    client.call("GET", USERS, &admin, Value::Null, 401).await;
+    client.login("admin@example.com", 401).await;
+    let login = client
+        .call(
+            "POST",
+            "/api/auth/login",
+            "",
+            json!({"email":"admin@example.com","password":new_password}),
+            200,
+        )
+        .await;
+    client
+        .call(
+            "GET",
+            USERS,
+            login["token"].as_str().unwrap(),
+            Value::Null,
+            200,
+        )
+        .await;
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM account_audit WHERE action='admin_password_reset'
+         AND operator_role=current_user AND actor_id IS NULL AND target_id=$1",
+    )
+    .bind(login["user"]["id"].as_i64().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+}
+
+// Hold an uncommitted edit so middleware and password verification see the
+// previous row. Release it only once the request is waiting on that transaction.
+async fn commit_when_blocked(mut edit: sqlx::Transaction<'_, sqlx::Postgres>) {
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            let blocked: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted
+                 AND locktype='transactionid' AND transactionid=pg_current_xact_id()::xid)",
+            )
+            .fetch_one(&mut *edit)
+            .await
+            .unwrap();
+            if blocked {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("request did not wait for the account edit");
+    edit.commit().await.unwrap();
+}
+
+#[sqlx::test]
+async fn teacher_write_rechecks_session_after_deactivation(pool: PgPool) {
+    let client = Client::new(&pool);
+    let admin = client.admin(&pool).await;
+    client.call("POST", USERS, &admin, new_teacher(), 201).await;
+    let login = client.login("teacher@example.com", 200).await;
+    let token = login["token"].as_str().unwrap();
+    let course = json!({"title":"Writing","description":"IELTS"});
+    client
+        .call("POST", "/api/teacher/courses", token, course, 201)
+        .await;
+    let mut edit = pool.begin().await.unwrap();
+    sqlx::query("UPDATE app_users SET is_active=false, session_version=session_version+1 WHERE role='teacher'")
+        .execute(&mut *edit).await.unwrap();
+    let request = client.call(
+        "POST",
+        "/api/teacher/courses",
+        token,
+        json!({"title":"Speaking","description":"IELTS"}),
+        401,
+    );
+    tokio::join!(request, commit_when_blocked(edit));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM courses")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[sqlx::test]
+async fn concurrent_account_edit_rejects_stale_login(pool: PgPool) {
+    let client = Client::new(&pool);
+    let admin = client.admin(&pool).await;
+    client.call("POST", USERS, &admin, new_teacher(), 201).await;
+    let mut edit = pool.begin().await.unwrap();
+    sqlx::query("UPDATE app_users SET session_version=session_version+1, display_name='New name' WHERE role='teacher'")
+        .execute(&mut *edit).await.unwrap();
+    tokio::join!(
+        client.login("teacher@example.com", 401),
+        commit_when_blocked(edit)
+    );
+    let login = client.login("teacher@example.com", 200).await;
+    assert_eq!(login["user"]["display_name"], "New name");
+    client
+        .call(
+            "GET",
+            "/api/auth/me",
+            login["token"].as_str().unwrap(),
+            Value::Null,
+            200,
+        )
+        .await;
 }

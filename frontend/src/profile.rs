@@ -5,11 +5,13 @@ use accounts::Api;
 #[serde(tag = "role", rename_all = "lowercase")]
 enum Profile {
     Teacher {
+        version: i64,
         biography: String,
         teaching_experience_years: Option<i32>,
         certifications: String,
     },
     Student {
+        version: i64,
         learning_goals: String,
         target_band: Option<f64>,
         current_band: Option<f64>,
@@ -18,7 +20,9 @@ enum Profile {
 
 #[component]
 pub(super) fn ProfilePanel(session: Session, on_logout: Callback<()>) -> impl IntoView {
-    let api = Api::new(session.token, on_logout);
+    const CONFLICT: &str = "This profile changed elsewhere. Copy any edits you want to keep before reloading the latest profile.";
+    let api = Api::new(session.token, on_logout, CONFLICT);
+    let version = RwSignal::new(0_i64);
     let teacher = session.user.role == "teacher";
     let open = RwSignal::new(false);
     let ready = RwSignal::new(false);
@@ -31,12 +35,11 @@ pub(super) fn ProfilePanel(session: Session, on_logout: Callback<()>) -> impl In
     let goals = RwSignal::new(String::new());
     let target = RwSignal::new(String::new());
     let current = RwSignal::new(String::new());
-    let toggle = move |_| {
-        open.update(|value| *value = !*value);
-        saved.set(false);
-        if !open.get() || ready.get() || busy.get() {
+    let load = move || {
+        if busy.get() {
             return;
         }
+        saved.set(false);
         busy.set(true);
         error.set("");
         spawn_local(async move {
@@ -48,10 +51,12 @@ pub(super) fn ProfilePanel(session: Session, on_logout: Callback<()>) -> impl In
             busy.set(false);
             match result {
                 Ok(Profile::Teacher {
+                    version: revision,
                     biography,
                     teaching_experience_years,
                     certifications: certs,
                 }) => {
+                    version.set(revision);
                     bio.set(biography);
                     experience.set(
                         teaching_experience_years
@@ -61,10 +66,12 @@ pub(super) fn ProfilePanel(session: Session, on_logout: Callback<()>) -> impl In
                     certifications.set(certs);
                 }
                 Ok(Profile::Student {
+                    version: revision,
                     learning_goals,
                     target_band,
                     current_band,
                 }) => {
+                    version.set(revision);
                     goals.set(learning_goals);
                     target.set(target_band.map(|n| n.to_string()).unwrap_or_default());
                     current.set(current_band.map(|n| n.to_string()).unwrap_or_default());
@@ -77,19 +84,28 @@ pub(super) fn ProfilePanel(session: Session, on_logout: Callback<()>) -> impl In
             ready.set(true);
         });
     };
+    let toggle = move |_| {
+        open.update(|value| *value = !*value);
+        saved.set(false);
+        if open.get() && !ready.get() {
+            load();
+        }
+    };
     let save = move |event: SubmitEvent| {
         event.prevent_default();
-        if busy.get() || !ready.get() {
+        if busy.get() || !ready.get() || error.get() == CONFLICT {
             return;
         }
         let profile = if teacher {
             Profile::Teacher {
+                version: version.get(),
                 biography: bio.get(),
                 teaching_experience_years: experience.get().parse().ok(),
                 certifications: certifications.get(),
             }
         } else {
             Profile::Student {
+                version: version.get(),
                 learning_goals: goals.get(),
                 target_band: target.get().parse().ok(),
                 current_band: current.get().parse().ok(),
@@ -108,7 +124,17 @@ pub(super) fn ProfilePanel(session: Session, on_logout: Callback<()>) -> impl In
             }
             busy.set(false);
             match result {
-                Ok(_) => saved.set(true),
+                Ok(
+                    Profile::Teacher {
+                        version: revision, ..
+                    }
+                    | Profile::Student {
+                        version: revision, ..
+                    },
+                ) => {
+                    version.set(revision);
+                    saved.set(true);
+                }
                 Err(message) => error.set(message),
             }
         });
@@ -137,11 +163,14 @@ pub(super) fn ProfilePanel(session: Session, on_logout: Callback<()>) -> impl In
                                         <label>"Target IELTS band"<input type="number" min="0" max="9" step="0.5" prop:value=move || target.get() on:input=move |e| target.set(event_target_value(&e)) /></label>
                                     </div>
                                 </Show>
-                                <button type="submit" class="primary-button">{move || if busy.get() {"Saving…"} else {"Save profile"}}</button>
+                                <button type="submit" class="primary-button" disabled=move || error.get() == CONFLICT>{move || if busy.get() {"Saving…"} else {"Save profile"}}</button>
                             </fieldset>
                         </form>
                     </Show>
                     <Show when=move || !error.get().is_empty()><p class="error-message" role="alert">{move || error.get()}</p></Show>
+                    <Show when=move || error.get() == CONFLICT>
+                        <button class="secondary-button" type="button" on:click=move |_| load()>"Reload latest profile"</button>
+                    </Show>
                     <Show when=move || saved.get()><p class="success-message" role="status">"Profile saved."</p></Show>
                 </div>
             </Show>

@@ -5,11 +5,13 @@ use accounts::database_error;
 #[serde(tag = "role", rename_all = "lowercase", deny_unknown_fields)]
 pub(super) enum Profile {
     Teacher {
+        version: i64,
         biography: String,
         teaching_experience_years: Option<i32>,
         certifications: String,
     },
     Student {
+        version: i64,
         learning_goals: String,
         target_band: Option<f64>,
         current_band: Option<f64>,
@@ -22,19 +24,20 @@ pub(super) async fn read(
 ) -> Result<Json<Profile>, StatusCode> {
     let profile = match user.role.as_str() {
         "teacher" => {
-            let (biography, teaching_experience_years, certifications) = sqlx::query_as(
-                "SELECT coalesce(biography, ''), teaching_experience_years, coalesce(certifications, '')
+            let (version, biography, teaching_experience_years, certifications) = sqlx::query_as(
+                "SELECT version, coalesce(biography, ''), teaching_experience_years, coalesce(certifications, '')
                  FROM teacher_profiles WHERE user_id=$1",
             ).bind(user.id).fetch_one(&state.database).await.map_err(database_error)?;
             Profile::Teacher {
+                version,
                 biography,
                 teaching_experience_years,
                 certifications,
             }
         }
         "student" => {
-            let (learning_goals, target_band, current_band) = sqlx::query_as(
-                "SELECT coalesce(learning_goals, ''), target_band::float8, current_band::float8
+            let (version, learning_goals, target_band, current_band) = sqlx::query_as(
+                "SELECT version, coalesce(learning_goals, ''), target_band::float8, current_band::float8
                  FROM student_profiles WHERE user_id=$1",
             )
             .bind(user.id)
@@ -42,6 +45,7 @@ pub(super) async fn read(
             .await
             .map_err(database_error)?;
             Profile::Student {
+                version,
                 learning_goals,
                 target_band,
                 current_band,
@@ -55,21 +59,13 @@ pub(super) async fn read(
 pub(super) async fn save(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Json(profile): Json<Profile>,
+    Json(mut profile): Json<Profile>,
 ) -> Result<Json<Profile>, StatusCode> {
     let mut tx = state.database.begin().await.map_err(database_error)?;
-    // Serialize profile changes with account edits and recheck the session after locking.
-    sqlx::query_scalar::<_, i64>(
-        "SELECT id FROM app_users WHERE id=$1 AND session_version=$2 AND is_active FOR UPDATE",
-    )
-    .bind(user.id)
-    .bind(user.session_version)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(database_error)?
-    .ok_or(StatusCode::UNAUTHORIZED)?;
-    let result = match &profile {
+    accounts::lock_session(&mut tx, &user).await?;
+    let next_version = match &profile {
         Profile::Teacher {
+            version,
             biography,
             teaching_experience_years,
             certifications,
@@ -81,18 +77,21 @@ pub(super) async fn save(
             {
                 return Err(StatusCode::BAD_REQUEST);
             }
-            sqlx::query(
+            sqlx::query_scalar::<_, i64>(
                 "UPDATE teacher_profiles SET biography=$2, teaching_experience_years=$3,
-                         certifications=$4, updated_at=NOW() WHERE user_id=$1",
+                         certifications=$4, updated_at=NOW(), version=version+1
+                 WHERE user_id=$1 AND version=$5 RETURNING version",
             )
             .bind(user.id)
             .bind(biography)
             .bind(teaching_experience_years)
             .bind(certifications)
-            .execute(&mut *tx)
+            .bind(version)
+            .fetch_optional(&mut *tx)
             .await
         }
         Profile::Student {
+            version,
             learning_goals,
             target_band,
             current_band,
@@ -105,21 +104,26 @@ pub(super) async fn save(
             {
                 return Err(StatusCode::BAD_REQUEST);
             }
-            sqlx::query(
+            sqlx::query_scalar::<_, i64>(
                 "UPDATE student_profiles SET learning_goals=$2, target_band=$3::float8,
-                         current_band=$4::float8, updated_at=NOW() WHERE user_id=$1",
+                         current_band=$4::float8, updated_at=NOW(), version=version+1
+                 WHERE user_id=$1 AND version=$5 RETURNING version",
             )
             .bind(user.id)
             .bind(learning_goals)
             .bind(target_band)
             .bind(current_band)
-            .execute(&mut *tx)
+            .bind(version)
+            .fetch_optional(&mut *tx)
             .await
         }
     }
-    .map_err(database_error)?;
-    if result.rows_affected() != 1 {
-        return Err(StatusCode::NOT_FOUND);
+    .map_err(database_error)?
+    .ok_or(StatusCode::CONFLICT)?;
+    match &mut profile {
+        Profile::Teacher { version, .. } | Profile::Student { version, .. } => {
+            *version = next_version
+        }
     }
     tx.commit().await.map_err(database_error)?;
     Ok(Json(profile))
