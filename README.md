@@ -9,6 +9,7 @@ Full Rust web platform for an IELTS tutor and adult students.
 - `docker-compose.yml` — PostgreSQL development service for OrbStack/Docker.
 - `BRD.md` — business requirements.
 - `requirement.md` — machine and development requirements.
+- [Implementation checklist](checklist.md) — milestones, current work and acceptance tests.
 - `PROJECT_STATUS.md` — current project decisions, implementation status, and working context.
 
 ## Run PostgreSQL
@@ -33,8 +34,6 @@ APP_ENV=development cargo run -p english-platform-backend
 
 Keep this terminal open while using the frontend. The health endpoint is available at `http://localhost:3000/api/health` and verifies both the backend process and its PostgreSQL connection.
 
-It verifies both the backend process and its PostgreSQL connection.
-
 ## Authentication
 
 Public student registration:
@@ -52,6 +51,65 @@ Authorization: Bearer <token>
 ```
 
 The MVP creates public registrations with the `student` role. Teacher and admin roles are stored in the database and are not selectable during public registration.
+
+## Administrator setup and accounts
+
+Run this once from the repository root with the intended `DATABASE_URL`. In zsh, use a hidden prompt so the password stays out of your shell history and command arguments. Replace the sample email and name with the administrator's details.
+
+```zsh
+read -rs 'admin_password?Admin password (at least 8 characters) ' && {
+  printf '\n'
+  printf '%s\n' "$admin_password" | cargo run -p english-platform-backend -- bootstrap-admin admin@example.com "Platform Admin"
+}
+unset admin_password
+```
+
+The command applies migrations, creates the first administrator and exits. It refuses to replace an existing account or create a second administrator. Start the backend and frontend normally, then sign in with this account.
+
+- Administrators can search by name or email, create students and teachers, edit their details, switch between those two roles and toggle access. Administrator accounts are read-only.
+- Saving an edit invalidates the user's existing sessions. A role switch keeps the previous profile and course history. Only the current role's profile is accessible.
+- Students can register from the sign-in screen. Students and teachers can open **My profile** in their workspace.
+
+| Endpoint | Access |
+| --- | --- |
+| `GET /api/admin/users?q=lee&after=0` | Admin search, up to 25 users per page. Pass the last ID as `after` when `has_more` is true. |
+| `POST /api/admin/users` | Admin creates a user with `email`, `display_name`, `password` and `role`. |
+| `PUT /api/admin/users/{id}` | Admin sends `email`, `display_name`, `role`, `is_active` and the current `version`. A stale version or duplicate email returns 409. |
+| `GET /api/profile`, `PUT /api/profile` | Use the profile’s latest `version` from GET or a successful PUT when saving. A stale edit returns 409 and keeps the newer profile intact. |
+
+The `account_audit` table records administrator creation and account changes in the same transaction as each write. It stores actor and target IDs, role and status changes, name and email change flags, and timestamps.
+
+### Recover an administrator password
+
+Only a database operator with owner privileges on `app_users` can run recovery. Apply migrations through 0008 first. Set `ADMIN_RECOVERY_DATABASE_URL` in the operator shell to the intended database using a protected credential source. Keep it out of the web service environment. Recovery has no HTTP endpoint and does not fall back to `DATABASE_URL`.
+
+Use zsh and substitute the existing administrator's email. Supply the new password through the hidden prompt.
+
+```zsh
+read -rs 'new_password?New admin password (at least 8 characters) ' && {
+  printf '\n'
+  printf '%s\n' "$new_password" | cargo run -p english-platform-backend -- reset-admin-password admin@example.com
+}
+unset new_password ADMIN_RECOVERY_DATABASE_URL
+```
+
+The command only updates an active administrator. It revokes prior sessions and records the database role and target account in `account_audit` in the same transaction. Verify a fresh sign-in and the `admin_password_reset` audit entry.
+
+### Deploy account management
+
+1. Back up PostgreSQL. Put the service into maintenance mode and stop routing requests to every old API instance. Drain in-flight requests, then stop those instances and prevent them from restarting. Older releases ignore session versions and can accept revoked tokens after reactivation.
+2. Start one updated instance behind the maintenance page to apply migrations 0007 and 0008. Verify both migrations completed and `/api/health` reports a healthy database.
+3. Deploy the same backend revision and signing secret to every instance. Deploy the matching frontend, which supplies profile versions. Invalidate cached frontend entry points and reload open tabs.
+4. Verify every traffic target runs the new revision before allowing account edits or password resets. Test with a disposable account. After deactivation and reactivation the original token must still return 401 from `/api/auth/me`, and a new login must succeed.
+5. Restore traffic. For rollback, drain the fleet again and use a release that enforces session versions. Keep traffic offline if only an older release is available. Reverting code alone does not undo account changes or preserve revocation on legacy instances.
+
+## Tests
+
+The account integration tests use SQLx to create isolated databases. Use a local development PostgreSQL role with database creation privileges. With the Compose service running, run the following from the repository root.
+
+```bash
+DATABASE_URL=postgres://english_platform:english_platform_dev@localhost:5432/english_platform cargo test --workspace
+```
 
 ## Teacher course API
 
