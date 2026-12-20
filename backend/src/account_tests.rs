@@ -7,9 +7,10 @@ struct Client(Router);
 
 impl Client {
     fn new(pool: &PgPool) -> Self {
+        let secret = generate_development_secret().unwrap();
         Self(router(AppState {
             database: pool.clone(),
-            jwt_keys: Arc::new(JwtKeys::from_secret(&generate_development_secret()).unwrap()),
+            jwt_keys: Arc::new(JwtKeys::from_secret(&secret).unwrap()),
         }))
     }
 
