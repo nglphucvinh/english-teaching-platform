@@ -30,6 +30,7 @@ pub(super) async fn admin_courses(
 #[derive(Serialize, FromRow)]
 struct Member {
     student_id: i64,
+    status: String,
     display_name: String,
     email: String,
     eligible: bool,
@@ -79,10 +80,10 @@ async fn roster(
 ) -> Result<Json<Roster>, StatusCode> {
     // Keep inactive and re-assigned accounts removable.
     let students = sqlx::query_as(
-        "SELECT e.student_id, u.display_name, u.email, e.version,
+        "SELECT e.student_id, e.status, u.display_name, u.email, e.version,
                 (u.is_active AND u.role='student') AS eligible
          FROM enrollments e JOIN app_users u ON u.id=e.student_id
-         WHERE e.course_id=$1 AND e.status='active' ORDER BY u.display_name, u.id",
+         WHERE e.course_id=$1 AND e.status<>'cancelled' ORDER BY u.display_name, u.id",
     )
     .bind(course)
     .fetch_all(&mut *tx)
@@ -168,7 +169,7 @@ pub(super) async fn remove(
     let changed = sqlx::query(
         "WITH removed AS (
             UPDATE enrollments SET status='cancelled', version=version+1
-            WHERE course_id=$1 AND student_id=$2 AND status='active' AND version=$3
+            WHERE course_id=$1 AND student_id=$2 AND status<>'cancelled' AND version=$3
             RETURNING id, version
          )
          INSERT INTO enrollment_audit (enrollment_id, version, actor_id, action)

@@ -161,7 +161,9 @@ POST   /api/courses/{course_id}/enrollments
 DELETE /api/courses/{course_id}/enrollments/{student_id}?version={version}
 ```
 
-Only admins can list courses across teachers. Roster requests require a bearer token for an admin or the course owner with the teacher role. POST accepts `{"email":"student@example.com"}`. Each successful roster request returns the course status and active enrollments with student ID, name, email, account eligibility and enrollment version. Use the returned version for removal. A missing or ineligible student account returns 422. A duplicate enrollment, stale removal or disallowed course state returns 409.
+Only admins can list courses across teachers. Roster requests require a bearer token for an admin or the course owner with the teacher role. POST accepts `{"email":"student@example.com"}`. Each successful roster request returns the course status and all non-cancelled enrollments with enrollment status, student ID, name, email, account eligibility and enrollment version. Use the returned version for removal. A missing or ineligible student account returns 422. A duplicate enrollment, stale removal or disallowed course state returns 409.
+
+Paused and completed enrollments appear on the roster but do not grant access. To restore access on an active course, remove the old enrollment first, then enroll the student again.
 
 Migration 0010 runs at API startup. Each change records the actor, action, enrollment and version in `enrollment_audit`. Re-enrolling a removed student reuses the cancelled record and advances its version so an older removal request cannot revoke the new enrollment.
 

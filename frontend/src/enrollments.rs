@@ -74,6 +74,7 @@ fn CoursePicker(api: Api) -> impl IntoView {
 #[derive(Clone, Deserialize)]
 struct Member {
     student_id: i64,
+    status: String,
     display_name: String,
     email: String,
     eligible: bool,
@@ -179,14 +180,18 @@ pub(super) fn Roster(api: Api, course: i64) -> impl IntoView {
             <Show when=move || !status.get().is_empty() && students.with(Vec::is_empty)>
                 <p>"No students enrolled."</p>
             </Show>
-            <For each=move || students.get() key=|m| (m.student_id,m.version,m.email.clone(),m.display_name.clone(),m.eligible)
+            <For each=move || students.get() key=|m| (m.student_id,m.version,m.status.clone(),m.email.clone(),m.display_name.clone(),m.eligible)
                 children=move |m| {
                     let id = m.student_id;
                     let version = m.version;
+                    let active = m.status == "active";
                     view! {
                         <div class="roster-member">
                             <div class="identity">
                                 <strong>{m.display_name}</strong><small>{m.email}</small>
+                                {(!active).then(|| view! {
+                                    <small>{format!("Enrollment {}. Remove before enrolling again.",m.status)}</small>
+                                })}
                                 {(!m.eligible).then(|| view! { <small>"No active student account"</small> })}
                             </div>
                             <Show when=move || confirming.get()!=Some(id)>
@@ -195,7 +200,7 @@ pub(super) fn Roster(api: Api, course: i64) -> impl IntoView {
                             </Show>
                             <Show when=move || confirming.get()==Some(id)>
                                 <div class="archive-confirm">
-                                    <strong>"Remove this student and revoke course access?"</strong>
+                                    <strong>{if active { "Remove this student and revoke course access?" } else { "Remove this enrollment from the roster?" }}</strong>
                                     <div class="course-actions">
                                         <button class="confirm-button" on:click=move |_| update.run(Action::Remove(id, version))>"Confirm removal"</button>
                                         <button class="secondary-button" on:click=move |_| confirming.set(None)>"Cancel"</button>

@@ -242,7 +242,8 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - Teachers open **Students** on their own courses. Admins use **Student enrollment → Manage courses** to choose a course across teachers. Both use the [same roster API](README.md#student-enrollment).
 - Enroll an active student by exact email on a draft or active course. A draft stays hidden until activation. Completed courses allow removals only and archived courses are read-only.
 - Migration 0010 adds enrollment versions and an audit trail. Removal cancels the enrollment, immediately blocking further course and lesson requests. Re-enrollment restores the same row with a new version.
-- All 20 tests passed on PostgreSQL 19. Browser checks covered invalid email lookup, teacher enrollment, student access, admin cancellation and confirmed removal, and the empty student library afterward.
+- Paused and completed enrollments are visible for removal but grant no access. Remove them before re-enrolling.
+- All 21 tests passed on PostgreSQL 19. Browser checks covered invalid email lookup, teacher enrollment, student access, admin cancellation and confirmed removal, and the empty student library afterward.
 - Leave Step 9 unchecked until merge. Step 10 covers lessons and materials.
 
 ## 8. Verification Completed
