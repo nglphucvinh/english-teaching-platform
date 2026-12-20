@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Step 9 — Student enrollment is in progress on `codex/student-enrollment`.**
+**Step 10 — Lessons and materials is next.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -52,8 +52,10 @@ Merged in [PR #19](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 9 — Student enrollment
 
-- [ ] Let teachers and administrators enroll students and remove them from courses.
-- [ ] Verify enrollment grants access to active courses and removal revokes it.
+Merged in [PR #20](https://github.com/nglphucvinh/english-teaching-platform/pull/20) on 20 December 2026.
+
+- [x] Let teachers and administrators enroll students and remove them from courses.
+- [x] Verify enrollment grants access to active courses and removal revokes it.
 
 ### Step 10 — Lessons and materials
 
@@ -68,7 +70,7 @@ Run this in the browser with fresh accounts, without demo data or manual databas
 - [x] Sign in as the administrator and create a teacher account ([#18](https://github.com/nglphucvinh/english-teaching-platform/pull/18)).
 - [x] Register a student through the browser ([#18](https://github.com/nglphucvinh/english-teaching-platform/pull/18)).
 - [x] Sign in as the teacher and create and activate a 16-month IELTS course ([#19](https://github.com/nglphucvinh/english-teaching-platform/pull/19)).
-- [ ] Enroll the student in the course.
+- [x] Enroll the student in the course ([#20](https://github.com/nglphucvinh/english-teaching-platform/pull/20)).
 - [ ] Create a lesson, attach materials and publish it.
 - [ ] Sign in as the student and open the course, lesson and materials.
 

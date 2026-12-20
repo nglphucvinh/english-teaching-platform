@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 8 merged. Step 9 is in review on `codex/student-enrollment`.
+**Current phase:** Step 9 merged. Step 10 covers lessons and materials.
 
 This document records the project decisions and implementation context established so far.
 
@@ -237,14 +237,14 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - The student library and detail API only expose active or completed courses with active enrollment. Browser checks covered a 16-month course, editing, invalid bands, conflicting changes and archive confirmation.
 - PR #19 merged on 20 December 2026 at `15e815c`. All 17 tests and both CI runs passed. Both Sourcery threads were resolved. Course writes and student detail reads now return 503 on database timeouts.
 
-### 7.13 Student enrollment (Step 9 branch)
+### 7.13 Student enrollment ([PR #20](https://github.com/nglphucvinh/english-teaching-platform/pull/20))
 
 - Teachers open **Students** on their own courses. Admins use **Student enrollment → Manage courses** to choose a course across teachers. Both use the [same roster API](README.md#student-enrollment).
 - Enroll an active student by exact email on a draft or active course. A draft stays hidden until activation. Completed courses allow removals only and archived courses are read-only.
 - Migration 0010 adds enrollment versions and an audit trail. Removal cancels the enrollment, immediately blocking further course and lesson requests. Re-enrollment restores the same row with a new version.
 - Paused and completed enrollments are visible for removal but grant no access. Remove them before re-enrolling.
 - All 21 tests passed on PostgreSQL 19. Browser checks covered invalid email lookup, teacher enrollment, student access, admin cancellation and confirmed removal, and the empty student library afterward.
-- Leave Step 9 unchecked until merge. Step 10 covers lessons and materials.
+- PR #20 merged on 20 December 2026 at `92fd186`. Both CI runs passed and the Sourcery finding about paused and completed enrollments was fixed and resolved.
 
 ## 8. Verification Completed
 
@@ -359,4 +359,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 9–18. Step 9 lets teachers and administrators manage enrollment and verifies that removing a student revokes access. The first milestone covers account management, course activation, enrollment and lesson publishing. It ends with a browser test in which a newly registered student opens a lesson without demo data or manual database edits.
+Use the [implementation checklist](checklist.md) to track Steps 10–18. Step 10 covers authoring and ordering lessons, attaching materials and verifying access to published content. The first milestone covers account management, course activation, enrollment and lesson publishing. It ends with a browser test in which a newly registered student opens a lesson without demo data or manual database edits.
