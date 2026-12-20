@@ -105,7 +105,7 @@ The command only updates an active administrator. It revokes prior sessions and 
 
 ## Tests
 
-The account integration tests use SQLx to create isolated databases. Use a local development PostgreSQL role with database creation privileges. With the Compose service running, run the following from the repository root.
+The account and course integration tests use SQLx to create isolated databases. Use a local development PostgreSQL role with database creation privileges. With the Compose service running, run the following from the repository root.
 
 ```bash
 DATABASE_URL=postgres://english_platform:english_platform_dev@localhost:5432/english_platform cargo test --workspace
@@ -116,11 +116,30 @@ DATABASE_URL=postgres://english_platform:english_platform_dev@localhost:5432/eng
 The teacher course-management API requires a bearer token for a user with the `teacher` role:
 
 ```text
-GET  /api/teacher/courses
-POST /api/teacher/courses
+GET   /api/teacher/courses
+POST  /api/teacher/courses
+PATCH /api/teacher/courses/{course_id}
 ```
 
-The Leptos frontend contains the teacher course-management screen and the student learning workspace. Student accounts can view their active enrollments and open each course to see its published lesson sequence.
+Sign in as a teacher to create a draft and manage it in **Course library**. Teachers can edit their own drafts and active courses. Activating a draft grants access to students who already have an active enrollment. Archiving a draft, active or completed course hides it from students and preserves its lessons and enrollments. Archived courses remain read-only in the teacher library.
+
+Migration 0009 adds a course `version` starting at zero. Send the version from the latest teacher response with each PATCH. For example, these requests edit, activate and then archive a new draft in sequence.
+
+```json
+{"action":"edit","version":0,"fields":{"title":"IELTS Speaking","description":"Weekly interviews","target_band":"7.5","duration_months":16}}
+```
+
+```json
+{"action":"activate","version":1}
+```
+
+```json
+{"action":"archive","version":2}
+```
+
+Editing replaces all four course fields. Use `null` for an unset target band or duration. A stale version, invalid transition or duplicate course title for the same teacher returns 409. A missing course or a course owned by a different teacher returns 404.
+
+Students can open published lessons in active or completed courses with an active enrollment. Drafts and archived courses are excluded from the student list and return 404 on direct access.
 
 Student course API:
 

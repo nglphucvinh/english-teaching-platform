@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 7 merged. Step 8 covers the course lifecycle.
+**Current phase:** Step 7 merged. Step 8 is in review on `codex/course-lifecycle`.
 
 This document records the project decisions and implementation context established so far.
 
@@ -229,6 +229,13 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - Migration 0008 adds version checks on profile edits and audits operator-only administrator password recovery. A stale profile save returns 409. Protected writes and login recheck the account inside their transactions.
 - PR #18 merged on 20 December 2026 at `ce9c74d`. All 11 tests and both CI runs passed. All six Sourcery threads were resolved. Browser checks covered account creation, student signup, status changes and conflicting profile edits across two tabs.
 - Follow the [deployment procedure](README.md#deploy-account-management) to drain old instances. Directory search indexing remains deferred in the checklist.
+
+### 7.12 Course lifecycle (Step 8 branch)
+
+- Teachers edit draft and active courses, activate drafts and confirm archiving from the course library. Completed courses can be archived. Archived courses stay read-only in the teacher library and retain lessons and enrollment records.
+- Migration 0009 adds course versions. The teacher API checks the owner, current session, course version and allowed transition before saving.
+- The student library and detail API only expose active or completed courses with active enrollment. Browser checks covered a 16-month course, editing, invalid bands, conflicting changes and archive confirmation.
+- Leave Step 8 unchecked until merge. Step 9 adds enrollment and removal workflows.
 
 ## 8. Verification Completed
 

@@ -34,6 +34,10 @@ impl Api {
         }
     }
 
+    pub(super) fn with_conflict(self, conflict: &'static str) -> Self {
+        Self { conflict, ..self }
+    }
+
     pub(super) async fn send<T: serde::de::DeserializeOwned>(
         self,
         request: RequestBuilder,
