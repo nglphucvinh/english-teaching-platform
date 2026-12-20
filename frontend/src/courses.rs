@@ -124,6 +124,7 @@ fn CourseCard(
         },
     );
     let editing = RwSignal::new(false);
+    let lessons_open = RwSignal::new(false);
     let roster = RwSignal::new(false);
     let confirming = RwSignal::new(false);
     let pending = RwSignal::new(false);
@@ -183,14 +184,21 @@ fn CourseCard(
                                 error.set(""); editing.set(true);
                             }>"Edit"</button>
                         })}
+                        <button class="secondary-button" disabled=move || pending.get() aria-expanded=move || lessons_open.get().to_string()
+                            on:click=move |_| {roster.set(false); lessons_open.update(|v| *v = !*v);}>
+                            {move || if lessons_open.get() { "Close lessons" } else { "Lessons" }}
+                        </button>
                         <button class="secondary-button" disabled=move || pending.get() aria-expanded=move || roster.get().to_string()
-                            on:click=move |_| roster.update(|v| *v = !*v)>
+                            on:click=move |_| {lessons_open.set(false); roster.update(|v| *v = !*v);}>
                             {move || if roster.get() { "Close roster" } else { "Students" }}
                         </button>
                         <button class="link-button archive" disabled=move || pending.get() on:click=move |_| {
                             error.set(""); confirming.set(true);
                         }>"Archive"</button>
                     </div>
+                </Show>
+                <Show when=move || lessons_open.get() && !confirming.get() && !editing.get()>
+                    <lessons::LessonPanel api=api course=id editable=editable />
                 </Show>
                 <Show when=move || roster.get() && !confirming.get() && !editing.get()>
                     <enrollments::Roster api=api course=id />

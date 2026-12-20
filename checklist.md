@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Step 10 — Lessons and materials is next.**
+**Step 10 — Lessons and materials in progress on `codex/lessons-and-materials`.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 

@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 9 merged. Step 10 covers lessons and materials.
+**Current phase:** Step 9 merged. Step 10 is in review on `codex/lessons-and-materials`.
 
 This document records the project decisions and implementation context established so far.
 
@@ -245,6 +245,13 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - Paused and completed enrollments are visible for removal but grant no access. Remove them before re-enrolling.
 - All 21 tests passed on PostgreSQL 19. Browser checks covered invalid email lookup, teacher enrollment, student access, admin cancellation and confirmed removal, and the empty student library afterward.
 - PR #20 merged on 20 December 2026 at `92fd186`. Both CI runs passed and the Sourcery finding about paused and completed enrollments was fixed and resolved.
+
+### 7.14 Lessons and materials (Step 10 branch)
+
+- Teachers manage draft lessons, instructions, objectives, order and attachments on their own draft and active courses. Returning a lesson to draft hides it before editing. Students see published lessons and can download the originals with active enrollment in active or completed courses.
+- Migration 0011 adds lesson versions and attachment metadata. Files live in a private directory for local development or an S3-compatible bucket. Follow the [storage and deployment guide](README.md#private-lesson-storage). A private API route checks each download and keeps storage keys out of the browser.
+- PPTX and PDF files are supported up to 200 MiB each. Browser checks with fresh accounts covered the milestone from admin setup and signup through a 16-month course, enrollment, draft editing, reordering, publication and student download. A separate local test verified 16 PowerPoint round trips. A local S3 emulator verified small and multipart transfers and removal with synthetic data.
+- Leave Step 10 and the final milestone checks open until merge. Step 11 covers curriculum proposals.
 
 ## 8. Verification Completed
 

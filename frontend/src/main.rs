@@ -1,6 +1,7 @@
 mod accounts;
 mod courses;
 mod enrollments;
+mod lessons;
 use courses::TeacherCourseManagement;
 mod profile;
 
@@ -89,13 +90,7 @@ struct Course {
 #[derive(Debug, Clone, Deserialize)]
 struct StudentCourseDetail {
     course: Course,
-    lessons: Vec<StudentLesson>,
-}
-#[derive(Debug, Clone, Deserialize)]
-struct StudentLesson {
-    lesson_number: i32,
-    title: String,
-    objectives: String,
+    lessons: Vec<lessons::Lesson>,
 }
 fn saved_token() -> String {
     web_sys::window()
@@ -201,6 +196,7 @@ fn LoginScreen(on_login: Callback<Session>) -> impl IntoView {
 
 #[component]
 fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView {
+    let files = accounts::Api::new(session.token.clone(), on_logout, "Refresh the course.");
     let profile = session.clone();
     let token = session.token;
     let courses = RwSignal::new(Vec::<Course>::new());
@@ -311,7 +307,11 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
                 {move || if loading.get() { view! { <div class="empty-state">"Loading your courses..."</div> }.into_any() } else if !course_load_succeeded.get() { view! { <div class="empty-state">"Your courses could not be loaded. Please try again later."</div> }.into_any() } else if courses.get().is_empty() { view! { <div class="empty-state">"You do not have an active enrollment yet. Your teacher will add your course here."</div> }.into_any() } else { view! { <div class="student-course-list">{move || courses.get().into_iter().map(|course| { let id = course.id; let band = course.target_band.clone().unwrap_or_else(|| "Not set".to_owned()); let duration = course.duration_months.map(|m| format!("{m} months")).unwrap_or_else(|| "Flexible duration".to_owned()); view! { <button class="student-course-card" on:click=move |_| open_course.run(id)><h3>{course.title}</h3><p>{course.description}</p><div class="course-meta"><span>{format!("Band {band}")}</span><span>{duration}</span></div></button> } }).collect_view()}</div> }.into_any() }}
             </section>
             <section class="card"><div class="section-heading"><div><p class="eyebrow">"Course overview"</p><h2>{move || selected_course.get().map(|detail| detail.course.title).unwrap_or_else(|| "Select a course".to_owned())}</h2></div></div>
-                {move || if detail_loading.get() { view! { <div class="detail-placeholder">"Loading lessons..."</div> }.into_any() } else if let Some(detail) = selected_course.get() { view! { <div><p class="subtitle">{detail.course.description}</p><div class="course-meta"><span>{format!("{} published lessons", detail.course.lesson_count)}</span><span>{format!("Status: {}", detail.course.status)}</span></div>{if detail.lessons.is_empty() { view! { <div class="empty-state" style="margin-top:20px;">"Your teacher has not published any lessons yet."</div> }.into_any() } else { view! { <div class="lesson-list">{detail.lessons.into_iter().map(|lesson| view! { <article class="lesson-item"><span class="lesson-number">{lesson.lesson_number}</span><div><h3>{lesson.title}</h3><p>{lesson.objectives}</p></div></article> }).collect_view()}</div> }.into_any() }}</div> }.into_any() } else { view! { <div class="detail-placeholder">"Choose a course to see its lesson sequence and objectives."</div> }.into_any() }}
+                {move || if detail_loading.get() { view! { <div class="detail-placeholder">"Loading lessons..."</div> }.into_any() } else if let Some(detail) = selected_course.get() { view! { <div><p class="subtitle">{detail.course.description}</p><div class="course-meta"><span>{match detail.course.lesson_count { 1 => "1 published lesson".to_owned(), count=> format!("{count} published lessons") }}</span><span>{format!("Status: {}", detail.course.status)}</span></div>{if detail.lessons.is_empty() { view! { <div class="empty-state" style="margin-top:20px;">"Your teacher has not published any lessons yet."</div> }.into_any() } else { view! { <div class="lesson-list">{detail.lessons.into_iter().map(|lesson| view! { <article class="lesson-item"><span class="lesson-number">{lesson.lesson_number}</span><div class="lesson-content">
+                    <h3>{lesson.title}</h3>
+                    <p>{lesson.objectives}</p><p>{lesson.instructions}</p>
+                    {lesson.materials.into_iter().map(|file| view! { <lessons::Download api=files file=file /> }).collect_view()}
+                </div></article> }).collect_view()}</div> }.into_any() }}</div> }.into_any() } else { view! { <div class="detail-placeholder">"Choose a course to see its lesson sequence and objectives."</div> }.into_any() }}
             </section>
         </div>
         <Show when=move || !error.get().is_empty()><p class="error-message">{move || error.get()}</p></Show>
@@ -352,7 +352,7 @@ fn App() -> impl IntoView {
     }
     let on_login = Callback::new(move |new_session: Session| session.set(Some(new_session)));
     let on_logout = Callback::new(move |_: ()| session.set(None));
-    view! { <style>{STYLES}</style><style>{include_str!("accounts.css")}</style><style>{include_str!("courses.css")}</style>{move || if checking_session.get() { view! { <main class="auth-shell"><p>"Checking your session..."</p></main> }.into_any() } else if let Some(current) = session.get() { if current.user.role == "teacher" { view! { <TeacherCourseManagement session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "student" { view! { <StudentWorkspace session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "admin" { view! { <accounts::AdminWorkspace session=current on_logout=on_logout /> }.into_any() } else { view! { <UnsupportedRole session=current on_logout=on_logout /> }.into_any() } } else { view! { <LoginScreen on_login=on_login /> }.into_any() }} }
+    view! { <style>{STYLES}</style><style>{include_str!("accounts.css")}</style><style>{include_str!("courses.css")}</style><style>{include_str!("lessons.css")}</style>{move || if checking_session.get() { view! { <main class="auth-shell"><p>"Checking your session..."</p></main> }.into_any() } else if let Some(current) = session.get() { if current.user.role == "teacher" { view! { <TeacherCourseManagement session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "student" { view! { <StudentWorkspace session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "admin" { view! { <accounts::AdminWorkspace session=current on_logout=on_logout /> }.into_any() } else { view! { <UnsupportedRole session=current on_logout=on_logout /> }.into_any() } } else { view! { <LoginScreen on_login=on_login /> }.into_any() }} }
 }
 
 fn main() {

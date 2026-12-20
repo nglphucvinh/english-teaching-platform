@@ -22,6 +22,8 @@ The backend applies SQLx migrations automatically when it starts. Migrations are
 
 Set a long, randomly generated `JWT_SECRET` before running outside local development. The backend refuses to start without it unless `APP_ENV=development`; in development mode it generates a temporary secret for the current process.
 
+Outside development, configure [private lesson storage](#private-lesson-storage) before starting the API.
+
 The current schema includes users, teacher and student profiles, curriculum proposals, approved curricula, courses, lessons, and enrollments.
 
 ## Run the backend
@@ -166,6 +168,33 @@ Only admins can list courses across teachers. Roster requests require a bearer t
 Paused and completed enrollments appear on the roster but do not grant access. To restore access on an active course, remove the old enrollment first, then enroll the student again.
 
 Migration 0010 runs at API startup. Each change records the actor, action, enrollment and version in `enrollment_audit`. Re-enrolling a removed student reuses the cancelled record and advances its version so an older removal request cannot revoke the new enrollment.
+
+## Lessons and materials
+
+In **Course library → Lessons**, the owning teacher can create drafts with a title, objectives and instructions, reorder adjacent lessons, and attach PPTX or PDF files up to 200 MiB each. Check each attachment before choosing **Publish lesson**. The student receives the complete original, including any slide notes and embedded media. Keep teacher notes and answer keys separate or share a student-safe PDF. Use **Return to draft** to hide a lesson before editing or removing files. Completed and archived courses are read-only.
+
+Enrolled students open a course to see its published lessons in order. Selecting a filename downloads the original for use in a compatible viewer. The API checks authorization on every download. Removing enrollment, returning a lesson to draft or archiving the course blocks new student requests. Downloads already authorized can finish and students can retain local copies.
+
+```text
+GET    /api/teacher/courses/{course}/lessons
+POST   /api/teacher/courses/{course}/lessons
+PATCH  /api/teacher/courses/{course}/lessons/{lesson}
+POST   /api/teacher/courses/{course}/lessons/{lesson}/materials?version=0&filename=Reading.pptx
+DELETE /api/teacher/courses/{course}/lessons/{lesson}/materials/{id}?version=1
+GET    /api/materials/{id}
+```
+
+All requests require bearer authentication. Create a draft with `{"title":"Reading","objectives":"Find the main idea","instructions":"Open the slides."}`. PATCH accepts `{"action":"edit","version":0,"fields":{"title":"Reading practice","objectives":"","instructions":""}}`, `{"action":"move","version":1,"neighbor":42}` or `{"action":"publish","version":2}`. Use `unpublish` to return to draft. Upload raw file bytes and URL-encode the filename. Use the latest lesson version returned in the teacher list after each change. Stale edits, invalid transitions and duplicate attachment names return 409. Oversized files return 413 and unsupported files return 415.
+
+### Private lesson storage
+
+Migration 0011 adds lesson instructions, versions and attachment metadata. PostgreSQL stores the lesson reference, original filename, byte count, creation time and an opaque object key. The API streams downloads from private storage. The browser uses a temporary local blob URL and needs enough space for the full download.
+
+- **Development** defaults to the Git-ignored `.materials/` directory relative to the API working directory. Start from the repository root. Use an absolute `MATERIALS_DIR` for a persistent private volume outside any web root.
+- **Production** requires either `MATERIALS_DIR` or `MATERIALS_BUCKET`. Prefer a private S3 bucket with public access blocked. Set `MATERIALS_BUCKET` to the bucket name and `AWS_REGION` to its region. For compatible providers, set `AWS_ENDPOINT` to the provider’s HTTPS endpoint. Supply credentials to the API only, preferably through a workload role. Grant access to read, write and delete under `lessons/`, including multipart upload and abort permissions. Configure cleanup of incomplete multipart uploads.
+- **Rollout** requires the same storage configuration on every API replica. Copy existing objects with keys intact before switching stores. Deploy the API before the frontend. Verify a test upload, download and removal with the production provider. Back up the database and objects together and test restoring both. Check storage logs and reconcile unreferenced objects after interrupted operations before deleting anything.
+- **Capacity** should allow 200 MiB request bodies and up to 15 minutes to receive them. Each API process accepts two uploads at once, stages them in temporary files and writes large objects in 8 MiB parts. Reserve at least 400 MiB of temporary space per process plus overhead. Keep query strings containing filenames out of access logs.
+- **Validation** checks filenames, size, the PDF header or PowerPoint package entries, and rejects the standard VBA project entry. This is a format check only. Before accepting untrusted uploads, add a malware scanner and quarantine files until they pass. See the [OWASP upload guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html) and [S3 multipart guide](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html).
 
 ## Run the frontend
 

@@ -1,0 +1,16 @@
+.lesson-panel, .lesson-row { margin-top: 18px; padding-top: 16px; border-top: 1px solid #d8e2eb; }
+.lesson-panel .section-heading { align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.lesson-row h4 { margin: 0; font-size: 17px; }
+.course-status[data-status="published"] { color: #116149; background: #d1fae5; }
+.lesson-content { min-width: 0; overflow-wrap: anywhere; }
+.lesson-content p { white-space: pre-wrap; }
+.lesson-content p:empty { display: none; }
+.lesson-file { min-width: 0; }
+.lesson-file .link-button { max-width: 100%; text-align: left; padding-left: 0; overflow-wrap: anywhere; }
+.attachment-form, .attachment-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.attachment-form { padding: 12px; border-radius: 12px; background: #f1f5f9; align-items: end; }
+.attachment-form label, .attachment-row .lesson-file { flex: 1 1 210px; min-width: 0; margin: 0; }
+.attachment-form input { margin-top: 6px; padding: 8px; font-weight: 400; }
+.attachment-row .archive { color: #9f3428; }
+.lesson-panel .success-message { color: #166534; }
+.lesson-item { grid-template-columns: 38px minmax(0, 1fr); }

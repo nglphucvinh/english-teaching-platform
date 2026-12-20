@@ -11,9 +11,15 @@ dotenvy = "0.15"
 getrandom = { version = "0.4", features = ["sys_rng"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"] }
 rand_core = "0.10"
+object_store = { version = "0.14", features = ["aws"] }
+futures-util = "0.3"
+percent-encoding = "2"
+tempfile = "3"
+zip = { version = "9", default-features = false }
+serde_json = "1"
 serde = { version = "1", features = ["derive"] }
-sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "tls-rustls"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "json", "runtime-tokio", "tls-rustls"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "fs", "io-util", "sync", "time"] }
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -22,5 +28,4 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 workspace = true
 
 [dev-dependencies]
-serde_json = "1"
 tower = { version = "0.5", features = ["util"] }

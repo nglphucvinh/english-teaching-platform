@@ -5,6 +5,8 @@ mod accounts;
 mod course_tests;
 mod courses;
 mod enrollments;
+mod lessons;
+mod materials;
 mod profiles;
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -32,6 +34,7 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 struct AppState {
     database: PgPool,
     jwt_keys: Arc<JwtKeys>,
+    materials: materials::Storage,
 }
 
 struct JwtKeys {
@@ -143,19 +146,10 @@ struct StudentCourseResponse {
     lesson_count: i64,
 }
 
-#[derive(Debug, Serialize, FromRow, Clone)]
-struct StudentLessonResponse {
-    id: i64,
-    lesson_number: i32,
-    title: String,
-    objectives: String,
-    status: String,
-}
-
 #[derive(Debug, Serialize)]
 struct StudentCourseDetailResponse {
     course: StudentCourseResponse,
-    lessons: Vec<StudentLessonResponse>,
+    lessons: Vec<lessons::Lesson>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -367,16 +361,7 @@ async fn get_student_course(
     .map_err(accounts::database_error)?
     .ok_or(StatusCode::NOT_FOUND)?;
 
-    let lessons = sqlx::query_as::<_, StudentLessonResponse>(
-        "SELECT id, lesson_number, title, objectives, status \
-         FROM lessons WHERE course_id = $1 AND status = 'published' \
-         ORDER BY lesson_number",
-    )
-    .bind(course_id)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(accounts::database_error)?;
-
+    let lessons = lessons::read(&mut tx, course_id, true).await?;
     tx.commit().await.map_err(accounts::database_error)?;
     Ok(Json(StudentCourseDetailResponse { course, lessons }))
 }
@@ -517,6 +502,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return accounts::bootstrap(&database, &args).await;
     };
     let app_state = AppState {
+        materials: materials::Storage::from_env()?,
         database,
         jwt_keys: Arc::new(jwt_keys),
     };
@@ -545,6 +531,23 @@ fn router(app_state: AppState) -> Router {
             "/api/teacher/courses/{course_id}",
             axum::routing::patch(courses::change),
         )
+        .route(
+            "/api/teacher/courses/{course}/lessons",
+            get(lessons::list).post(lessons::create),
+        )
+        .route(
+            "/api/teacher/courses/{course}/lessons/{lesson}",
+            axum::routing::patch(lessons::change),
+        )
+        .route(
+            "/api/teacher/courses/{course}/lessons/{lesson}/materials",
+            post(materials::upload),
+        )
+        .route(
+            "/api/teacher/courses/{course}/lessons/{lesson}/materials/{id}",
+            axum::routing::delete(materials::remove),
+        )
+        .route("/api/materials/{id}", get(materials::download))
         .route("/api/admin/courses", get(enrollments::admin_courses))
         .route(
             "/api/courses/{course_id}/enrollments",
