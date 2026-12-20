@@ -46,7 +46,7 @@ The administrator can:
 
 The database separates curriculum proposals, approved curricula, and delivered course instances.
 
-Step 11 is on `codex/curriculum-proposals`. The [curriculum workflow](README.md#curriculum-proposals) uses versioned reviews and stores a snapshot at approval. Publication is a separate administrator action. Teachers can copy a published plan into an independent draft course with ordered draft lessons. Revision history stays in `curriculum_reviews`. Publishing a curriculum does not enroll students or publish lessons.
+Step 11 is in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull/23) on `codex/curriculum-proposals`. The [curriculum workflow](README.md#curriculum-proposals) uses versioned reviews and stores a snapshot at approval. Publication is a separate administrator action. Teachers can copy a published plan into an independent draft course with ordered draft lessons. Revision history stays in `curriculum_reviews`. Publishing a curriculum does not enroll students or publish lessons.
 
 ## 4. AI Direction
 

@@ -1,4 +1,7 @@
-ALTER TABLE curriculum_proposals ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE curriculum_proposals
+    ADD COLUMN version BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN creation_key TEXT,
+    ADD UNIQUE (teacher_id, creation_key);
 
 -- Approval copies the complete plan. Publication never reads the live proposal.
 ALTER TABLE curricula

@@ -121,14 +121,7 @@ pub(super) async fn create(
 ) -> Result<Json<Vec<Lesson>>, StatusCode> {
     let mut tx = begin(&state.database, &user, course, true).await?;
     fields.validate()?;
-    let key = headers
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|key| {
-            (1..=128).contains(&key.len())
-                && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
-        .ok_or(StatusCode::BAD_REQUEST)?;
+    let key = creation_key(&headers)?;
     let saved = sqlx::query(
         "INSERT INTO lessons (course_id, lesson_number, title, objectives, instructions, creation_key)
          SELECT $1, COALESCE(MAX(lesson_number),0)+1, $2, $3, $4, $5 FROM lessons WHERE course_id=$1

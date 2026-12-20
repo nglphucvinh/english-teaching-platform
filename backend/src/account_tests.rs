@@ -40,7 +40,9 @@ impl Client {
             .header("Content-Type", "application/json");
         if let Some((name, value)) = extra {
             request = request.header(name, value);
-        } else if method == "POST" && path.ends_with("/lessons") {
+        } else if method == "POST"
+            && (path.ends_with("/lessons") || path == "/api/teacher/proposals")
+        {
             request = request.header("Idempotency-Key", generate_development_secret().unwrap());
         }
         if !token.is_empty() {

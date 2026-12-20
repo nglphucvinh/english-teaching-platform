@@ -3,7 +3,7 @@ use accounts::{database_error, lock_session};
 use serde_json::Value;
 use sqlx::types::Json as DbJson;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plan {
     objectives: String,
@@ -30,14 +30,43 @@ impl Submission {
     fn validate(&self) -> Result<(), StatusCode> {
         required(&self.title, 200)?;
         required(&self.description, 4000)?;
-        required(&self.plan.objectives, 4000)?;
-        if self.duration_months < 1 || !(1..=200).contains(&self.plan.lessons.len()) {
+        if self.duration_months < 1 {
             return Err(StatusCode::BAD_REQUEST);
         }
-        for lesson in &self.plan.lessons {
+        self.plan.validate()
+    }
+}
+
+impl Plan {
+    fn validate(&self) -> Result<(), StatusCode> {
+        required(&self.objectives, 4000)?;
+        if !(1..=200).contains(&self.lessons.len()) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        for lesson in &self.lessons {
             lesson.validate()?;
         }
         Ok(())
+    }
+}
+
+// Older rows may have arbitrary JSON (including the original {} default).
+// Keep that JSON in the review history and return an editable empty outline
+// until the author supplies a valid plan.
+#[derive(Serialize)]
+#[serde(transparent)]
+struct StoredPlan {
+    fields: Plan,
+}
+
+impl<'de> Deserialize<'de> for StoredPlan {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        let fields = serde_json::from_value::<Plan>(value)
+            .ok()
+            .filter(|plan| plan.validate().is_ok())
+            .unwrap_or_default();
+        Ok(Self { fields })
     }
 }
 
@@ -49,7 +78,8 @@ struct Proposal {
     title: String,
     description: String,
     duration_months: i32,
-    plan: Value,
+    #[sqlx(json)]
+    plan: StoredPlan,
     status: String,
     review_notes: Option<String>,
     curriculum_id: Option<i64>,
@@ -114,25 +144,53 @@ pub(super) async fn workspace(
 pub(super) async fn submit(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(input): Json<Submission>,
 ) -> Result<(StatusCode, Json<i64>), StatusCode> {
     require_role(&user, "teacher")?;
+    let key = creation_key(&headers)?;
     input.validate()?;
     let mut tx = courses::begin(&state.database).await?;
     lock_session(&mut tx, &user).await?;
-    let id = sqlx::query_scalar(
+    let inserted = sqlx::query_scalar(
         "INSERT INTO curriculum_proposals
-         (teacher_id,title,description,duration_months,proposal_data,submitted_at)
-         VALUES ($1,$2,$3,$4,$5,NOW()) RETURNING id",
+         (teacher_id,title,description,duration_months,proposal_data,submitted_at,creation_key)
+         VALUES ($1,$2,$3,$4,$5,NOW(),$6)
+         ON CONFLICT (teacher_id,creation_key) DO NOTHING RETURNING id",
     )
     .bind(user.id)
     .bind(input.title.trim())
     .bind(input.description.trim())
     .bind(input.duration_months)
-    .bind(DbJson(input.plan))
-    .fetch_one(&mut *tx)
+    .bind(DbJson(&input.plan))
+    .bind(key)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?;
+    let id = if let Some(id) = inserted {
+        id
+    } else {
+        // Compare with the initial submission even if the teacher has since revised it.
+        let original = serde_json::json!({
+            "title":input.title.trim(), "description":input.description.trim(),
+            "duration_months":input.duration_months, "plan":input.plan
+        });
+        sqlx::query_scalar(
+            "SELECT p.id FROM curriculum_proposals p
+             LEFT JOIN curriculum_reviews r ON r.proposal_id=p.id AND r.version=0
+             WHERE p.teacher_id=$1 AND p.creation_key=$2
+               AND COALESCE(r.submission, jsonb_build_object('title',p.title,
+                 'description',p.description,'duration_months',p.duration_months,
+                 'plan',p.proposal_data))=$3",
+        )
+        .bind(user.id)
+        .bind(key)
+        .bind(original)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(database_error)?
+        .ok_or(StatusCode::CONFLICT)?
+    };
     tx.commit().await.map_err(database_error)?;
     Ok((StatusCode::CREATED, Json(id)))
 }
@@ -205,8 +263,8 @@ pub(super) async fn review(
     };
     let mut tx = courses::begin(&state.database).await?;
     lock_session(&mut tx, &user).await?;
-    let (current, revision, owner): (String, i64, i64) = sqlx::query_as(
-        "SELECT status, version, teacher_id FROM curriculum_proposals WHERE id=$1 FOR UPDATE",
+    let (current, revision, owner, plan): (String, i64, i64, DbJson<StoredPlan>) = sqlx::query_as(
+        "SELECT status, version, teacher_id, proposal_data FROM curriculum_proposals WHERE id=$1 FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
@@ -218,6 +276,9 @@ pub(super) async fn review(
     }
     if current != "submitted" || revision != version {
         return Err(StatusCode::CONFLICT);
+    }
+    if matches!(input, Review::Approve { .. }) {
+        plan.fields.validate().map_err(|_| StatusCode::CONFLICT)?;
     }
     sqlx::query(
         "INSERT INTO curriculum_reviews (proposal_id,version,reviewer_id,decision,notes,submission)
@@ -246,11 +307,12 @@ pub(super) async fn review(
         sqlx::query(
             "INSERT INTO curricula (source_proposal_id,title,description,duration_months,plan,
              created_by_user_id,approved_by_user_id)
-             SELECT id,title,description,duration_months,proposal_data,teacher_id,$2
+             SELECT id,title,description,duration_months,$3,teacher_id,$2
              FROM curriculum_proposals WHERE id=$1",
         )
         .bind(id)
         .bind(user.id)
+        .bind(plan)
         .execute(&mut *tx)
         .await
         .map_err(database_error)?;

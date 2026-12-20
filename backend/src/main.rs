@@ -426,6 +426,17 @@ async fn authenticate_token(
     Ok(user.into())
 }
 
+fn creation_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
+    headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .filter(|key| {
+            (1..=128).contains(&key.len())
+                && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+        .ok_or(StatusCode::BAD_REQUEST)
+}
+
 fn require_role(user: &AuthenticatedUser, expected_role: &str) -> Result<(), StatusCode> {
     if user.role == expected_role {
         Ok(())

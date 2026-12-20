@@ -157,12 +157,12 @@ GET /api/student/courses/:course_id
 3. Choose **Approve curriculum** to save a snapshot. Reopen the approved item and choose **Publish curriculum** to share it with all teachers. Review notes stay private to the author and administrators.
 4. Under **Published curricula**, a teacher can name a new course and choose **Create draft from curriculum**. This copies the overview and objectives into the course description and creates ordered draft lessons. Edit, enroll and publish through the existing course tools. Changes to a class leave the template and other classes intact.
 
-Migration `0013_curriculum_review.sql` runs at API startup. Deploy the backend before the frontend. It adds proposal versions, a review history with the submitted plan for each decision, and publication details on the approved snapshot. Existing courses and lessons stay unchanged.
+Migration `0013_curriculum_review.sql` runs at API startup. Deploy the backend before the frontend. It adds proposal versions, a review history with the submitted plan for each decision, and publication details on the approved snapshot. Existing courses and lessons stay unchanged. Older proposals without a compatible lesson plan require a revision before approval. The original data stays in the review history.
 
 | Authenticated endpoint | Purpose |
 | --- | --- |
 | `GET /api/curriculum-workspace` | Teachers see their proposals and the published library. Administrators see all proposals. |
-| `POST /api/teacher/proposals` | Submit the fields below. |
+| `POST /api/teacher/proposals` | Submit the fields below with a unique `Idempotency-Key` header (1–128 letters, digits or hyphens). Reuse that key when retrying the same submission. |
 | `PUT /api/teacher/proposals/{id}` | Resubmit a returned proposal with its current `version` and replacement `fields`. |
 | `PATCH /api/admin/proposals/{id}` | Send `{"action":"request_revision","version":0,"notes":"Add a mock exam"}` or `{"action":"approve","version":0}`. |
 | `POST /api/admin/curricula/{id}/publish` | Publish once, using the `curriculum_id` from the approved proposal. |

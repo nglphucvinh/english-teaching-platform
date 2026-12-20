@@ -81,6 +81,8 @@ Run this in the browser with fresh accounts, without demo data or manual databas
 
 ### Step 11 — Curriculum proposals
 
+Tracked in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull/23). Check off after merge.
+
 - [ ] Let teachers submit a teaching plan with duration, objectives and an ordered lesson sequence. Show feedback and allow resubmission after a revision request.
 - [ ] Let administrators review proposals, request changes with notes, approve a snapshot and publish it separately.
 - [ ] Let teachers reuse a published curriculum as an independent draft course with editable draft lessons.

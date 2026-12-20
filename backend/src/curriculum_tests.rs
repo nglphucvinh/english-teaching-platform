@@ -206,6 +206,12 @@ async fn revisions_approval_publication_and_independent_courses(pool: PgPool) {
         course["description"]
             .as_str()
             .unwrap()
+            .contains("Academic preparation")
+    );
+    assert!(
+        course["description"]
+            .as_str()
+            .unwrap()
             .contains("Express ideas clearly")
     );
     client.call("POST", &reuse, &other, title, 409).await;
@@ -224,6 +230,8 @@ async fn revisions_approval_publication_and_independent_courses(pool: PgPool) {
             200,
         )
         .await;
+    let edited = client.call("GET", &lessons, &other, Value::Null, 200).await;
+    assert_eq!(edited[0]["title"], "New");
     let copy = client
         .call("POST", &reuse, &other, json!({"title":"Class B"}), 201)
         .await;
@@ -246,4 +254,132 @@ async fn revisions_approval_publication_and_independent_courses(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(history, ["Writing", "Mock exam"]);
+}
+
+#[sqlx::test]
+async fn submission_retries_are_scoped_and_survive_revision(pool: PgPool) {
+    let client = Client::new(&pool);
+    let admin = client.admin(&pool).await;
+    let author = teacher(&client, &admin, "a@example.com").await;
+    let other = teacher(&client, &admin, "b@example.com").await;
+    let post = |token: String, fields: Value| {
+        let client = &client;
+        async move {
+            let response = client
+                .raw(
+                    "POST",
+                    PROPOSALS,
+                    &token,
+                    axum::body::Body::from(fields.to_string()),
+                    Some(("Idempotency-Key", "retry-1")),
+                )
+                .await;
+            let code = response.status().as_u16();
+            let body = axum::body::to_bytes(response.into_body(), 100)
+                .await
+                .unwrap();
+            (code, String::from_utf8(body.to_vec()).unwrap())
+        }
+    };
+    let (first, second) = tokio::join!(
+        post(author.clone(), submission()),
+        post(author.clone(), submission())
+    );
+    assert_eq!(first.0, 201);
+    assert_eq!(first, second);
+    assert_eq!(
+        read(&client, &admin).await["proposals"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let id = &first.1;
+    let mut changed = submission();
+    changed["title"] = json!("Updated");
+    assert_eq!(post(author.clone(), changed.clone()).await.0, 409);
+    client
+        .call(
+            "PATCH",
+            &format!("/api/admin/proposals/{id}"),
+            &admin,
+            json!({"action":"request_revision","notes":"Rename","version":0}),
+            200,
+        )
+        .await;
+    client
+        .call(
+            "PUT",
+            &format!("{PROPOSALS}/{id}"),
+            &author,
+            json!({"version":1,"fields":changed}),
+            200,
+        )
+        .await;
+    assert_eq!(post(author.clone(), submission()).await, first);
+    assert_eq!(
+        read(&client, &author).await["proposals"][0]["title"],
+        "Updated"
+    );
+    let separate = post(other, submission()).await;
+    assert_eq!(separate.0, 201);
+    assert_ne!(separate, first);
+}
+
+#[sqlx::test]
+async fn legacy_proposal_is_readable_and_requires_revision(pool: PgPool) {
+    let client = Client::new(&pool);
+    let admin = client.admin(&pool).await;
+    let author = teacher(&client, &admin, "a@example.com").await;
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO curriculum_proposals (teacher_id,title,duration_months)
+         SELECT id,'Old proposal',16 FROM app_users WHERE email='a@example.com' RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    for token in [&admin, &author] {
+        let data = read(&client, token).await;
+        assert_eq!(
+            data["proposals"][0]["plan"],
+            json!({"objectives":"","lessons":[]})
+        );
+    }
+    let review = format!("/api/admin/proposals/{id}");
+    client
+        .call(
+            "PATCH",
+            &review,
+            &admin,
+            json!({"action":"approve","version":0}),
+            409,
+        )
+        .await;
+    client
+        .call(
+            "PATCH",
+            &review,
+            &admin,
+            json!({"action":"request_revision","version":0,"notes":"Add lessons"}),
+            200,
+        )
+        .await;
+    client
+        .call(
+            "PUT",
+            &format!("{PROPOSALS}/{id}"),
+            &author,
+            json!({"version":1,"fields":submission()}),
+            200,
+        )
+        .await;
+    client
+        .call(
+            "PATCH",
+            &review,
+            &admin,
+            json!({"action":"approve","version":2}),
+            200,
+        )
+        .await;
 }

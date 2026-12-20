@@ -229,6 +229,8 @@ fn ProposalCard(proposal: Proposal, actions: Actions, teacher: bool) -> impl Int
     let id = proposal.id;
     let version = proposal.version;
     let submitted = proposal.status == "submitted";
+    let incomplete = proposal.fields.plan.lessons.is_empty()
+        || proposal.fields.plan.objectives.trim().is_empty();
     let needs_revision = proposal.status == "revision_requested";
     let status = if proposal.published {
         "Published"
@@ -270,12 +272,13 @@ fn ProposalCard(proposal: Proposal, actions: Actions, teacher: bool) -> impl Int
             }}
             {(!teacher && submitted).then(||view! {
                 <fieldset class="account-form" disabled=move || busy.get()>
+                    {incomplete.then(|| view! { <p>"This older proposal needs an updated lesson plan. Request a revision before approval."</p> })}
                     <label>"Feedback for revision"<textarea maxlength="4000" rows="3" placeholder="Describe the changes you need"
                         on:input=move |e| notes.set(event_target_value(&e)) /></label>
                     <div class="course-actions">
                         <button class="secondary-button" disabled=move || notes.with(|s|s.trim().is_empty())
                             on:click=move |_|review(false)>"Request revision"</button>
-                        <button class="primary-button" disabled=move || notes.with(|s|!s.trim().is_empty())
+                        <button class="primary-button" disabled=move || incomplete || notes.with(|s|!s.trim().is_empty())
                             on:click=move |_|review(true)>"Approve curriculum"</button>
                     </div>
                 </fieldset>
@@ -348,6 +351,7 @@ fn Template(item: Curriculum, actions: Actions, created: CourseCreated) -> impl 
 
 #[component]
 fn Editor(actions: Actions, revision: Option<(i64, i64, Fields)>) -> impl IntoView {
+    let creation_key = window().crypto().ok().map(|crypto| crypto.random_uuid());
     let existing = revision.as_ref().map(|(id, version, _)| (*id, *version));
     let fields = revision.map(|(_, _, fields)| fields).unwrap_or_default();
     let title = RwSignal::new(fields.title);
@@ -388,8 +392,16 @@ fn Editor(actions: Actions, revision: Option<(i64, i64, Fields)>) -> impl IntoVi
                 false,
             );
         } else {
-            actions.save(
-                Request::post(&base),
+            let Some(key) = creation_key.as_deref() else {
+                error.set("Use a secure browser connection to submit a proposal.");
+                return;
+            };
+            let create = Actions {
+                api: actions.api.with_conflict("This submission already succeeded with different content. Refresh the list before starting a new proposal."),
+                ..actions
+            };
+            create.save(
+                Request::post(&base).header("Idempotency-Key", key),
                 Some(data),
                 "Proposal submitted for review.",
                 error,
