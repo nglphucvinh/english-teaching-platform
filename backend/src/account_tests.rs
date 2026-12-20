@@ -3,10 +3,10 @@ use super::*;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-struct Client(Router);
+pub(super) struct Client(Router);
 
 impl Client {
-    fn new(pool: &PgPool) -> Self {
+    pub(super) fn new(pool: &PgPool) -> Self {
         let secret = generate_development_secret().unwrap();
         Self(router(AppState {
             database: pool.clone(),
@@ -14,14 +14,13 @@ impl Client {
         }))
     }
 
-    async fn call(
+    pub(super) async fn request(
         &self,
         method: &str,
         path: &str,
         token: &str,
         data: Value,
-        expected: u16,
-    ) -> Value {
+    ) -> Response {
         let mut request = Request::builder()
             .method(method)
             .uri(path)
@@ -29,12 +28,22 @@ impl Client {
         if !token.is_empty() {
             request = request.header(AUTHORIZATION, format!("Bearer {token}"));
         }
-        let response = self
-            .0
+        self.0
             .clone()
             .oneshot(request.body(Body::from(data.to_string())).unwrap())
             .await
-            .unwrap();
+            .unwrap()
+    }
+
+    pub(super) async fn call(
+        &self,
+        method: &str,
+        path: &str,
+        token: &str,
+        data: Value,
+        expected: u16,
+    ) -> Value {
+        let response = self.request(method, path, token, data).await;
         assert_eq!(response.status(), expected, "{method} {path}");
         if !response.status().is_success() {
             return Value::Null;
@@ -47,7 +56,7 @@ impl Client {
         result
     }
 
-    async fn login(&self, email: &str, expected: u16) -> Value {
+    pub(super) async fn login(&self, email: &str, expected: u16) -> Value {
         self.call(
             "POST",
             "/api/auth/login",
@@ -58,7 +67,7 @@ impl Client {
         .await
     }
 
-    async fn admin(&self, pool: &PgPool) -> String {
+    pub(super) async fn admin(&self, pool: &PgPool) -> String {
         accounts::create(pool, admin_request(), accounts::Source::Bootstrap)
             .await
             .unwrap();

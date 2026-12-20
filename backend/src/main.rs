@@ -1,6 +1,9 @@
 #[cfg(test)]
 mod account_tests;
 mod accounts;
+#[cfg(test)]
+mod course_tests;
+mod courses;
 mod profiles;
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -126,24 +129,6 @@ struct AuthResponse {
 struct RoleResponse {
     message: &'static str,
     user: PublicUser,
-}
-
-#[derive(Debug, Deserialize)]
-struct CreateCourseRequest {
-    title: String,
-    description: String,
-    target_band: Option<String>,
-    duration_months: Option<i32>,
-}
-
-#[derive(Debug, Serialize, FromRow, Clone)]
-struct CourseResponse {
-    id: i64,
-    title: String,
-    description: String,
-    target_band: Option<String>,
-    duration_months: Option<i32>,
-    status: String,
 }
 
 #[derive(Debug, Serialize, FromRow, Clone)]
@@ -321,85 +306,8 @@ async fn admin_dashboard(
     }))
 }
 
-async fn list_teacher_courses(
-    Extension(user): Extension<AuthenticatedUser>,
-    State(state): State<AppState>,
-) -> Result<Json<Vec<CourseResponse>>, StatusCode> {
-    require_role(&user, "teacher")?;
-
-    let courses = sqlx::query_as::<_, CourseResponse>(
-        "SELECT id, title, description, target_band::text AS target_band, \
-                duration_months, status \
-         FROM courses WHERE teacher_id = $1 ORDER BY created_at DESC",
-    )
-    .bind(user.id)
-    .fetch_all(&state.database)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "failed to list teacher courses");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-
-    Ok(Json(courses))
-}
-
 fn valid_band(band: f64) -> bool {
     (0.0..=9.0).contains(&band) && (band * 2.0).fract() == 0.0
-}
-
-async fn create_teacher_course(
-    Extension(user): Extension<AuthenticatedUser>,
-    State(state): State<AppState>,
-    Json(payload): Json<CreateCourseRequest>,
-) -> Result<(StatusCode, Json<CourseResponse>), StatusCode> {
-    require_role(&user, "teacher")?;
-
-    let title = payload.title.trim().to_owned();
-    let description = payload.description.trim().to_owned();
-    if title.is_empty() {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-
-    if payload.duration_months.is_some_and(|months| months <= 0) {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-
-    if let Some(target_band) = &payload.target_band {
-        let band = target_band
-            .parse::<f64>()
-            .map_err(|_| StatusCode::BAD_REQUEST)?;
-        if !valid_band(band) {
-            return Err(StatusCode::BAD_REQUEST);
-        }
-    }
-
-    let mut tx = state
-        .database
-        .begin()
-        .await
-        .map_err(accounts::database_error)?;
-    accounts::lock_session(&mut tx, &user).await?;
-    let course = sqlx::query_as::<_, CourseResponse>(
-        "INSERT INTO courses \
-            (teacher_id, title, description, target_band, duration_months, status) \
-         VALUES ($1, $2, $3, CAST($4 AS NUMERIC), $5, 'draft') \
-         RETURNING id, title, description, target_band::text AS target_band, \
-                   duration_months, status",
-    )
-    .bind(user.id)
-    .bind(title)
-    .bind(description)
-    .bind(payload.target_band)
-    .bind(payload.duration_months)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "failed to create teacher course");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-
-    tx.commit().await.map_err(accounts::database_error)?;
-    Ok((StatusCode::CREATED, Json(course)))
 }
 
 async fn list_student_courses(
@@ -436,24 +344,23 @@ async fn get_student_course(
 ) -> Result<Json<StudentCourseDetailResponse>, StatusCode> {
     require_role(&user, "student")?;
 
+    // Keep the visibility check and lesson read together while a teacher archives.
+    let mut tx = courses::begin(&state.database).await?;
     let course = sqlx::query_as::<_, StudentCourseResponse>(
-        "SELECT c.id, c.title, c.description, c.target_band::text AS target_band, \
-                c.duration_months, c.status, COUNT(l.id)::bigint AS lesson_count \
-         FROM courses c \
-         INNER JOIN enrollments e ON e.course_id = c.id \
-         LEFT JOIN lessons l ON l.course_id = c.id AND l.status = 'published' \
-         WHERE c.id = $1 AND e.student_id = $2 AND e.status = 'active' \
-           AND c.status IN ('active', 'completed') \
-         GROUP BY c.id",
+        "SELECT c.id, c.title, c.description, c.target_band::text AS target_band,
+                c.duration_months, c.status,
+                (SELECT count(*) FROM lessons WHERE course_id=c.id AND status='published') AS lesson_count
+         FROM courses c
+         INNER JOIN enrollments e ON e.course_id = c.id
+         WHERE c.id = $1 AND e.student_id = $2 AND e.status = 'active'
+           AND c.status IN ('active', 'completed')
+         FOR SHARE OF c, e",
     )
     .bind(course_id)
     .bind(user.id)
-    .fetch_optional(&state.database)
+    .fetch_optional(&mut *tx)
     .await
-    .map_err(|error| {
-        tracing::error!(%error, "failed to load student course");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?
+    .map_err(accounts::database_error)?
     .ok_or(StatusCode::NOT_FOUND)?;
 
     let lessons = sqlx::query_as::<_, StudentLessonResponse>(
@@ -462,13 +369,11 @@ async fn get_student_course(
          ORDER BY lesson_number",
     )
     .bind(course_id)
-    .fetch_all(&state.database)
+    .fetch_all(&mut *tx)
     .await
-    .map_err(|error| {
-        tracing::error!(%error, "failed to load student lessons");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .map_err(accounts::database_error)?;
 
+    tx.commit().await.map_err(accounts::database_error)?;
     Ok(Json(StudentCourseDetailResponse { course, lessons }))
 }
 
@@ -630,7 +535,11 @@ fn router(app_state: AppState) -> Router {
         .route("/api/teacher/dashboard", get(teacher_dashboard))
         .route(
             "/api/teacher/courses",
-            get(list_teacher_courses).post(create_teacher_course),
+            get(courses::list).post(courses::create),
+        )
+        .route(
+            "/api/teacher/courses/{course_id}",
+            axum::routing::patch(courses::change),
         )
         .route("/api/admin/dashboard", get(admin_dashboard))
         .route("/api/admin/users", get(accounts::list).post(accounts::add))

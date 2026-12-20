@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 7 account management and admin workspace, pending merge
+**Current phase:** Step 7 merged. Step 8 is in review on `codex/course-lifecycle`.
 
 This document records the project decisions and implementation context established so far.
 
@@ -101,8 +101,8 @@ EnglishTeachingPlatform/
 
 ### 7.2 Local development database
 
-- Added `docker-compose.yml` using `postgres:18-alpine`.
-- Configured the named volume at `/var/lib/postgresql`, which is required by PostgreSQL 18 images.
+- Compose now specifies `postgres:19-alpine` after PR #16. The existing local development volume was initialized on PostgreSQL 18. Back up and migrate its data before changing major versions.
+- Configured the named volume at `/var/lib/postgresql`, for PostgreSQL 18 and later.
 - Verified the PostgreSQL container runs healthy through OrbStack.
 - Database development connection:
 
@@ -220,13 +220,22 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - Teacher course titles are unique per teacher at the database level.
 - Dependency security updates and Renovate configuration are merged.
 
-### 7.11 Account management and admin workspace (Step 7 branch)
+### 7.11 Account management and admin workspace ([PR #18](https://github.com/nglphucvinh/english-teaching-platform/pull/18))
 
 - The one-time `bootstrap-admin` command creates the first administrator. See [setup instructions](README.md#administrator-setup-and-accounts).
 - Administrators search, create, edit, activate and deactivate teacher and student accounts. Admin accounts are read-only. Changes invalidate previous sessions and are recorded in `account_audit`.
 - Students register through the browser. Teachers and students can edit their own profiles. Migration 0007 also creates missing profiles for existing accounts.
 - The backend uses the AWS-LC provider for JWT signing and verification. Database-backed tests exercise login, role restrictions, profile updates and session revocation.
-- Keep Step 7 open in the checklist until the branch merges.
+- Migration 0008 adds version checks on profile edits and audits operator-only administrator password recovery. A stale profile save returns 409. Protected writes and login recheck the account inside their transactions.
+- PR #18 merged on 20 December 2026 at `ce9c74d`. All 11 tests and both CI runs passed. All six Sourcery threads were resolved. Browser checks covered account creation, student signup, status changes and conflicting profile edits across two tabs.
+- Follow the [deployment procedure](README.md#deploy-account-management) to drain old instances. Directory search indexing remains deferred in the checklist.
+
+### 7.12 Course lifecycle (Step 8 branch)
+
+- Teachers edit draft and active courses, activate drafts and confirm archiving from the course library. Completed courses can be archived. Archived courses stay read-only in the teacher library and retain lessons and enrollment records.
+- Migration 0009 adds course versions. The teacher API checks the owner, current session, course version and allowed transition before saving.
+- The student library and detail API only expose active or completed courses with active enrollment. Browser checks covered a 16-month course, editing, invalid bands, conflicting changes and archive confirmation.
+- Leave Step 8 unchecked until merge. Step 9 adds enrollment and removal workflows.
 
 ## 8. Verification Completed
 
@@ -275,7 +284,7 @@ Expected response:
 
 Added `.github/workflows/ci.yml`. It runs for pull requests and pushes to every branch and currently:
 
-- Starts a PostgreSQL 18 test service.
+- Starts a PostgreSQL 19 test service.
 - Checks Rust formatting with `cargo fmt --all -- --check`.
 - Runs Clippy with warnings treated as errors.
 - Runs `cargo test --workspace`.
@@ -341,4 +350,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 7–18 and identify the next unfinished task. The first milestone covers account management, course activation, enrollment and lesson publishing. It ends with a browser test in which a newly registered student opens a lesson without demo data or manual database edits.
+Use the [implementation checklist](checklist.md) to track Steps 8–18. Step 8 covers teacher-owned course editing, activation and archiving, including student visibility checks. The first milestone covers account management, course activation, enrollment and lesson publishing. It ends with a browser test in which a newly registered student opens a lesson without demo data or manual database edits.

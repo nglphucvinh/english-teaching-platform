@@ -1,4 +1,6 @@
 mod accounts;
+mod courses;
+use courses::TeacherCourseManagement;
 mod profile;
 
 use gloo_net::http::Request;
@@ -72,7 +74,7 @@ struct LoginRequest {
     email: String,
     password: String,
 }
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Default, Clone, Deserialize)]
 struct Course {
     id: i64,
     title: String,
@@ -94,14 +96,6 @@ struct StudentLesson {
     title: String,
     objectives: String,
 }
-#[derive(Debug, Serialize)]
-struct CreateCourseRequest {
-    title: String,
-    description: String,
-    target_band: Option<String>,
-    duration_months: Option<i32>,
-}
-
 fn saved_token() -> String {
     web_sys::window()
         .and_then(|w| w.local_storage().ok().flatten())
@@ -205,143 +199,6 @@ fn LoginScreen(on_login: Callback<Session>) -> impl IntoView {
 }
 
 #[component]
-fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl IntoView {
-    let profile = session.clone();
-    let token = session.token;
-    let courses = RwSignal::new(Vec::<Course>::new());
-    let title = RwSignal::new(String::new());
-    let description = RwSignal::new(String::new());
-    let target_band = RwSignal::new(String::new());
-    let duration_months = RwSignal::new(String::new());
-    let loading = RwSignal::new(false);
-    let saving = RwSignal::new(false);
-    let message = RwSignal::new(String::new());
-    let error = RwSignal::new(String::new());
-    let band_error = RwSignal::new(String::new());
-    let duration_error = RwSignal::new(String::new());
-    let load_courses = {
-        let token = token.clone();
-        move |_| {
-            loading.set(true);
-            error.set(String::new());
-            let token = token.clone();
-            spawn_local(async move {
-                let result = Request::get(&format!("{API_BASE_URL}/api/teacher/courses"))
-                    .header("Authorization", &format!("Bearer {token}"))
-                    .send()
-                    .await;
-                match result {
-                    Ok(response) if response.ok() => match response.json::<Vec<Course>>().await {
-                        Ok(items) => courses.set(items),
-                        Err(_) => error.set("The course response could not be read.".to_owned()),
-                    },
-                    Ok(response) if response.status() == 401 => {
-                        clear_token();
-                        on_logout.run(());
-                    }
-                    Ok(response) if response.status() == 403 => {
-                        error.set("This account does not have teacher access.".to_owned())
-                    }
-                    Ok(_) | Err(_) => error.set("Could not load courses.".to_owned()),
-                }
-                loading.set(false);
-            });
-        }
-    };
-    load_courses(());
-    let create_course = {
-        let token = token.clone();
-        move |event: SubmitEvent| {
-            event.prevent_default();
-            let course_title = title.get().trim().to_owned();
-            let course_description = description.get().trim().to_owned();
-            let band = target_band.get().trim().to_owned();
-            let months = duration_months.get().trim().to_owned();
-            band_error.set(String::new());
-            duration_error.set(String::new());
-            error.set(String::new());
-            message.set(String::new());
-            if course_title.is_empty() {
-                error.set("A course title is required.".to_owned());
-                return;
-            }
-            let duration = if months.is_empty() {
-                None
-            } else {
-                match months.parse::<i32>() {
-                    Ok(value) if value > 0 => Some(value),
-                    _ => {
-                        duration_error.set("Enter a whole number greater than 0.".to_owned());
-                        return;
-                    }
-                }
-            };
-            if !band.is_empty() {
-                match band.parse::<f64>() {
-                    Ok(value) if (0.0..=9.0).contains(&value) && (value * 2.0).fract() == 0.0 => {}
-                    _ => {
-                        band_error.set(
-                            "Enter a band from 0 to 9 in 0.5 steps (for example, 6.5).".to_owned(),
-                        );
-                        return;
-                    }
-                }
-            }
-            saving.set(true);
-            let request = CreateCourseRequest {
-                title: course_title,
-                description: course_description,
-                target_band: (!band.is_empty()).then_some(band),
-                duration_months: duration,
-            };
-            let token = token.clone();
-            spawn_local(async move {
-                let result = Request::post(&format!("{API_BASE_URL}/api/teacher/courses"))
-                    .header("Authorization", &format!("Bearer {token}"))
-                    .json(&request);
-                match result {
-                    Ok(request) => match request.send().await {
-                        Ok(response) if response.ok() => match response.json::<Course>().await {
-                            Ok(course) => {
-                                courses.update(|items| items.insert(0, course));
-                                title.set(String::new());
-                                description.set(String::new());
-                                target_band.set(String::new());
-                                duration_months.set(String::new());
-                                message.set("Course created as a draft.".to_owned());
-                            }
-                            Err(_) => error
-                                .set("The created course response could not be read.".to_owned()),
-                        },
-                        Ok(response) if response.status() == 401 => {
-                            clear_token();
-                            on_logout.run(());
-                        }
-                        Ok(response) if response.status() == 403 => {
-                            error.set("This account does not have teacher access.".to_owned())
-                        }
-                        Ok(_) | Err(_) => error.set("Could not create the course.".to_owned()),
-                    },
-                    Err(_) => error.set("The course request could not be prepared.".to_owned()),
-                }
-                saving.set(false);
-            });
-        }
-    };
-    view! { <main class="page-shell"><header class="page-header"><div><p class="eyebrow">"Teacher workspace"</p><h1>"Course management"</h1><p class="subtitle">"Create and review IELTS courses before adding lessons and students."</p><p class="user-summary">{format!("Signed in as {}", session.user.email)}</p></div><div><span class="status-pill">"MVP"</span><button class="secondary-button" on:click=move |_| { clear_token(); on_logout.run(()); }>"Sign out"</button></div></header>
-        <profile::ProfilePanel session=profile on_logout=on_logout />
-        <div class="content-grid"><section class="card"><div class="section-heading"><div><p class="eyebrow">"Course setup"</p><h2>"Create a course"</h2></div><span class="draft-label">"Draft"</span></div>
-            <form on:submit=create_course class="course-form"><label for="course-title">"Course title"</label><input id="course-title" placeholder="e.g. IELTS Writing Task 2" prop:value=move || title.get() on:input=move |e| title.set(event_target_value(&e)) />
-                <label for="course-description">"Description"</label><textarea id="course-description" rows="4" placeholder="Describe the course outcomes and target learners." prop:value=move || description.get() on:input=move |e| description.set(event_target_value(&e))></textarea>
-                <div class="field-row"><div><label for="target-band">"Target IELTS band"</label><input id="target-band" inputmode="decimal" placeholder="e.g. 6.5" prop:value=move || target_band.get() on:input=move |e| target_band.set(event_target_value(&e)) />{move || (!band_error.get().is_empty()).then(|| view! { <p class="field-error" role="alert">{band_error.get()}</p> })}</div><div><label for="duration-months">"Duration (months)"</label><input id="duration-months" inputmode="numeric" placeholder="e.g. 16" prop:value=move || duration_months.get() on:input=move |e| duration_months.set(event_target_value(&e)) />{move || (!duration_error.get().is_empty()).then(|| view! { <p class="field-error" role="alert">{duration_error.get()}</p> })}</div></div>
-                <button class="primary-button" type="submit" disabled=move || saving.get()>{move || if saving.get() { "Saving..." } else { "Create draft course" }}</button></form></section>
-            <section class="card"><div class="section-heading"><div><p class="eyebrow">"Your courses"</p><h2>"Course library"</h2></div><span class="count-label">{move || courses.get().len()}</span></div>
-                {move || if courses.get().is_empty() { view! { <div class="empty-state">"No courses found. Create your first draft course."</div> }.into_any() } else { view! { <div class="course-list">{move || courses.get().into_iter().map(|course| { let band = course.target_band.clone().unwrap_or_else(|| "Not set".to_owned()); let duration = course.duration_months.map(|m| format!("{m} months")).unwrap_or_else(|| "Flexible duration".to_owned()); view! { <article class="course-item" data-course-id=course.id><div class="course-item-topline"><h3>{course.title}</h3><span class="draft-label">{course.status}</span></div><p>{course.description}</p><div class="course-meta"><span>{format!("IELTS band: {band}")}</span><span>{duration}</span></div></article> } }).collect_view()}</div> }.into_any() }}</section></div>
-        <Show when=move || !message.get().is_empty()><p class="success-message">{move || message.get()}</p></Show><Show when=move || !error.get().is_empty()><p class="error-message">{move || error.get()}</p></Show>
-    </main> }
-}
-
-#[component]
 fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView {
     let profile = session.clone();
     let token = session.token;
@@ -421,8 +278,17 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
                     }
                     Ok(response) if response.status() == 404 => {
                         if detail_request_id.get_untracked() == request_id {
-                            error.set("You are no longer enrolled in this course.".to_owned())
+                            courses.update(|items| items.retain(|course| course.id != course_id));
+                            error.set("This course is no longer available.".to_owned())
                         }
+                    }
+                    Ok(response)
+                        if response.status() == 503
+                            && detail_request_id.get_untracked() == request_id =>
+                    {
+                        error.set(
+                            "This course is busy. Please try again in a few seconds.".to_owned(),
+                        )
                     }
                     Ok(_) | Err(_) if detail_request_id.get_untracked() == request_id => {
                         error.set("Could not load this course.".to_owned())
@@ -485,7 +351,7 @@ fn App() -> impl IntoView {
     }
     let on_login = Callback::new(move |new_session: Session| session.set(Some(new_session)));
     let on_logout = Callback::new(move |_: ()| session.set(None));
-    view! { <style>{STYLES}</style><style>{include_str!("accounts.css")}</style>{move || if checking_session.get() { view! { <main class="auth-shell"><p>"Checking your session..."</p></main> }.into_any() } else if let Some(current) = session.get() { if current.user.role == "teacher" { view! { <TeacherCourseManagement session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "student" { view! { <StudentWorkspace session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "admin" { view! { <accounts::AdminWorkspace session=current on_logout=on_logout /> }.into_any() } else { view! { <UnsupportedRole session=current on_logout=on_logout /> }.into_any() } } else { view! { <LoginScreen on_login=on_login /> }.into_any() }} }
+    view! { <style>{STYLES}</style><style>{include_str!("accounts.css")}</style><style>{include_str!("courses.css")}</style>{move || if checking_session.get() { view! { <main class="auth-shell"><p>"Checking your session..."</p></main> }.into_any() } else if let Some(current) = session.get() { if current.user.role == "teacher" { view! { <TeacherCourseManagement session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "student" { view! { <StudentWorkspace session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "admin" { view! { <accounts::AdminWorkspace session=current on_logout=on_logout /> }.into_any() } else { view! { <UnsupportedRole session=current on_logout=on_logout /> }.into_any() } } else { view! { <LoginScreen on_login=on_login /> }.into_any() }} }
 }
 
 fn main() {

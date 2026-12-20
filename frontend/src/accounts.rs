@@ -34,6 +34,10 @@ impl Api {
         }
     }
 
+    pub(super) fn with_conflict(self, conflict: &'static str) -> Self {
+        Self { conflict, ..self }
+    }
+
     pub(super) async fn send<T: serde::de::DeserializeOwned>(
         self,
         request: RequestBuilder,
@@ -69,6 +73,7 @@ impl Api {
             }
             403 => Err("You do not have permission for this action."),
             409 => Err(self.conflict),
+            503 => Err("The service is busy. Please try again in a few seconds."),
             _ => Err("The request failed. Please try again."),
         }
     }
