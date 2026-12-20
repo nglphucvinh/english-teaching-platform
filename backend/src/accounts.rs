@@ -10,7 +10,16 @@ pub(super) fn database_error(error: sqlx::Error) -> StatusCode {
     {
         return StatusCode::CONFLICT;
     }
-    tracing::error!(%error, "account database operation failed");
+    // PostgreSQL lock timeout (55P03) or query cancellation/timeout (57014).
+    if matches!(error, sqlx::Error::PoolTimedOut)
+        || error
+            .as_database_error()
+            .is_some_and(|e| matches!(e.code().as_deref(), Some("55P03" | "57014")))
+    {
+        tracing::warn!(%error, "database operation timed out or was cancelled");
+        return StatusCode::SERVICE_UNAVAILABLE;
+    }
+    tracing::error!(%error, "database operation failed");
     StatusCode::INTERNAL_SERVER_ERROR
 }
 

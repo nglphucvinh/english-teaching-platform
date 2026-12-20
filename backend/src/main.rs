@@ -345,11 +345,7 @@ async fn get_student_course(
     require_role(&user, "student")?;
 
     // Keep the visibility check and lesson read together while a teacher archives.
-    let mut tx = state
-        .database
-        .begin()
-        .await
-        .map_err(accounts::database_error)?;
+    let mut tx = courses::begin(&state.database).await?;
     let course = sqlx::query_as::<_, StudentCourseResponse>(
         "SELECT c.id, c.title, c.description, c.target_band::text AS target_band,
                 c.duration_months, c.status,
@@ -364,10 +360,7 @@ async fn get_student_course(
     .bind(user.id)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(|error| {
-        tracing::error!(%error, "failed to load student course");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?
+    .map_err(accounts::database_error)?
     .ok_or(StatusCode::NOT_FOUND)?;
 
     let lessons = sqlx::query_as::<_, StudentLessonResponse>(
@@ -378,10 +371,7 @@ async fn get_student_course(
     .bind(course_id)
     .fetch_all(&mut *tx)
     .await
-    .map_err(|error| {
-        tracing::error!(%error, "failed to load student lessons");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    .map_err(accounts::database_error)?;
 
     tx.commit().await.map_err(accounts::database_error)?;
     Ok(Json(StudentCourseDetailResponse { course, lessons }))

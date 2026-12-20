@@ -282,6 +282,14 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
                             error.set("This course is no longer available.".to_owned())
                         }
                     }
+                    Ok(response)
+                        if response.status() == 503
+                            && detail_request_id.get_untracked() == request_id =>
+                    {
+                        error.set(
+                            "This course is busy. Please try again in a few seconds.".to_owned(),
+                        )
+                    }
                     Ok(_) | Err(_) if detail_request_id.get_untracked() == request_id => {
                         error.set("Could not load this course.".to_owned())
                     }

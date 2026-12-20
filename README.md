@@ -137,7 +137,7 @@ Migration 0009 adds a course `version` starting at zero. Send the version from t
 {"action":"archive","version":2}
 ```
 
-Editing replaces all four course fields. Use `null` for an unset target band or duration. A stale version, invalid transition or duplicate course title for the same teacher returns 409. A missing course or a course owned by a different teacher returns 404.
+Editing replaces all four course fields. Use `null` for an unset target band or duration. A stale version, invalid transition or duplicate course title for the same teacher returns 409. A missing course or a course owned by a different teacher returns 404. Course writes and student detail reads limit lock waits to two seconds and individual statements to five seconds. If the database times out, the API returns 503. Retry after a short delay.
 
 Students can open published lessons in active or completed courses with an active enrollment. Drafts and archived courses are excluded from the student list and return 404 on direct access.
 

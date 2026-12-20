@@ -1,6 +1,21 @@
 use super::*;
 use accounts::{database_error, lock_session};
 
+// Limit lock waits for both mutations and student reads. Transaction-local
+// settings are reset before this connection returns to the pool.
+pub(super) async fn begin(
+    pool: &PgPool,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
+    let mut tx = pool.begin().await.map_err(database_error)?;
+    sqlx::query(
+        "SELECT set_config('lock_timeout', '2s', true), set_config('statement_timeout', '5s', true)",
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    Ok(tx)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CourseFields {
@@ -73,7 +88,7 @@ pub(super) async fn create(
 ) -> Result<(StatusCode, Json<Course>), StatusCode> {
     require_role(&user, "teacher")?;
     let fields = input.validate()?;
-    let mut tx = state.database.begin().await.map_err(database_error)?;
+    let mut tx = begin(&state.database).await?;
     lock_session(&mut tx, &user).await?;
     let course = sqlx::query_as::<_, Course>(
         "INSERT INTO courses (teacher_id, title, description, target_band, duration_months, status)
@@ -99,7 +114,7 @@ pub(super) async fn change(
     Json(change): Json<Change>,
 ) -> Result<Json<Course>, StatusCode> {
     require_role(&user, "teacher")?;
-    let mut tx = state.database.begin().await.map_err(database_error)?;
+    let mut tx = begin(&state.database).await?;
     lock_session(&mut tx, &user).await?;
     // Lock only an owned course. A missing ID and another teacher's ID look identical.
     let (status, current): (String, i64) = sqlx::query_as(

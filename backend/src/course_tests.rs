@@ -270,3 +270,50 @@ async fn only_one_concurrent_change_can_consume_a_course_version(pool: PgPool) {
         }
     );
 }
+
+#[sqlx::test]
+async fn blocked_course_requests_time_out_and_can_be_retried(pool: PgPool) {
+    let client = Client::new(&pool);
+    let admin = client.admin(&pool).await;
+    let owner = teacher(&client, &admin, "owner@example.com").await;
+    let student = student(&client).await;
+    let token = student["token"].as_str().unwrap();
+    let draft = client.call("POST", COURSES, &owner, fields(), 201).await;
+    let id = draft["id"].as_i64().unwrap();
+    let path = format!("{COURSES}/{id}");
+    let detail = format!("{LIBRARY}/{id}");
+    client
+        .call(
+            "PATCH",
+            &path,
+            &owner,
+            json!({"action":"activate","version":0}),
+            200,
+        )
+        .await;
+    sqlx::query("INSERT INTO enrollments (course_id,student_id) VALUES ($1,$2)")
+        .bind(id)
+        .bind(student["user"]["id"].as_i64().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let mut blocker = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM courses WHERE id=$1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *blocker)
+        .await
+        .unwrap();
+    let archive = json!({"action":"archive","version":1});
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(
+            client.call("GET", &detail, token, Value::Null, 503),
+            client.call("PATCH", &path, &owner, archive.clone(), 503)
+        );
+    })
+    .await
+    .expect("blocked requests should return before the lock is released");
+    blocker.rollback().await.unwrap();
+    client.call("GET", &detail, token, Value::Null, 200).await;
+    client.call("PATCH", &path, &owner, archive, 200).await;
+}
