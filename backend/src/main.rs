@@ -4,6 +4,7 @@ mod accounts;
 #[cfg(test)]
 mod course_tests;
 mod courses;
+mod curricula;
 mod enrollments;
 mod lessons;
 mod materials;
@@ -425,6 +426,17 @@ async fn authenticate_token(
     Ok(user.into())
 }
 
+fn creation_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
+    headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .filter(|key| {
+            (1..=128).contains(&key.len())
+                && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+        .ok_or(StatusCode::BAD_REQUEST)
+}
+
 fn require_role(user: &AuthenticatedUser, expected_role: &str) -> Result<(), StatusCode> {
     if user.role == expected_role {
         Ok(())
@@ -528,6 +540,24 @@ fn router(app_state: AppState) -> Router {
         .route("/api/student/dashboard", get(student_dashboard))
         .route("/api/student/courses", get(list_student_courses))
         .route("/api/student/courses/{course_id}", get(get_student_course))
+        .route("/api/curriculum-workspace", get(curricula::workspace))
+        .route("/api/teacher/proposals", post(curricula::submit))
+        .route(
+            "/api/teacher/proposals/{id}",
+            axum::routing::put(curricula::resubmit),
+        )
+        .route(
+            "/api/admin/proposals/{id}",
+            axum::routing::patch(curricula::review),
+        )
+        .route(
+            "/api/admin/curricula/{id}/publish",
+            post(curricula::publish),
+        )
+        .route(
+            "/api/teacher/curricula/{id}/courses",
+            post(curricula::reuse),
+        )
         .route("/api/teacher/dashboard", get(teacher_dashboard))
         .route(
             "/api/teacher/courses",

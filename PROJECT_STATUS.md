@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 10 merged. The first teaching milestone is complete. Step 11 covers curriculum proposals.
+**Current phase:** The first teaching milestone and CI cleanup are merged. Step 11 is in progress.
 
 This document records the project decisions and implementation context established so far.
 
@@ -45,6 +45,8 @@ The administrator can:
 4. Publish the curriculum for future courses or students.
 
 The database separates curriculum proposals, approved curricula, and delivered course instances.
+
+Step 11 is in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull/23) on `codex/curriculum-proposals`. The [curriculum workflow](README.md#curriculum-proposals) uses versioned reviews and stores a snapshot at approval. Publication is a separate administrator action. Teachers can copy a published plan into an independent draft course with ordered draft lessons. Revision history stays in `curriculum_reviews`. Publishing a curriculum does not enroll students or publish lessons.
 
 ## 4. AI Direction
 
@@ -307,6 +309,8 @@ Expected response:
 
 ## 9. GitHub Actions CI
 
+[PR #22](https://github.com/nglphucvinh/english-teaching-platform/pull/22) merged into `main` on 20 December 2026 (`cd66b9d`). A push to the open PR verified one full CI run and a separate lightweight formatting check.
+
 The read-only [CI workflow](.github/workflows/ci.yml) runs on pull requests, pushes to `main` and manual dispatch. It checks the event commit, including the proposed merge on pull requests.
 
 - Starts a PostgreSQL 19 test service.
@@ -375,4 +379,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 11–18. The next milestone starts with teacher curriculum proposals and administrator review in Step 11.
+Use the [implementation checklist](checklist.md) to track Steps 11–18. Confirm the Step 11 merge before checking it off and starting Step 12, assignments.

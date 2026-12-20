@@ -5,7 +5,7 @@ use serde_json::json;
 const COURSES: &str = "/api/teacher/courses";
 
 #[derive(Clone, Deserialize)]
-struct TeacherCourse {
+pub(super) struct TeacherCourse {
     #[serde(flatten)]
     details: Course,
     version: i64,
@@ -72,6 +72,7 @@ pub(super) fn TeacherCourseManagement(session: Session, on_logout: Callback<()>)
                 <button class="secondary-button" on:click=move |_| load()>"Try again"</button>
             </Show>
             <Show when=move || !loading.get() && error.get().is_empty()>
+                <curricula::Panel api=api on_course=changed />
                 <div class="content-grid" on:input=move |_| notice.set("") on:submit=move |_| notice.set("")>
                     <section class="card">
                         <div class="section-heading"><h2>"Create a course"</h2></div>

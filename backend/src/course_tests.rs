@@ -577,3 +577,6 @@ async fn paused_and_completed_enrollments_require_explicit_removal_before_reenro
 
 #[path = "lesson_tests.rs"]
 mod lesson_tests;
+
+#[path = "curriculum_tests.rs"]
+mod curriculum_tests;

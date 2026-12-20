@@ -48,7 +48,7 @@ impl CourseFields {
 
 #[derive(Serialize, FromRow)]
 pub(super) struct Course {
-    id: i64,
+    pub(super) id: i64,
     title: String,
     description: String,
     target_band: Option<String>,
