@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 9 merged. Step 10 is in review on `codex/lessons-and-materials`.
+**Current phase:** Step 10 merged. The first teaching milestone is complete. Step 11 covers curriculum proposals.
 
 This document records the project decisions and implementation context established so far.
 
@@ -66,7 +66,15 @@ The project will use a Full Rust implementation:
 - Docker Compose through OrbStack for local PostgreSQL development.
 - OpenAI API for future speaking-homework transcription.
 
-The MVP remains web-first. The exact deployment platform and production authentication secret management will be decided later.
+The MVP remains web-first. Application hosting and production authentication secret management are still open.
+
+### Production lesson storage
+
+Cloudflare R2 Standard was selected on 20 December 2026. Keep original files in a private bucket, lesson metadata and permissions in PostgreSQL, and the local filesystem for development. The production bucket has yet to be provisioned. Use the [Step 18 checklist](checklist.md#step-18--production-deployment) for rollout.
+
+Configure `MATERIALS_BUCKET`, `AWS_REGION=auto` and `AWS_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com` with bucket-scoped credentials in backend secrets. Leave `MATERIALS_DIR` unset. Monitor storage and request usage against [R2 Standard pricing](https://developers.cloudflare.com/r2/pricing/). The free allowance is shared across courses.
+
+Step 10 streams uploads through the API and uses multipart writes to the object store. Two sample decks exceed the [100 MB Cloudflare Free proxy limit](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/). Before launch, add [presigned uploads](https://developers.cloudflare.com/r2/api/s3/presigned-urls/) directly from the browser to R2. The backend should authorize and finalize multipart uploads, validate each staged object and keep the existing per-download access checks.
 
 ## 6. Repository Structure
 
@@ -246,13 +254,13 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - All 21 tests passed on PostgreSQL 19. Browser checks covered invalid email lookup, teacher enrollment, student access, admin cancellation and confirmed removal, and the empty student library afterward.
 - PR #20 merged on 20 December 2026 at `92fd186`. Both CI runs passed and the Sourcery finding about paused and completed enrollments was fixed and resolved.
 
-### 7.14 Lessons and materials (Step 10 branch)
+### 7.14 Lessons and materials ([PR #21](https://github.com/nglphucvinh/english-teaching-platform/pull/21))
 
 - Teachers manage draft lessons, instructions, objectives, order and attachments on their own draft and active courses. Returning a lesson to draft hides it before editing. Students see published lessons and can download the originals with active enrollment in active or completed courses.
 - Migration 0011 adds lesson versions and attachment metadata. Files live in a private directory for local development or an S3-compatible bucket. Follow the [storage and deployment guide](README.md#private-lesson-storage). A private API route checks each download and keeps storage keys out of the browser.
 - PPTX and PDF files are supported up to 200 MiB each. Browser checks with fresh accounts covered the milestone from admin setup and signup through a 16-month course, enrollment, draft editing, reordering, publication and student download. A separate local test verified 16 PowerPoint round trips. A local S3 emulator verified small and multipart transfers and removal with synthetic data.
 - Migration 0012 adds idempotent creation and durable cleanup. Each course has a 2 GiB and 200-file budget. API downloads check access immediately and storage deletion is deferred.
-- Leave Step 10 and the final milestone checks open until merge. Step 11 covers curriculum proposals.
+- PR #21 merged on 20 December 2026 at `79a4267`. All 27 tests and both CI runs passed. All eight Sourcery findings were addressed.
 
 ## 8. Verification Completed
 
@@ -299,7 +307,7 @@ Expected response:
 
 ## 9. GitHub Actions CI
 
-Added `.github/workflows/ci.yml`. It runs for pull requests and pushes to every branch and currently:
+The read-only [CI workflow](.github/workflows/ci.yml) runs on pull requests, pushes to `main` and manual dispatch. It checks the event commit, including the proposed merge on pull requests.
 
 - Starts a PostgreSQL 19 test service.
 - Checks Rust formatting with `cargo fmt --all -- --check`.
@@ -309,10 +317,10 @@ Added `.github/workflows/ci.yml`. It runs for pull requests and pushes to every 
 - Builds the frontend with `trunk build --release`.
 - Uploads the built frontend as a workflow artifact.
 - Caches Rust dependencies and cancels superseded runs for the same ref.
-- Automatically prepares and commits `cargo fmt --all` changes as `chore: auto-format Rust` on unprotected non-`main` branches pushed within the repository.
-- Dispatches a fresh CI run after an automatic formatting commit so the formatted branch head receives its own passing checks.
 
-The CI workflow has been validated locally with formatting, Clippy, workspace tests, the WASM check, and the Trunk production build. Auto-formatting is intentionally not enabled for `main`, protected branches, or fork pull requests. Continuous deployment is not implemented yet because the production hosting platform has not been selected.
+The [Rust auto-format workflow](.github/workflows/format.yml) runs on pushes to unprotected feature branches. A read-only job prepares a Rust-only patch. If formatting is needed, a separate job commits it as `chore: auto-format Rust` only while the branch still points to the triggering commit. A separate, retryable job dispatches CI for open PRs on the formatted branch. CI verifies that the proposed merge includes the dispatched head. Opening a PR later triggers normal PR checks. The formatter skips forks, protected branches, deleted branches and `main`.
+
+Continuous deployment is tracked in Step 18.
 
 ## 10. Development Commands
 
@@ -367,4 +375,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 10–18. Step 10 covers authoring and ordering lessons, attaching materials and verifying access to published content. The first milestone covers account management, course activation, enrollment and lesson publishing. It ends with a browser test in which a newly registered student opens a lesson without demo data or manual database edits.
+Use the [implementation checklist](checklist.md) to track Steps 11–18. The next milestone starts with teacher curriculum proposals and administrator review in Step 11.
