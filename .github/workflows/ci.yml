@@ -69,9 +69,6 @@ jobs:
           target: wasm32-unknown-unknown
           components: rustfmt, clippy
 
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       - name: Check formatting
         run: cargo fmt --all -- --check
 
@@ -85,7 +82,18 @@ jobs:
         run: cargo check -p english-platform-frontend --target wasm32-unknown-unknown
 
       - name: Install Trunk
-        run: cargo install trunk --locked
+        working-directory: ${{ runner.temp }}
+        env:
+          TRUNK_VERSION: "0.22.2"
+          TRUNK_SHA256: 26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" \
+            --output trunk.tar.gz
+          echo "$TRUNK_SHA256  trunk.tar.gz" | sha256sum -c -
+          mkdir -p trunk-bin
+          tar -xzf trunk.tar.gz -C trunk-bin trunk
+          echo "$RUNNER_TEMP/trunk-bin" >> "$GITHUB_PATH"
 
       - name: Build frontend
         working-directory: frontend
