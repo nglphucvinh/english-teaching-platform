@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Step 10 — Lessons and materials in progress on `codex/lessons-and-materials`.**
+**Next up is Step 11 — Curriculum proposals.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -59,9 +59,11 @@ Merged in [PR #20](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 10 — Lessons and materials
 
-- [ ] Let teachers create, edit, order and publish lessons.
-- [ ] Let teachers attach materials and enrolled students open them.
-- [ ] Verify students can only access published lessons and materials in their courses.
+Merged in [PR #21](https://github.com/nglphucvinh/english-teaching-platform/pull/21) on 20 December 2026.
+
+- [x] Let teachers create, edit, order and publish lessons.
+- [x] Let teachers attach materials and enrolled students open them.
+- [x] Verify students can only access published lessons and materials in their courses.
 
 ### Milestone acceptance test
 
@@ -71,8 +73,8 @@ Run this in the browser with fresh accounts, without demo data or manual databas
 - [x] Register a student through the browser ([#18](https://github.com/nglphucvinh/english-teaching-platform/pull/18)).
 - [x] Sign in as the teacher and create and activate a 16-month IELTS course ([#19](https://github.com/nglphucvinh/english-teaching-platform/pull/19)).
 - [x] Enroll the student in the course ([#20](https://github.com/nglphucvinh/english-teaching-platform/pull/20)).
-- [ ] Create a lesson, attach materials and publish it.
-- [ ] Sign in as the student and open the course, lesson and materials.
+- [x] Create a lesson, attach materials and publish it ([#21](https://github.com/nglphucvinh/english-teaching-platform/pull/21)).
+- [x] Sign in as the student and open the course, lesson and materials ([#21](https://github.com/nglphucvinh/english-teaching-platform/pull/21)).
 
 ## High priority
 
@@ -86,7 +88,14 @@ Run this in the browser with fresh accounts, without demo data or manual databas
 
 - [ ] **Step 16 — Speaking homework.** Accept audio uploads and generate draft transcripts for teacher review and correction.
 - [ ] **Step 17 — Communication.** Add notifications and messaging for teachers and students.
-- [ ] **Step 18 — Production deployment.** Select hosting, configure production secrets and set up continuous deployment with protected GitHub environments.
+### Step 18 — Production deployment
+
+- [x] Choose Cloudflare R2 Standard for private production lesson materials. Keep file metadata and access rules in PostgreSQL.
+- [ ] Select hosting, configure production secrets and set up continuous deployment with protected GitHub environments.
+- [ ] Create a private R2 bucket, disable public access and scope the API credentials to that bucket. Configure all replicas using the [storage guide](README.md#private-lesson-storage).
+- [ ] Implement direct multipart uploads with short-lived, server-signed part URLs and CORS limited to the production origin. Enforce ownership, version, quota and file checks before linking each upload. Keep downloads behind the authenticated API.
+- [ ] Test a deck larger than 100 MB, interrupted uploads, authorized downloads and access revocation against R2. Verify the 200 MiB upload limit and per-course quotas.
+- [ ] Configure incomplete multipart cleanup, usage and cost alerts, and a coordinated database and object backup. Test a restore before launch.
 
 ## Deferred performance work
 
