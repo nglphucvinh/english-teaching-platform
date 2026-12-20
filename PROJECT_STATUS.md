@@ -2,10 +2,10 @@
 
 ## English Teaching Platform
 
-**Last updated:** 19 December 2026  
-**Current branch:** `main` (clean; synchronized with `origin/main` at `3807d2d`)  
+**Last updated:** 20 December 2026<br>
+**Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Backend foundation, authentication, teacher course management, student learning workspace, and CI
+**Current phase:** Step 7 account management and admin workspace, pending merge
 
 This document records the project decisions and implementation context established so far.
 
@@ -179,7 +179,7 @@ GET /api/admin/dashboard
 - Validates saved sessions on startup.
 - Routes teacher accounts to course management.
 - Routes student accounts to the student course and lesson workspace.
-- Keeps a signed-in placeholder for admin accounts until the admin workspace is implemented.
+- Routes administrator accounts to the user directory and account editor.
 - Added sign-out and invalid-session handling.
 - Added Trunk configuration and the browser HTML entrypoint.
 - Trunk was installed locally for development.
@@ -219,6 +219,14 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - Course creation rejects invalid target bands and durations; target bands use half-band increments and the database enforces the same rule.
 - Teacher course titles are unique per teacher at the database level.
 - Dependency security updates and Renovate configuration are merged.
+
+### 7.11 Account management and admin workspace (Step 7 branch)
+
+- The one-time `bootstrap-admin` command creates the first administrator. See [setup instructions](README.md#administrator-setup-and-accounts).
+- Administrators search, create, edit, activate and deactivate teacher and student accounts. Admin accounts are read-only. Changes invalidate previous sessions and are recorded in `account_audit`.
+- Students register through the browser. Teachers and students can edit their own profiles. Migration 0007 also creates missing profiles for existing accounts.
+- The backend uses the AWS-LC provider for JWT signing and verification. Database-backed tests exercise login, role restrictions, profile updates and session revocation.
+- Keep Step 7 open in the checklist until the branch merges.
 
 ## 8. Verification Completed
 
@@ -291,7 +299,7 @@ docker compose up -d postgres
 Run the backend:
 
 ```bash
-cargo run -p english-platform-backend
+APP_ENV=development cargo run -p english-platform-backend
 ```
 
 Check the backend:
@@ -329,18 +337,8 @@ Feature branch: codex/student-course-lesson-screen
 Final feature commit: 3ff921b fix: address student workspace review findings
 ```
 
-The feature branch was pushed and merged. PR #2 and subsequent PRs through #11 are also merged. The local checkout is clean on `main`, synchronized with `origin/main`; HEAD is `3807d2d` (`Update README.md`). Future work should branch from this updated `main` branch.
+The student workspace, backend tests and seed data (#2), course validation (#11) and tower-http dependency update ([#13](https://github.com/nglphucvinh/english-teaching-platform/pull/13)) have merged. Start future work from an up-to-date `main` branch.
 
 ## 12. Next Recommended Work
 
-The next product implementation should build on this foundation:
-
-1. Add proper account-management and teacher/admin provisioning workflows.
-2. Add course editing, archiving, and curriculum proposal workflows.
-3. Add assignments, submissions, and teacher feedback.
-4. Add IELTS exams and mock exams.
-5. Add calendar events and Google Meet links.
-6. Add speaking-audio uploads and AI transcription.
-7. Select a production hosting platform and implement CD with protected GitHub environments.
-
-The PR queue through #11 is merged. CI and Sourcery review were completed for the earlier feature PRs; this checkout does not establish the live status of any historical check run. Start the next product feature from `main`. The recommended first feature remains account-management and teacher/admin provisioning, since public signup only creates students and the admin workspace is still a placeholder. Then proceed to course editing/archiving and curriculum proposal workflows, followed by assignments and teacher feedback.
+Use the [implementation checklist](checklist.md) to track Steps 7–18 and identify the next unfinished task. The first milestone covers account management, course activation, enrollment and lesson publishing. It ends with a browser test in which a newly registered student opens a lesson without demo data or manual database edits.

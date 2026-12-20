@@ -1,3 +1,6 @@
+mod accounts;
+mod profile;
+
 use gloo_net::http::Request;
 use leptos::{ev::SubmitEvent, prelude::*, task::spawn_local};
 use serde::{Deserialize, Serialize};
@@ -64,6 +67,8 @@ struct Session {
 }
 #[derive(Debug, Serialize)]
 struct LoginRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    display_name: Option<String>,
     email: String,
     password: String,
 }
@@ -116,12 +121,19 @@ fn clear_token() {
 
 #[component]
 fn LoginScreen(on_login: Callback<Session>) -> impl IntoView {
+    let registering = RwSignal::new(false);
+    let name = RwSignal::new(String::new());
     let email = RwSignal::new(String::new());
     let password = RwSignal::new(String::new());
     let loading = RwSignal::new(false);
     let error = RwSignal::new(String::new());
     let submit = move |event: SubmitEvent| {
         event.prevent_default();
+        if loading.get() {
+            return;
+        }
+        let signup = registering.get();
+        let display_name = signup.then(|| name.get().trim().to_owned());
         let email_value = email.get().trim().to_owned();
         let password_value = password.get();
         if email_value.is_empty() || password_value.is_empty() {
@@ -131,8 +143,10 @@ fn LoginScreen(on_login: Callback<Session>) -> impl IntoView {
         loading.set(true);
         error.set(String::new());
         spawn_local(async move {
+            let action = if signup { "register" } else { "login" };
             let request =
-                Request::post(&format!("{API_BASE_URL}/api/auth/login")).json(&LoginRequest {
+                Request::post(&format!("{API_BASE_URL}/api/auth/{action}")).json(&LoginRequest {
+                    display_name,
                     email: email_value,
                     password: password_value,
                 });
@@ -148,6 +162,12 @@ fn LoginScreen(on_login: Callback<Session>) -> impl IntoView {
                         }
                         Err(_) => error.set("The login response could not be read.".to_owned()),
                     },
+                    Ok(response) if response.status() == 409 => {
+                        error.set("This email is already registered. Try signing in.".into())
+                    }
+                    Ok(response) if response.status() == 400 => {
+                        error.set("Check your name, email and password.".into())
+                    }
                     Ok(response) if response.status() == 401 => {
                         error.set("Incorrect email or password.".to_owned())
                     }
@@ -161,18 +181,32 @@ fn LoginScreen(on_login: Callback<Session>) -> impl IntoView {
         });
     };
     view! { <main class="auth-shell"><section class="auth-card">
-        <p class="eyebrow">"IELTS learning platform"</p><h1>"Welcome back"</h1>
-        <p class="subtitle">"Sign in to continue your teacher or student workspace."</p>
+        <p class="eyebrow">"IELTS learning platform"</p>
+        <h1>{move || if registering.get() { "Student signup" } else { "Welcome back" }}</h1>
+        <p class="subtitle">{move || if registering.get() { "Create your student account to start learning." } else { "Sign in to continue to your workspace." }}</p>
         <form class="auth-form" on:submit=submit>
-            <label for="login-email">"Email"</label><input id="login-email" type="email" autocomplete="email" placeholder="you@example.com" prop:value=move || email.get() on:input=move |e| email.set(event_target_value(&e)) />
-            <label for="login-password">"Password"</label><input id="login-password" type="password" autocomplete="current-password" placeholder="At least 8 characters" prop:value=move || password.get() on:input=move |e| password.set(event_target_value(&e)) />
-            <button class="primary-button" type="submit" disabled=move || loading.get()>{move || if loading.get() { "Signing in..." } else { "Sign in" }}</button>
+            <Show when=move || registering.get()>
+                <label for="signup-name">"Display name"</label>
+                <input id="signup-name" required maxlength="100" autocomplete="name" prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) />
+            </Show>
+            <label for="login-email">"Email"</label><input id="login-email" required maxlength="254" type="email" autocomplete="email" placeholder="you@example.com" prop:value=move || email.get() on:input=move |e| email.set(event_target_value(&e)) />
+            <label for="login-password">"Password"</label><input id="login-password" required type="password" minlength=move || if registering.get() { "8" } else { "1" } autocomplete=move || if registering.get() { "new-password" } else { "current-password" } placeholder="At least 8 characters" prop:value=move || password.get() on:input=move |e| password.set(event_target_value(&e)) />
+            <button class="primary-button" type="submit" disabled=move || loading.get()>{move || match (registering.get(), loading.get()) {
+                    (true, true) => "Creating account…", (true, false) => "Create student account",
+                    (false, true) => "Signing in…", (false, false) => "Sign in",
+                }}</button>
+            <button type="button" class="link-button" disabled=move || loading.get() on:click=move |_| {
+                registering.update(|v| *v = !*v);
+                password.set(String::new());
+                error.set(String::new());
+            }>{move || if registering.get() { "Back to sign in" } else { "Register as a student" }}</button>
         </form><Show when=move || !error.get().is_empty()><p class="error-message">{move || error.get()}</p></Show>
     </section></main> }
 }
 
 #[component]
 fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl IntoView {
+    let profile = session.clone();
     let token = session.token;
     let courses = RwSignal::new(Vec::<Course>::new());
     let title = RwSignal::new(String::new());
@@ -295,6 +329,7 @@ fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl In
         }
     };
     view! { <main class="page-shell"><header class="page-header"><div><p class="eyebrow">"Teacher workspace"</p><h1>"Course management"</h1><p class="subtitle">"Create and review IELTS courses before adding lessons and students."</p><p class="user-summary">{format!("Signed in as {}", session.user.email)}</p></div><div><span class="status-pill">"MVP"</span><button class="secondary-button" on:click=move |_| { clear_token(); on_logout.run(()); }>"Sign out"</button></div></header>
+        <profile::ProfilePanel session=profile on_logout=on_logout />
         <div class="content-grid"><section class="card"><div class="section-heading"><div><p class="eyebrow">"Course setup"</p><h2>"Create a course"</h2></div><span class="draft-label">"Draft"</span></div>
             <form on:submit=create_course class="course-form"><label for="course-title">"Course title"</label><input id="course-title" placeholder="e.g. IELTS Writing Task 2" prop:value=move || title.get() on:input=move |e| title.set(event_target_value(&e)) />
                 <label for="course-description">"Description"</label><textarea id="course-description" rows="4" placeholder="Describe the course outcomes and target learners." prop:value=move || description.get() on:input=move |e| description.set(event_target_value(&e))></textarea>
@@ -308,6 +343,7 @@ fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl In
 
 #[component]
 fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView {
+    let profile = session.clone();
     let token = session.token;
     let courses = RwSignal::new(Vec::<Course>::new());
     let selected_course = RwSignal::new(None::<StudentCourseDetail>);
@@ -402,6 +438,7 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
 
     view! { <main class="page-shell">
         <header class="page-header"><div><p class="eyebrow">"Student workspace"</p><h1>"Your learning journey"</h1><p class="subtitle">"Pick up where you left off and work through your published lessons."</p><p class="user-summary">{format!("Signed in as {}", session.user.email)}</p></div><div><span class="status-pill">"IELTS"</span><button class="secondary-button" on:click=move |_| { clear_token(); on_logout.run(()); } >"Sign out"</button></div></header>
+        <profile::ProfilePanel session=profile on_logout=on_logout />
         <div class="student-grid">
             <section class="card"><div class="section-heading"><div><p class="eyebrow">"My courses"</p><h2>"Course library"</h2></div><span class="count-label">{move || courses.get().len()}</span></div>
                 {move || if loading.get() { view! { <div class="empty-state">"Loading your courses..."</div> }.into_any() } else if !course_load_succeeded.get() { view! { <div class="empty-state">"Your courses could not be loaded. Please try again later."</div> }.into_any() } else if courses.get().is_empty() { view! { <div class="empty-state">"You do not have an active enrollment yet. Your teacher will add your course here."</div> }.into_any() } else { view! { <div class="student-course-list">{move || courses.get().into_iter().map(|course| { let id = course.id; let band = course.target_band.clone().unwrap_or_else(|| "Not set".to_owned()); let duration = course.duration_months.map(|m| format!("{m} months")).unwrap_or_else(|| "Flexible duration".to_owned()); view! { <button class="student-course-card" on:click=move |_| open_course.run(id)><h3>{course.title}</h3><p>{course.description}</p><div class="course-meta"><span>{format!("Band {band}")}</span><span>{duration}</span></div></button> } }).collect_view()}</div> }.into_any() }}
@@ -448,7 +485,7 @@ fn App() -> impl IntoView {
     }
     let on_login = Callback::new(move |new_session: Session| session.set(Some(new_session)));
     let on_logout = Callback::new(move |_: ()| session.set(None));
-    view! { <style>{STYLES}</style>{move || if checking_session.get() { view! { <main class="auth-shell"><p>"Checking your session..."</p></main> }.into_any() } else if let Some(current) = session.get() { if current.user.role == "teacher" { view! { <TeacherCourseManagement session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "student" { view! { <StudentWorkspace session=current on_logout=on_logout /> }.into_any() } else { view! { <UnsupportedRole session=current on_logout=on_logout /> }.into_any() } } else { view! { <LoginScreen on_login=on_login /> }.into_any() }} }
+    view! { <style>{STYLES}</style><style>{include_str!("accounts.css")}</style>{move || if checking_session.get() { view! { <main class="auth-shell"><p>"Checking your session..."</p></main> }.into_any() } else if let Some(current) = session.get() { if current.user.role == "teacher" { view! { <TeacherCourseManagement session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "student" { view! { <StudentWorkspace session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "admin" { view! { <accounts::AdminWorkspace session=current on_logout=on_logout /> }.into_any() } else { view! { <UnsupportedRole session=current on_logout=on_logout /> }.into_any() } } else { view! { <LoginScreen on_login=on_login /> }.into_any() }} }
 }
 
 fn main() {

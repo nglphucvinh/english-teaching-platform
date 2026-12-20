@@ -1,0 +1,31 @@
+.link-button { cursor: pointer; color: #0f766e; background: transparent; border: 0; font-weight: 650; padding: 8px; }
+.link-button:hover { text-decoration: underline; }
+.account-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
+.account-grid .section-heading { align-items: center; }
+.search-bar { display: flex; gap: 10px; margin-bottom: 20px; }
+.search-bar input { min-width: 0; }
+.person { display: grid; grid-template-columns: minmax(0, 1fr) 70px 70px 44px; align-items: center; gap: 12px; border-top: 1px solid #e2e8f0; padding: 16px 8px; }
+.person.chosen { background: #f0fdfa; }
+.person > span { text-align: center; }
+.identity { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.identity small, .account-form small, .role-name { font-size: 14px; color: #526379; }
+.role-name { text-transform: capitalize; }
+.account-form { display: grid; gap: 12px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.account-form label { font-size: 14px; }
+.account-form input, .account-form select, .account-form textarea { display: block; font-size: 16px; font-weight: 400; margin-top: 6px; }
+.account-form select { width: 100%; border-radius: 10px; padding: 11px 12px; border: 1px solid #cbd5e1; background: white; color: inherit; }
+.account-form .toggle { display: flex; align-items: center; gap: 10px; margin: 0; }
+.toggle input { margin: 0; width: 18px; height: 18px; accent-color: #0f766e; }
+.profile-panel { margin: -12px 0 24px; }
+.profile-panel .card { margin-top: 12px; }
+.profile-panel .account-form { margin-top: 20px; max-width: 640px; }
+@media (max-width: 900px) {
+    .account-grid { grid-template-columns: minmax(0, 1fr); }
+    .directory { max-height: 42vh; overflow-y: auto; }
+}
+@media (max-width: 560px) {
+    .person { grid-template-columns: 1fr auto auto; gap: 6px; }
+    .person .identity { grid-column: 1 / -1; }
+    .person .role-name { text-align: left; }
+    .account-grid .card { padding: 16px; }
+}

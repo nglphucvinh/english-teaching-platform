@@ -1,3 +1,8 @@
+#[cfg(test)]
+mod account_tests;
+mod accounts;
+mod profiles;
+
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
     Json, Router,
@@ -30,12 +35,14 @@ struct UserRow {
     email: String,
     display_name: String,
     role: String,
+    session_version: i64,
     is_active: bool,
     password_hash: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 struct AuthenticatedUser {
+    session_version: i64,
     id: i64,
     email: String,
     display_name: String,
@@ -45,6 +52,7 @@ struct AuthenticatedUser {
 impl From<UserRow> for AuthenticatedUser {
     fn from(user: UserRow) -> Self {
         Self {
+            session_version: user.session_version,
             id: user.id,
             email: user.email,
             display_name: user.display_name,
@@ -61,6 +69,7 @@ struct HealthResponse {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RegisterRequest {
     email: String,
     password: String,
@@ -150,6 +159,8 @@ struct StudentCourseDetailResponse {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Claims {
+    #[serde(default)]
+    session_version: i64,
     sub: String,
     email: String,
     role: String,
@@ -176,33 +187,7 @@ async fn register(
     State(state): State<AppState>,
     Json(payload): Json<RegisterRequest>,
 ) -> Result<(StatusCode, Json<AuthResponse>), StatusCode> {
-    let email = payload.email.trim().to_lowercase();
-    let display_name = payload.display_name.trim().to_owned();
-
-    if !valid_registration(&email, &display_name, &payload.password) {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-
-    let password_hash = hash_password(&payload.password).map_err(|error| {
-        tracing::error!(%error, "password hashing failed");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-
-    let user = sqlx::query_as::<_, UserRow>(
-        "INSERT INTO app_users (email, display_name, role, password_hash) \
-         VALUES ($1, $2, 'student', $3) \
-         RETURNING id, email, display_name, role, is_active, password_hash",
-    )
-    .bind(email)
-    .bind(display_name)
-    .bind(password_hash)
-    .fetch_one(&state.database)
-    .await
-    .map_err(|error| {
-        tracing::warn!(%error, "user registration failed");
-        StatusCode::CONFLICT
-    })?;
-
+    let user = accounts::create(&state.database, payload, accounts::Source::Registration).await?;
     let authenticated_user: AuthenticatedUser = user.into();
     let token = create_token(&authenticated_user, &state.jwt_secret)?;
 
@@ -216,7 +201,16 @@ async fn register(
 }
 
 fn valid_registration(email: &str, display_name: &str, password: &str) -> bool {
-    email.contains('@') && !display_name.trim().is_empty() && password.len() >= 8
+    valid_identity(email, display_name) && (8..=1024).contains(&password.len())
+}
+
+fn valid_identity(email: &str, display_name: &str) -> bool {
+    email.len() <= 254
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control())
+        && email.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+        })
+        && (1..=100).contains(&display_name.trim().chars().count())
 }
 
 async fn login(
@@ -225,7 +219,7 @@ async fn login(
 ) -> Result<Json<AuthResponse>, StatusCode> {
     let email = payload.email.trim().to_lowercase();
     let user = sqlx::query_as::<_, UserRow>(
-        "SELECT id, email, display_name, role, is_active, password_hash \
+        "SELECT id, email, display_name, role, session_version, is_active, password_hash \
          FROM app_users WHERE email = $1",
     )
     .bind(email)
@@ -324,6 +318,10 @@ async fn list_teacher_courses(
     Ok(Json(courses))
 }
 
+fn valid_band(band: f64) -> bool {
+    (0.0..=9.0).contains(&band) && (band * 2.0).fract() == 0.0
+}
+
 async fn create_teacher_course(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
@@ -345,7 +343,7 @@ async fn create_teacher_course(
         let band = target_band
             .parse::<f64>()
             .map_err(|_| StatusCode::BAD_REQUEST)?;
-        if !(0.0..=9.0).contains(&band) || (band * 2.0).fract() != 0.0 {
+        if !valid_band(band) {
             return Err(StatusCode::BAD_REQUEST);
         }
     }
@@ -485,7 +483,7 @@ async fn authenticate_token(
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
 
     let user = sqlx::query_as::<_, UserRow>(
-        "SELECT id, email, display_name, role, is_active, password_hash \
+        "SELECT id, email, display_name, role, session_version, is_active, password_hash \
          FROM app_users WHERE id = $1",
     )
     .bind(user_id)
@@ -494,7 +492,7 @@ async fn authenticate_token(
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     .ok_or(StatusCode::UNAUTHORIZED)?;
 
-    if !user.is_active {
+    if !user.is_active || user.session_version != token_data.claims.session_version {
         return Err(StatusCode::UNAUTHORIZED);
     }
 
@@ -530,6 +528,7 @@ fn create_token(user: &AuthenticatedUser, secret: &str) -> Result<String, Status
         .as_secs()
         .saturating_add(24 * 60 * 60) as usize;
     let claims = Claims {
+        session_version: user.session_version,
         sub: user.id.to_string(),
         email: user.email.clone(),
         role: user.role.clone(),
@@ -556,6 +555,69 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "postgres://english_platform:english_platform_dev@localhost:5432/english_platform"
             .to_owned()
     });
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let jwt_secret = if args.is_empty() {
+        Some(server_secret()?)
+    } else {
+        None
+    };
+    let database = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&database_url)
+        .await?;
+
+    // Migrations are embedded into the backend binary and applied on startup.
+    sqlx::migrate!("./migrations").run(&database).await?;
+
+    tracing::info!("database connected and migrations applied");
+
+    let Some(jwt_secret) = jwt_secret else {
+        return accounts::bootstrap(&database, &args).await;
+    };
+    let app_state = AppState {
+        database,
+        jwt_secret,
+    };
+    let app = router(app_state);
+    let address: SocketAddr = "0.0.0.0:3000".parse()?;
+    let listener = tokio::net::TcpListener::bind(address).await?;
+
+    tracing::info!(%address, "backend listening");
+    axum::serve(listener, app).await?;
+
+    Ok(())
+}
+
+fn router(app_state: AppState) -> Router {
+    let protected_routes = Router::new()
+        .route("/api/auth/me", get(current_user))
+        .route("/api/student/dashboard", get(student_dashboard))
+        .route("/api/student/courses", get(list_student_courses))
+        .route("/api/student/courses/{course_id}", get(get_student_course))
+        .route("/api/teacher/dashboard", get(teacher_dashboard))
+        .route(
+            "/api/teacher/courses",
+            get(list_teacher_courses).post(create_teacher_course),
+        )
+        .route("/api/admin/dashboard", get(admin_dashboard))
+        .route("/api/admin/users", get(accounts::list).post(accounts::add))
+        .route("/api/admin/users/{id}", axum::routing::put(accounts::edit))
+        .route("/api/profile", get(profiles::read).put(profiles::save))
+        .layer(middleware::from_fn_with_state(
+            app_state.clone(),
+            auth_middleware,
+        ));
+    Router::new()
+        .route("/api/health", get(health))
+        .route("/api/auth/register", post(register))
+        .route("/api/auth/login", post(login))
+        .merge(protected_routes)
+        .with_state(app_state)
+        .layer(CorsLayer::permissive())
+        .layer(TraceLayer::new_for_http())
+}
+
+fn server_secret() -> std::io::Result<String> {
     let app_environment = std::env::var("APP_ENV").unwrap_or_else(|_| "production".to_owned());
     let jwt_secret = match std::env::var("JWT_SECRET") {
         Ok(secret) if !secret.trim().is_empty() => secret,
@@ -569,55 +631,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "JWT_SECRET must be set to a non-empty secret unless APP_ENV=development",
-            )
-            .into());
+            ));
         }
     };
-    let database = PgPoolOptions::new()
-        .max_connections(5)
-        .connect(&database_url)
-        .await?;
-
-    // Migrations are embedded into the backend binary and applied on startup.
-    sqlx::migrate!("./migrations").run(&database).await?;
-
-    tracing::info!("database connected and migrations applied");
-
-    let app_state = AppState {
-        database,
-        jwt_secret,
-    };
-    let protected_routes = Router::new()
-        .route("/api/auth/me", get(current_user))
-        .route("/api/student/dashboard", get(student_dashboard))
-        .route("/api/student/courses", get(list_student_courses))
-        .route("/api/student/courses/{course_id}", get(get_student_course))
-        .route("/api/teacher/dashboard", get(teacher_dashboard))
-        .route(
-            "/api/teacher/courses",
-            get(list_teacher_courses).post(create_teacher_course),
-        )
-        .route("/api/admin/dashboard", get(admin_dashboard))
-        .layer(middleware::from_fn_with_state(
-            app_state.clone(),
-            auth_middleware,
-        ));
-    let app = Router::new()
-        .route("/api/health", get(health))
-        .route("/api/auth/register", post(register))
-        .route("/api/auth/login", post(login))
-        .merge(protected_routes)
-        .with_state(app_state)
-        .layer(CorsLayer::permissive())
-        .layer(TraceLayer::new_for_http());
-
-    let address: SocketAddr = "0.0.0.0:3000".parse()?;
-    let listener = tokio::net::TcpListener::bind(address).await?;
-
-    tracing::info!(%address, "backend listening");
-    axum::serve(listener, app).await?;
-
-    Ok(())
+    Ok(jwt_secret)
 }
 
 fn generate_development_secret() -> String {
@@ -635,6 +652,7 @@ mod tests {
     fn user(role: &str) -> AuthenticatedUser {
         AuthenticatedUser {
             id: 1,
+            session_version: 0,
             email: "test@example.com".to_owned(),
             display_name: "Test User".to_owned(),
             role: role.to_owned(),
