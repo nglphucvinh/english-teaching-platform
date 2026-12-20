@@ -162,10 +162,10 @@ pub(super) async fn create(
     }
     files::link(&mut tx, user.id, course, None, task.resource_id).await?;
     let id=sqlx::query_scalar(
-        "INSERT INTO assignments(course_id,student_id,title,instructions,due_at,resource_id,creation_key)
-         SELECT $1,$2,$3,$4,to_timestamp($5),$6,$7 WHERE to_timestamp($5)>clock_timestamp() RETURNING id"
+        "INSERT INTO assignments(course_id,student_id,title,instructions,due_at,resource_id,creation_key,teacher_id)
+         SELECT $1,$2,$3,$4,to_timestamp($5),$6,$7,$8 WHERE to_timestamp($5)>clock_timestamp() RETURNING id"
     ).bind(course).bind(task.student_id).bind(title).bind(instructions)
-    .bind(task.due_at as f64).bind(task.resource_id).bind(key)
+    .bind(task.due_at as f64).bind(task.resource_id).bind(key).bind(user.id)
     .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
     tx.commit().await.map_err(database_error)?;
     Ok((StatusCode::CREATED, Json(id)))
@@ -251,10 +251,9 @@ pub(super) async fn submit(
         text_field(&input.answer, 20000)?
     };
     let mut tx = access(&state.database, &user, course, true, false).await?;
-    // Serialize the first attempt too, when there is no attempt row to lock.
-    sqlx::query(
-        "SELECT 1 FROM assignments WHERE id=$1 AND course_id=$2
-        AND (student_id IS NULL OR student_id=$3) FOR UPDATE",
+    let audience: i64 = sqlx::query_scalar(
+        "SELECT audience FROM assignments WHERE id=$1 AND course_id=$2
+         AND (student_id IS NULL OR student_id=$3) FOR KEY SHARE",
     )
     .bind(assignment)
     .bind(course)
@@ -263,6 +262,13 @@ pub(super) async fn submit(
     .await
     .map_err(database_error)?
     .ok_or(StatusCode::NOT_FOUND)?;
+    // A first attempt has no row to lock. Contend only with retries from
+    // this student, leaving the rest of the class free to submit.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("attempt:{assignment}:{}", user.id))
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
     let latest: Option<(i64, i32, bool, bool)> = sqlx::query_as(
         "SELECT id,attempt,revision_requested,answer=$3 AND file_id IS NOT DISTINCT FROM $4
          FROM assignment_attempts WHERE assignment_id=$1 AND student_id=$2
@@ -283,14 +289,16 @@ pub(super) async fn submit(
     }
     files::link(&mut tx, user.id, course, Some(assignment), input.file_id).await?;
     let id = sqlx::query_scalar(
-        "INSERT INTO assignment_attempts(assignment_id,student_id,attempt,answer,file_id)
-         VALUES($1,$2,$3,$4,$5) RETURNING id",
+        "INSERT INTO assignment_attempts(assignment_id,student_id,attempt,answer,file_id,course_id,audience)
+         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id",
     )
     .bind(assignment)
     .bind(user.id)
     .bind(input.attempt)
     .bind(answer)
     .bind(input.file_id)
+    .bind(course)
+    .bind(audience)
     .fetch_one(&mut *tx)
     .await
     .map_err(database_error)?;

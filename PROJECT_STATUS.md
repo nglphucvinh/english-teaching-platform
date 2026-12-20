@@ -270,7 +270,7 @@ Migration 0013 adds versioned reviews and approved snapshots. Submission retries
 
 ### 7.16 Assignments and feedback
 
-Step 12 is on `codex/assignments`. Migration 0014 adds assignments, private files and attempt history. The [assignment workflow](README.md#assignments-and-feedback) supports a whole class or one student, deadlines, late attempts, optional scores and teacher-requested corrections. Assignment uploads share private storage and the course budget with lessons. Calendar integration, speaking transcription and outbound notifications remain in Steps 13, 16 and 17.
+Step 12 is in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull/25) on `codex/assignments`. Migration 0014 adds assignments, private files and attempt history. The [assignment workflow](README.md#assignments-and-feedback) supports a whole class or one student, deadlines, late attempts, optional scores and teacher-requested corrections. Assignment uploads share private storage and the course budget with lessons. Calendar integration, speaking transcription and outbound notifications remain in Steps 13, 16 and 17.
 
 ## 8. Verification Completed
 

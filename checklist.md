@@ -90,6 +90,8 @@ Merged in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 12 — Assignments
 
+Tracked in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull/25). Check off after merge.
+
 - [ ] Let teachers assign work to the whole class or one enrolled student with a deadline and an optional resource.
 - [ ] Let students see deadlines, submit text or files and track their own attempts.
 - [ ] Let teachers return comments and scores or request corrections. Preserve earlier submissions and feedback.

@@ -5,6 +5,7 @@ use futures_util::StreamExt;
 use lessons::Lesson;
 use object_store::{ObjectStore, ObjectStoreExt, path::Path as Key};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use sha2::{Digest, Sha256};
 use tokio::{
     fs::File,
     io::{AsyncReadExt, AsyncWriteExt},
@@ -260,7 +261,12 @@ fn validate(mut file: std::fs::File, mime: &str) -> Result<std::fs::File, Status
     Ok(file)
 }
 
-async fn receive(body: Body, mime: &'static str) -> Result<(File, i64), StatusCode> {
+async fn receive(
+    body: Body,
+    mime: &'static str,
+    homework: bool,
+) -> Result<(File, i64, Option<Vec<u8>>), StatusCode> {
+    let mut digest = homework.then(Sha256::new);
     let mut file = File::from_std(tempfile::tempfile().map_err(storage_error)?);
     let mut chunks = body.into_data_stream();
     let mut size = 0;
@@ -273,6 +279,9 @@ async fn receive(body: Body, mime: &'static str) -> Result<(File, i64), StatusCo
         if size > LIMIT {
             return Err(StatusCode::PAYLOAD_TOO_LARGE);
         }
+        if let Some(hash) = &mut digest {
+            hash.update(&data);
+        }
         file.write_all(&data).await.map_err(storage_error)?;
     }
     file.flush().await.map_err(storage_error)?;
@@ -280,7 +289,11 @@ async fn receive(body: Body, mime: &'static str) -> Result<(File, i64), StatusCo
     let checked = tokio::task::spawn_blocking(move || validate(file, mime))
         .await
         .map_err(storage_error)??;
-    Ok((File::from_std(checked), size as i64))
+    Ok((
+        File::from_std(checked),
+        size as i64,
+        digest.map(|h| h.finalize().to_vec()),
+    ))
 }
 
 async fn draft(
@@ -314,6 +327,7 @@ async fn bump(tx: &mut sqlx::PgConnection, lesson: i64) -> Result<(), StatusCode
 
 pub(super) struct Incoming {
     pub(super) filename: String,
+    pub(super) digest: Option<Vec<u8>>,
     pub(super) slot: tokio::sync::OwnedSemaphorePermit,
     pub(super) file: File,
     pub(super) size: i64,
@@ -348,12 +362,15 @@ pub(super) async fn incoming(
         .clone()
         .try_acquire_owned()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let (file, size) =
-        tokio::time::timeout(std::time::Duration::from_secs(900), receive(body, mime))
-            .await
-            .map_err(|_| StatusCode::REQUEST_TIMEOUT)??;
+    let (file, size, digest) = tokio::time::timeout(
+        std::time::Duration::from_secs(900),
+        receive(body, mime, homework),
+    )
+    .await
+    .map_err(|_| StatusCode::REQUEST_TIMEOUT)??;
     Ok(Incoming {
         filename,
+        digest,
         slot,
         file,
         size,
@@ -377,6 +394,7 @@ pub(super) async fn upload(
         slot,
         mut file,
         size,
+        ..
     } = incoming(&state, headers, body, false).await?;
     let mut tx = lessons::begin(&state.database, &user, course, true).await?;
     draft(&mut tx, course, lesson, input.version).await?;

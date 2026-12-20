@@ -458,3 +458,100 @@ async fn completed_course_keeps_feedback_readable_and_blocks_writes(pool: PgPool
         .await;
     c.upload(&c.teacher, "", 409).await;
 }
+
+#[sqlx::test]
+async fn upload_retries_reuse_quota_and_foreign_files_cannot_be_reassigned(pool: PgPool) {
+    let c = class(&pool).await;
+    let assignment = c.assign(task(), 201).await;
+    let url = format!("{}?assignment_id={assignment}", c.files());
+    let upload = |body: &'static str| {
+        c.client.with_upload_key(
+            "POST",
+            &url,
+            &c.student,
+            Body::from(body),
+            Some(("X-Material-Name", "answer.pdf")),
+            Some("same-file"),
+        )
+    };
+    let body = "%PDF-1.7\nA";
+    let first = upload(body).await;
+    assert_eq!(first.status(), 201);
+    let file: i64 =
+        serde_json::from_slice(&to_bytes(first.into_body(), 100).await.unwrap()).unwrap();
+    let retry = upload(body).await;
+    assert_eq!(retry.status(), 201);
+    assert_eq!(
+        to_bytes(retry.into_body(), 100).await.unwrap(),
+        file.to_string()
+    );
+    assert_eq!(upload("%PDF-1.7\nB").await.status(), 409);
+    let pending: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM material_cleanup WHERE uploader_id=$1")
+            .bind(c.student_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(pending, 1);
+    let history = format!("{}/{assignment}/attempts", c.url());
+    c.client
+        .call(
+            "POST",
+            &history,
+            &c.student,
+            json!({"attempt":1,"file_id":file}),
+            201,
+        )
+        .await;
+    let linked = upload(body).await;
+    assert_eq!(linked.status(), 201);
+    assert_eq!(
+        to_bytes(linked.into_body(), 100).await.unwrap(),
+        file.to_string()
+    );
+    let bad=sqlx::query("UPDATE assignment_attempts SET student_id=(SELECT id FROM app_users WHERE email='peer@example.com')
+        WHERE file_id=$1").bind(file).execute(&pool).await.unwrap_err();
+    assert!(bad.as_database_error().unwrap().is_foreign_key_violation());
+    let bad = sqlx::query("UPDATE assignments SET resource_id=$1")
+        .bind(file)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert!(bad.as_database_error().unwrap().is_foreign_key_violation());
+    c.client
+        .call(
+            "GET",
+            &format!("{}/{file}", c.files()),
+            &c.peer,
+            Value::Null,
+            404,
+        )
+        .await;
+}
+
+#[sqlx::test]
+async fn different_students_do_not_wait_on_an_assignment_lock(pool: PgPool) {
+    let c = class(&pool).await;
+    let id = c.assign(task(), 201).await;
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM assignments WHERE id=$1 FOR KEY SHARE")
+        .bind(id.as_i64().unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("attempt:{id}:{}", c.student_id))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    c.client
+        .call(
+            "POST",
+            &format!("{}/{id}/attempts", c.url()),
+            &c.peer,
+            json!({"attempt":1,"answer":"Independent submission"}),
+            201,
+        )
+        .await;
+    tx.rollback().await.unwrap();
+}

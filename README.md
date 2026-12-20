@@ -253,7 +253,7 @@ All paths below start with `/api/courses/{course_id}` and require bearer authent
 | `GET /assignments/{id}/attempts` | Returns the teacher's review queue and history, or just the signed-in student's attempts. |
 | `POST /assignments/{id}/attempts` | Student sends `attempt` starting at 1 with `answer` and/or `file_id`. Retry with the same attempt number and payload. Advance by one only after a correction request. |
 | `PATCH /assignments/{id}/attempts/{attempt_id}` | Teacher sends `feedback`, optional `score` and `revision_requested`. Use the attempt's database ID, distinct from its sequence number. |
-| `POST /assignment-files` | Upload raw bytes with a percent-encoded filename in `X-Material-Name`. Students must include `?assignment_id={id}`. Use the returned ID as the resource or submission file. |
+| `POST /assignment-files` | Upload raw bytes with a percent-encoded filename in `X-Material-Name` and a unique `Idempotency-Key`. Reuse this key only for the same file and destination. Students must include `?assignment_id={id}`. Use the returned ID as the resource or submission file. |
 | `GET /assignment-files/{file_id}` | Downloads a linked file after checking course, recipient and submission access. |
 
 ### Assignment deployment

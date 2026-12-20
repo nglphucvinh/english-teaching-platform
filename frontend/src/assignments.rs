@@ -294,6 +294,7 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
 struct Attachment {
     input: NodeRef<leptos::html::Input>,
     uploaded: RwSignal<Option<i64>>,
+    key: RwSignal<Option<String>>,
 }
 
 impl Attachment {
@@ -301,6 +302,7 @@ impl Attachment {
         Self {
             input: NodeRef::new(),
             uploaded: RwSignal::new(None),
+            key: RwSignal::new(None),
         }
     }
     fn file(self) -> Option<web_sys::File> {
@@ -319,10 +321,22 @@ impl Attachment {
         if file.size() == 0.0 || file.size() > 209715200.0 {
             return Err("Choose a non-empty file up to 200 MiB.");
         }
+        let key = match self.key.get_untracked() {
+            Some(key) => key,
+            None => {
+                let key = window()
+                    .crypto()
+                    .map_err(|_| "Use a secure connection to upload files.")?
+                    .random_uuid();
+                self.key.set(Some(key.clone()));
+                key
+            }
+        };
         let mut request = Request::post(&format!(
             "{API_BASE_URL}/api/courses/{}/assignment-files",
             panel.course
         ))
+        .header("Idempotency-Key", &key)
         .header(
             "X-Material-Name",
             &percent_encoding::utf8_percent_encode(
@@ -348,7 +362,7 @@ impl Attachment {
 fn FileField(file: Attachment, label: &'static str) -> impl IntoView {
     view! {<label>{label}
         <input type="file" node_ref=file.input accept=".pdf,.docx,.pptx,.jpg,.jpeg,.png,.wav,.mp3,.mp4"
-            on:change=move |_|file.uploaded.set(None)/>
+            on:change=move |_|{file.key.set(None);file.uploaded.set(None);}/>
         <small>"PDF, DOCX, PPTX, JPEG, PNG, WAV, MP3 or MP4 · up to 200 MiB"</small>
     </label>}
 }

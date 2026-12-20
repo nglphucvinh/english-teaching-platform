@@ -19,18 +19,6 @@ async fn check<'a>(
         ("teacher", None) => (),
         ("student", Some(id)) => {
             visible(&mut tx, course, id, Some(user.id)).await?;
-            let allowed: bool = sqlx::query_scalar(
-                "SELECT COALESCE((SELECT revision_requested FROM assignment_attempts
-                 WHERE assignment_id=$1 AND student_id=$2 ORDER BY attempt DESC LIMIT 1),true)",
-            )
-            .bind(id)
-            .bind(user.id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(database_error)?;
-            if !allowed {
-                return Err(StatusCode::CONFLICT);
-            }
         }
         _ => return Err(StatusCode::FORBIDDEN),
     }
@@ -51,13 +39,54 @@ pub(crate) async fn upload(
         .commit()
         .await
         .map_err(database_error)?;
+    let upload_key = creation_key(&headers)?.to_owned();
     let materials::Incoming {
+        digest,
         mut file,
         filename,
         size,
         slot,
     } = materials::incoming(&state, headers, body, true).await?;
     let mut tx = check(&state.database, &user, course, assignment, true).await?;
+    // The course lock protects this lookup and quota reservation. An in-flight
+    // copy is retryable, and a completed copy consumes no additional quota.
+    let prior: Option<(i64, bool, Option<String>)> = sqlx::query_as(
+        "SELECT upload_id, (assignment_id IS NOT DISTINCT FROM $4) AND content_digest=$5, filename
+         FROM material_cleanup WHERE course_id=$1 AND uploader_id=$2 AND upload_key=$3
+         AND NOT claimed AND delete_after>clock_timestamp()
+         UNION ALL
+         SELECT id, (assignment_id IS NOT DISTINCT FROM $4) AND content_digest=$5, filename
+         FROM assignment_files WHERE course_id=$1 AND uploader_id=$2 AND upload_key=$3",
+    )
+    .bind(course)
+    .bind(user.id)
+    .bind(&upload_key)
+    .bind(assignment)
+    .bind(&digest)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    if let Some((id, same, stored)) = prior {
+        return match stored {
+            None => Err(StatusCode::SERVICE_UNAVAILABLE),
+            Some(name) if same && name == filename => Ok((StatusCode::CREATED, Json(id))),
+            _ => Err(StatusCode::CONFLICT),
+        };
+    }
+    if let Some(id) = assignment {
+        let allowed: bool = sqlx::query_scalar(
+            "SELECT COALESCE((SELECT revision_requested FROM assignment_attempts
+                 WHERE assignment_id=$1 AND student_id=$2 ORDER BY attempt DESC LIMIT 1),true)",
+        )
+        .bind(id)
+        .bind(user.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        if !allowed {
+            return Err(StatusCode::CONFLICT);
+        }
+    }
     // Bound a student's share of the course budget, including unclaimed uploads.
     if assignment.is_some() {
         let fits:bool=sqlx::query_scalar(
@@ -71,10 +100,12 @@ pub(crate) async fn upload(
         }
     }
     let key = materials::reserve(&mut tx, course, size, "assignments").await?;
-    sqlx::query("UPDATE material_cleanup SET uploader_id=$2,assignment_id=$3 WHERE object_key=$1")
+    sqlx::query("UPDATE material_cleanup SET uploader_id=$2,assignment_id=$3,upload_key=$4,content_digest=$5 WHERE object_key=$1")
         .bind(key.as_ref())
         .bind(user.id)
         .bind(assignment)
+        .bind(upload_key)
+        .bind(digest)
         .execute(&mut *tx)
         .await
         .map_err(database_error)?;
@@ -82,27 +113,22 @@ pub(crate) async fn upload(
 
     // Only a completed upload gets a filename. No connection is held during I/O.
     // Finish (or abort) multipart uploads even if the client disconnects.
-    let storage = state.materials.clone();
-    let destination = key.clone();
     tokio::spawn(async move {
-        let _slot = slot;
-        storage.store(&mut file, &destination, size).await
-    })
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)??;
-    let mut tx = check(&state.database, &user, course, assignment, false).await?;
-    let id = sqlx::query_scalar(
-        "UPDATE material_cleanup SET filename=$2,delete_after=NOW()+INTERVAL '1 hour'
-         WHERE object_key=$1 AND NOT claimed RETURNING upload_id",
-    )
-    .bind(key.as_ref())
-    .bind(filename)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(database_error)?
-    .ok_or(StatusCode::CONFLICT)?;
-    tx.commit().await.map_err(database_error)?;
-    Ok((StatusCode::CREATED, Json(id)))
+        let _slot=slot;
+        if let Err(error)=state.materials.store(&mut file,&key,size).await {
+            sqlx::query("UPDATE material_cleanup SET upload_key=NULL,delete_after=NOW() WHERE object_key=$1")
+                .bind(key.as_ref()).execute(&state.database).await.map_err(database_error)?;
+            return Err(error);
+        }
+        let mut tx=check(&state.database,&user,course,assignment,false).await?;
+        let id=sqlx::query_scalar(
+            "UPDATE material_cleanup SET filename=$2,delete_after=NOW()+INTERVAL '1 hour'
+             WHERE object_key=$1 AND NOT claimed RETURNING upload_id"
+        ).bind(key.as_ref()).bind(filename).fetch_optional(&mut *tx)
+        .await.map_err(database_error)?.ok_or(StatusCode::CONFLICT)?;
+        tx.commit().await.map_err(database_error)?;
+        Ok((StatusCode::CREATED,Json(id)))
+    }).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?
 }
 
 pub(super) async fn link(
@@ -120,8 +146,8 @@ pub(super) async fn link(
            DELETE FROM material_cleanup WHERE upload_id=$1 AND course_id=$2 AND uploader_id=$3
             AND assignment_id IS NOT DISTINCT FROM $4 AND filename IS NOT NULL
             AND NOT claimed AND delete_after>clock_timestamp()
-           RETURNING upload_id,course_id,uploader_id,filename,object_key,size_bytes)
-         INSERT INTO assignment_files(id,course_id,uploader_id,filename,object_key,size_bytes)
+           RETURNING upload_id,course_id,uploader_id,filename,object_key,size_bytes,assignment_id,upload_key,content_digest)
+         INSERT INTO assignment_files(id,course_id,uploader_id,filename,object_key,size_bytes,assignment_id,upload_key,content_digest)
          SELECT * FROM ready",
     )
     .bind(id)
@@ -148,7 +174,7 @@ pub(crate) async fn download(
          WHERE f.course_id=$1 AND f.id=$2 AND ($3 OR EXISTS (
            SELECT 1 FROM assignments a WHERE a.resource_id=f.id AND a.course_id=$1
              AND (a.student_id IS NULL OR a.student_id=$4))
-           OR EXISTS (SELECT 1 FROM assignment_attempts t WHERE t.file_id=f.id AND t.student_id=$4))")
+           OR EXISTS (SELECT 1 FROM assignment_attempts t WHERE t.file_id=f.id AND t.student_id=$4 AND f.uploader_id=$4 AND t.assignment_id=f.assignment_id))")
         .bind(course).bind(id).bind(user.role=="teacher").bind(user.id)
         .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(StatusCode::NOT_FOUND)?;
     tx.commit().await.map_err(database_error)?;
