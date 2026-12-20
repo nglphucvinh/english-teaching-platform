@@ -8,10 +8,11 @@ license.workspace = true
 gloo-net = "0.8"
 leptos = { version = "0.8", features = ["csr"] }
 serde = { version = "1", features = ["derive"] }
+percent-encoding = "2"
 serde_json = "1"
 wasm-bindgen-futures = "0.4"
 gloo-timers = { version = "0.4", features = ["futures"] }
-web-sys = { version = "0.3", features = ["Storage", "Window", "Blob", "File", "FileList", "HtmlInputElement", "HtmlAnchorElement", "Url", "Response"] }
+web-sys = { version = "0.3", features = ["Storage", "Window", "Crypto", "Blob", "File", "FileList", "HtmlInputElement", "HtmlAnchorElement", "Url", "Response"] }
 
 [lints]
 workspace = true

@@ -22,15 +22,27 @@ impl Client {
         token: &str,
         data: Value,
     ) -> Response {
-        self.raw(method, path, token, Body::from(data.to_string()))
+        self.raw(method, path, token, Body::from(data.to_string()), None)
             .await
     }
 
-    pub(super) async fn raw(&self, method: &str, path: &str, token: &str, body: Body) -> Response {
+    pub(super) async fn raw(
+        &self,
+        method: &str,
+        path: &str,
+        token: &str,
+        body: Body,
+        extra: Option<(&'static str, &str)>,
+    ) -> Response {
         let mut request = Request::builder()
             .method(method)
             .uri(path)
             .header("Content-Type", "application/json");
+        if let Some((name, value)) = extra {
+            request = request.header(name, value);
+        } else if method == "POST" && path.ends_with("/lessons") {
+            request = request.header("Idempotency-Key", generate_development_secret().unwrap());
+        }
         if !token.is_empty() {
             request = request.header(AUTHORIZATION, format!("Bearer {token}"));
         }

@@ -506,6 +506,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         database,
         jwt_keys: Arc::new(jwt_keys),
     };
+    tokio::spawn(
+        app_state
+            .materials
+            .clone()
+            .cleanup_loop(app_state.database.clone()),
+    );
     let app = router(app_state);
     let address: SocketAddr = "0.0.0.0:3000".parse()?;
     let listener = tokio::net::TcpListener::bind(address).await?;

@@ -3,9 +3,14 @@ use accounts::database_error;
 use axum::{extract::Query, http::header};
 use futures_util::StreamExt;
 use lessons::Lesson;
-use object_store::{ObjectStore, ObjectStoreExt, buffered::BufWriter, path::Path as Key};
+use object_store::{ObjectStore, ObjectStoreExt, path::Path as Key};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
-use tokio::{fs::File, io::AsyncWriteExt, sync::Semaphore};
+use tokio::{
+    fs::File,
+    io::{AsyncReadExt, AsyncWriteExt},
+    sync::Semaphore,
+    time::{Duration, timeout},
+};
 
 const LIMIT: u64 = 200 * 1024 * 1024;
 const INVALID: StatusCode = StatusCode::UNSUPPORTED_MEDIA_TYPE;
@@ -50,39 +55,118 @@ impl Storage {
         )))
     }
 
-    async fn store(&self, file: &mut File) -> Result<Key, StatusCode> {
-        let mut bytes = [0; 16];
-        getrandom::SysRng
-            .try_fill_bytes(&mut bytes)
-            .map_err(storage_error)?;
-        let key = Key::from(format!("lessons/{:032x}", u128::from_be_bytes(bytes)));
-        let mut writer =
-            BufWriter::with_capacity(self.objects.clone(), key.clone(), 8 * 1024 * 1024)
-                .with_max_concurrency(2);
-        if let Err(error) = tokio::io::copy(file, &mut writer).await {
-            let _ = writer.abort().await;
-            return Err(storage_error(error));
+    async fn store(&self, file: &mut File, key: &Key, mut size: i64) -> Result<(), StatusCode> {
+        const PART: i64 = 8 * 1024 * 1024;
+        let deadline = Duration::from_secs(30);
+        if size <= PART {
+            let mut data = vec![0; size as usize];
+            file.read_exact(&mut data).await.map_err(storage_error)?;
+            timeout(deadline, self.objects.put(key, data.into()))
+                .await
+                .map_err(storage_error)?
+                .map_err(storage_error)?;
+            return Ok(());
         }
-        writer.shutdown().await.map_err(storage_error)?;
-        Ok(key)
+
+        let mut upload = timeout(deadline, self.objects.put_multipart(key))
+            .await
+            .map_err(storage_error)?
+            .map_err(storage_error)?;
+        let transfer = async {
+            while size > 0 {
+                let part = size.min(PART);
+                let mut data = vec![0; part as usize];
+                file.read_exact(&mut data).await.map_err(storage_error)?;
+                upload.put_part(data.into()).await.map_err(storage_error)?;
+                size -= part;
+            }
+            upload.complete().await.map_err(storage_error)?;
+            Ok(())
+        };
+        let result = timeout(Duration::from_secs(300), transfer)
+            .await
+            .unwrap_or_else(|err| Err(storage_error(err)));
+        if result.is_err() {
+            match timeout(deadline, upload.abort()).await {
+                Ok(Ok(())) => (),
+                Ok(Err(error)) => tracing::warn!(%key,%error,"multipart abort failed"),
+                Err(_) => tracing::warn!(%key,"multipart abort timed out"),
+            }
+        }
+        result
     }
 
-    async fn discard(&self, key: &Key) {
-        if let Err(error) = self.objects.delete(key).await {
-            tracing::warn!(%key, %error, "unreferenced material requires cleanup");
+    // Claim work in one statement. No database connection is held during I/O.
+    // A crashed worker's claim becomes retryable after five minutes.
+    pub(super) async fn cleanup_one(&self, pool: &PgPool) -> Result<bool, StatusCode> {
+        let key: Option<String> = sqlx::query_scalar(
+            "UPDATE material_cleanup SET claimed=true, delete_after=NOW()+INTERVAL '5 minutes'
+             WHERE object_key=(
+                 SELECT q.object_key FROM material_cleanup q
+                 WHERE q.delete_after<=NOW() AND NOT EXISTS
+                    (SELECT 1 FROM lesson_materials m WHERE m.object_key=q.object_key)
+                 ORDER BY q.delete_after LIMIT 1 FOR UPDATE SKIP LOCKED
+             ) RETURNING object_key",
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(database_error)?;
+        let Some(key) = key else { return Ok(false) };
+        match timeout(
+            Duration::from_secs(30),
+            self.objects.delete(&Key::from(key.as_str())),
+        )
+        .await
+        {
+            Ok(Ok(())) | Ok(Err(object_store::Error::NotFound { .. })) => {
+                sqlx::query("DELETE FROM material_cleanup WHERE object_key=$1 AND claimed")
+                    .bind(key)
+                    .execute(pool)
+                    .await
+                    .map_err(database_error)?;
+            }
+            Ok(Err(error)) => tracing::warn!(%key,%error,"will retry material deletion"),
+            Err(_) => tracing::warn!(%key,"material deletion timed out, will retry"),
+        }
+        Ok(true)
+    }
+
+    pub(super) async fn cleanup_loop(self, pool: PgPool) {
+        loop {
+            for _ in 0..100 {
+                if !matches!(self.cleanup_one(&pool).await, Ok(true)) {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(60)).await;
         }
     }
+}
+
+// Caller holds the course row lock. Count pending writes and deferred removals
+// as well as attached files so racing uploads can't bypass either limit.
+async fn reserve(tx: &mut sqlx::PgConnection, course: i64, size: i64) -> Result<Key, StatusCode> {
+    let mut bytes = [0; 16];
+    getrandom::SysRng
+        .try_fill_bytes(&mut bytes)
+        .map_err(storage_error)?;
+    let key = Key::from(format!("lessons/{:032x}", u128::from_be_bytes(bytes)));
+    let saved=sqlx::query(
+        "INSERT INTO material_cleanup (object_key,course_id,size_bytes,delete_after)
+         SELECT $1,$2,$3,NOW()+INTERVAL '15 minutes' FROM (
+            SELECT size_bytes FROM lesson_materials m JOIN lessons l ON l.id=m.lesson_id WHERE l.course_id=$2
+            UNION ALL SELECT size_bytes FROM material_cleanup WHERE course_id=$2
+         ) objects HAVING COUNT(*)<200 AND COALESCE(SUM(size_bytes),0)+$3::bigint<=2147483648")
+        .bind(key.as_ref()).bind(course).bind(size).execute(tx).await.map_err(database_error)?;
+    if saved.rows_affected() == 0 {
+        return Err(StatusCode::INSUFFICIENT_STORAGE);
+    }
+    Ok(key)
 }
 
 fn storage_error(error: impl std::fmt::Display) -> StatusCode {
     tracing::error!(%error, "material storage operation failed");
     StatusCode::SERVICE_UNAVAILABLE
-}
-
-#[derive(Deserialize)]
-pub(super) struct Upload {
-    version: i64,
-    filename: String,
 }
 
 fn content_type(name: &str) -> Result<&'static str, StatusCode> {
@@ -139,7 +223,10 @@ async fn receive(body: Body, mime: &'static str) -> Result<(File, i64), StatusCo
     let mut file = File::from_std(tempfile::tempfile().map_err(storage_error)?);
     let mut chunks = body.into_data_stream();
     let mut size = 0;
-    while let Some(chunk) = chunks.next().await {
+    while let Some(chunk) = timeout(Duration::from_secs(30), chunks.next())
+        .await
+        .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
+    {
         let data = chunk.map_err(|_| StatusCode::BAD_REQUEST)?;
         size += data.len() as u64;
         if size > LIMIT {
@@ -188,7 +275,7 @@ pub(super) async fn upload(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
     Path((course, lesson)): Path<(i64, i64)>,
-    Query(mut input): Query<Upload>,
+    Query(input): Query<Version>,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Json<Vec<Lesson>>, StatusCode> {
@@ -196,8 +283,16 @@ pub(super) async fn upload(
     let mut tx = lessons::begin(&state.database, &user, course, true).await?;
     draft(&mut tx, course, lesson, input.version).await?;
     tx.commit().await.map_err(database_error)?;
-    input.filename = input.filename.trim().to_owned();
-    let mime = content_type(&input.filename)?;
+    let encoded = headers
+        .get("x-material-name")
+        .and_then(|h| h.to_str().ok())
+        .ok_or(INVALID)?;
+    let filename = percent_encoding::percent_decode_str(encoded)
+        .decode_utf8()
+        .map_err(|_| INVALID)?
+        .trim()
+        .to_owned();
+    let mime = content_type(&filename)?;
     if headers
         .get(header::CONTENT_LENGTH)
         .and_then(|h| h.to_str().ok()?.parse::<u64>().ok())
@@ -215,40 +310,35 @@ pub(super) async fn upload(
         tokio::time::timeout(std::time::Duration::from_secs(900), receive(body, mime))
             .await
             .map_err(|_| StatusCode::REQUEST_TIMEOUT)??;
-    // Once storage begins, finish the transaction or cleanup even if the client disconnects.
+    let mut tx = lessons::begin(&state.database, &user, course, true).await?;
+    draft(&mut tx, course, lesson, input.version).await?;
+    let key = reserve(&mut tx, course, size).await?;
+    tx.commit().await.map_err(database_error)?;
+
+    // If anything fails after this point the durable reservation reclaims
+    // the object. Only a committed attachment can cancel cleanup.
     tokio::spawn(async move {
         let _slot = slot;
-        let key = state.materials.store(&mut file).await?;
-        let attach = async {
-            let mut tx = lessons::begin(&state.database, &user, course, true).await?;
-            draft(&mut tx, course, lesson, input.version).await?;
-            sqlx::query(
-                "INSERT INTO lesson_materials (lesson_id, object_key, filename, size_bytes)
-                 VALUES ($1, $2, $3, $4)",
-            )
-            .bind(lesson)
-            .bind(key.as_ref())
-            .bind(input.filename)
-            .bind(size)
-            .execute(&mut *tx)
-            .await
-            .map_err(database_error)?;
-            bump(&mut tx, lesson).await?;
-            let items = lessons::read(&mut tx, course, false).await?;
-            Ok((tx, items))
-        }
-        .await;
-        match attach {
-            Ok((tx, items)) => {
-                // An ambiguous commit result must never delete a possibly referenced file.
-                tx.commit().await.map_err(database_error)?;
-                Ok(Json(items))
-            }
-            Err(e) => {
-                state.materials.discard(&key).await;
-                Err(e)
-            }
-        }
+        state.materials.store(&mut file, &key,size).await?;
+        let mut tx = lessons::begin(&state.database, &user, course, true).await?;
+        draft(&mut tx, course, lesson, input.version).await?;
+        let linked=sqlx::query(
+            "WITH reserved AS (
+                DELETE FROM material_cleanup WHERE object_key=$1 AND NOT claimed RETURNING object_key
+             )
+             INSERT INTO lesson_materials (lesson_id, object_key, filename, size_bytes)
+             SELECT $2, object_key, $3, $4 FROM reserved",
+        )
+        .bind(key.as_ref())
+        .bind(lesson)
+        .bind(filename)
+        .bind(size)
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        if linked.rows_affected()==0 {return Err(StatusCode::CONFLICT);}
+        bump(&mut tx, lesson).await?;
+        lessons::finish(tx,course).await
     })
     .await
     .map_err(storage_error)?
@@ -267,19 +357,22 @@ pub(super) async fn remove(
 ) -> Result<Json<Vec<Lesson>>, StatusCode> {
     let mut tx = lessons::begin(&state.database, &user, course, true).await?;
     draft(&mut tx, course, lesson, input.version).await?;
-    let key: String = sqlx::query_scalar(
-        "DELETE FROM lesson_materials WHERE lesson_id=$1 AND id=$2 RETURNING object_key",
+    // Block new downloads immediately but allow authorized requests to open
+    // the object before reclaiming it. Storage GET has a shorter timeout.
+    let removed=sqlx::query(
+        "WITH removed AS (
+            DELETE FROM lesson_materials WHERE lesson_id=$1 AND id=$2 RETURNING object_key,size_bytes
+         )
+         INSERT INTO material_cleanup (object_key, course_id, size_bytes, delete_after)
+         SELECT object_key, $3, size_bytes, NOW()+INTERVAL '5 minutes' FROM removed",
     )
-    .bind(lesson)
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(database_error)?
-    .ok_or(StatusCode::NOT_FOUND)?;
+    .bind(lesson).bind(id).bind(course)
+    .execute(&mut *tx).await.map_err(database_error)?;
+    if removed.rows_affected() == 0 {
+        return Err(StatusCode::NOT_FOUND);
+    }
     bump(&mut tx, lesson).await?;
-    let result = lessons::finish(tx, course).await?;
-    state.materials.discard(&Key::from(key)).await;
-    Ok(result)
+    lessons::finish(tx, course).await
 }
 
 pub(super) async fn download(
@@ -301,12 +394,13 @@ pub(super) async fn download(
              AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id=c.id AND e.student_id=$3 AND e.status='active')))")
         .bind(id).bind(user.role).bind(user.id).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(StatusCode::NOT_FOUND)?;
     tx.commit().await.map_err(database_error)?;
-    let object = state
-        .materials
-        .objects
-        .get(&Key::from(key))
-        .await
-        .map_err(storage_error)?;
+    let object = timeout(
+        Duration::from_secs(30),
+        state.materials.objects.get(&Key::from(key)),
+    )
+    .await
+    .map_err(storage_error)?
+    .map_err(storage_error)?;
     let disposition = format!(
         "attachment; filename*=UTF-8''{}",
         utf8_percent_encode(&name, NON_ALPHANUMERIC)

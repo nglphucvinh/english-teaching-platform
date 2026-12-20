@@ -251,6 +251,7 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - Teachers manage draft lessons, instructions, objectives, order and attachments on their own draft and active courses. Returning a lesson to draft hides it before editing. Students see published lessons and can download the originals with active enrollment in active or completed courses.
 - Migration 0011 adds lesson versions and attachment metadata. Files live in a private directory for local development or an S3-compatible bucket. Follow the [storage and deployment guide](README.md#private-lesson-storage). A private API route checks each download and keeps storage keys out of the browser.
 - PPTX and PDF files are supported up to 200 MiB each. Browser checks with fresh accounts covered the milestone from admin setup and signup through a 16-month course, enrollment, draft editing, reordering, publication and student download. A separate local test verified 16 PowerPoint round trips. A local S3 emulator verified small and multipart transfers and removal with synthetic data.
+- Migration 0012 adds idempotent creation and durable cleanup. Each course has a 2 GiB and 200-file budget. API downloads check access immediately and storage deletion is deferred.
 - Leave Step 10 and the final milestone checks open until merge. Step 11 covers curriculum proposals.
 
 ## 8. Verification Completed

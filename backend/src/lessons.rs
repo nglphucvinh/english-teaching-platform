@@ -116,21 +116,44 @@ pub(super) async fn create(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
     Path(course): Path<i64>,
+    headers: HeaderMap,
     Json(fields): Json<Fields>,
 ) -> Result<Json<Vec<Lesson>>, StatusCode> {
     let mut tx = begin(&state.database, &user, course, true).await?;
     fields.validate()?;
-    sqlx::query(
-        "INSERT INTO lessons (course_id,lesson_number,title,objectives,instructions)
-        SELECT $1, COALESCE(MAX(lesson_number),0)+1, $2, $3, $4 FROM lessons WHERE course_id=$1",
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .filter(|key| {
+            (1..=128).contains(&key.len())
+                && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    let saved = sqlx::query(
+        "INSERT INTO lessons (course_id, lesson_number, title, objectives, instructions, creation_key)
+         SELECT $1, COALESCE(MAX(lesson_number),0)+1, $2, $3, $4, $5 FROM lessons WHERE course_id=$1
+         ON CONFLICT (course_id, creation_key) DO NOTHING",
     )
-    .bind(course)
-    .bind(fields.title.trim())
-    .bind(fields.objectives.trim())
-    .bind(fields.instructions.trim())
-    .execute(&mut *tx)
-    .await
-    .map_err(database_error)?;
+    .bind(course).bind(fields.title.trim()).bind(fields.objectives.trim())
+    .bind(fields.instructions.trim()).bind(key)
+    .execute(&mut *tx).await.map_err(database_error)?;
+    if saved.rows_affected() == 0 {
+        let unchanged: bool = sqlx::query_scalar(
+            "SELECT title=$3 AND objectives=$4 AND instructions=$5 FROM lessons
+             WHERE course_id=$1 AND creation_key=$2",
+        )
+        .bind(course)
+        .bind(key)
+        .bind(fields.title.trim())
+        .bind(fields.objectives.trim())
+        .bind(fields.instructions.trim())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        if !unchanged {
+            return Err(StatusCode::CONFLICT);
+        }
+    }
     finish(tx, course).await
 }
 

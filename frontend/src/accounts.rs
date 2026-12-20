@@ -105,6 +105,9 @@ impl Api {
             }
             403 => Err("You do not have permission for this action."),
             409 => Err(self.conflict),
+            507 => {
+                Err("Course storage is full. Remove files or wait for pending removals to finish.")
+            }
             503 => Err("The service is busy. Please try again in a few seconds."),
             _ => Err("The request failed. Please try again."),
         }

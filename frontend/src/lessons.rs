@@ -191,6 +191,8 @@ pub(super) fn LessonPanel(api: Api, course: i64, editable: bool) -> impl IntoVie
 #[component]
 fn LessonEditor(panel: Panel, lesson: Lesson) -> impl IntoView {
     let id = lesson.id;
+    // Keep this key for retries until the editor closes.
+    let creation_key = window().crypto().ok().map(|crypto| crypto.random_uuid());
     let title = RwSignal::new(lesson.title);
     let objectives = RwSignal::new(lesson.objectives);
     let instructions = RwSignal::new(lesson.instructions);
@@ -202,8 +204,14 @@ fn LessonEditor(panel: Panel, lesson: Lesson) -> impl IntoView {
         }
         let fields = json!({"title":title.get_untracked(),"objectives":objectives.get_untracked(),"instructions":instructions.get_untracked()});
         if id == 0 {
+            let Some(key) = creation_key.as_deref() else {
+                panel
+                    .error
+                    .set("Cannot create a lesson. Use a secure browser connection.");
+                return;
+            };
             panel.send(
-                Request::post(&panel.url()),
+                Request::post(&panel.url()).header("Idempotency-Key", key),
                 Some(Payload::Json(fields)),
                 "Draft created. Attach materials before publishing.",
             );
@@ -323,7 +331,15 @@ fn Upload(panel: Panel, id: i64, version: i64) -> impl IntoView {
             return;
         }
         let request = Request::post(&format!("{}/{id}/materials", panel.url()))
-            .query([("version", version.to_string()), ("filename", file.name())]);
+            .query([("version", version.to_string())])
+            .header(
+                "X-Material-Name",
+                &percent_encoding::utf8_percent_encode(
+                    &file.name(),
+                    percent_encoding::NON_ALPHANUMERIC,
+                )
+                .to_string(),
+            );
         panel.send(request, Some(Payload::File(file)), "File attached.");
     };
     view! {

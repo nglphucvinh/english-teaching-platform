@@ -109,9 +109,10 @@ async fn attach(client: &Client, token: &str, item: &str, version: i64) -> Value
     let response = client
         .raw(
             "POST",
-            &format!("{item}/materials?version={version}&filename=IELTS%20guide.pdf"),
+            &format!("{item}/materials?version={version}"),
             token,
             Body::from(PDF),
+            Some(("X-Material-Name", "IELTS%20guide.pdf")),
         )
         .await;
     assert_eq!(response.status(), 200);
@@ -221,21 +222,28 @@ async fn drafts_reject_invalid_duplicate_and_stale_attachments(pool: PgPool) {
         let response = client
             .raw(
                 "POST",
-                &format!("{item}/materials?version=0&filename={name}"),
+                &format!("{item}/materials?version=0"),
                 &owner,
                 Body::from(PDF),
+                Some(("X-Material-Name", name)),
             )
             .await;
         assert_eq!(response.status(), 415);
     }
-    let upload = format!("{item}/materials?version=0&filename=file.pdf");
+    let upload = format!("{item}/materials?version=0");
     client.call("POST", &upload, &other, Value::Null, 404).await;
     let list = attach(&client, &owner, &item, 0).await;
     client.call("POST", &upload, &owner, Value::Null, 409).await;
-    let duplicate = format!("{item}/materials?version=1&filename=IELTS%20guide.pdf");
+    let duplicate = format!("{item}/materials?version=1");
     assert_eq!(
         client
-            .raw("POST", &duplicate, &owner, Body::from(PDF))
+            .raw(
+                "POST",
+                &duplicate,
+                &owner,
+                Body::from(PDF),
+                Some(("X-Material-Name", "IELTS%20guide.pdf"))
+            )
             .await
             .status(),
         409
@@ -284,10 +292,16 @@ async fn publication_during_a_powerpoint_upload_prevents_late_attachment(pool: P
         .call("POST", &path, &owner, json!({"title":"Reading"}), 200)
         .await;
     let item = format!("{path}/{}", list[0]["id"]);
-    let upload = format!("{item}/materials?version=0&filename=Unit%201.pptx");
+    let upload = format!("{item}/materials?version=0");
     assert_eq!(
         client
-            .raw("POST", &upload, &owner, Body::from(presentation(true)))
+            .raw(
+                "POST",
+                &upload,
+                &owner,
+                Body::from(presentation(true)),
+                Some(("X-Material-Name", "Unit%201.pptx"))
+            )
             .await
             .status(),
         415
@@ -313,7 +327,13 @@ async fn publication_during_a_powerpoint_upload_prevents_late_attachment(pool: P
         resume.send(()).unwrap();
     };
     let (response, _) = tokio::join!(
-        client.raw("POST", &upload, &owner, Body::from_stream(stream)),
+        client.raw(
+            "POST",
+            &upload,
+            &owner,
+            Body::from_stream(stream),
+            Some(("X-Material-Name", "Unit%201.pptx"))
+        ),
         publish
     );
     assert_eq!(response.status(), 409);
@@ -331,9 +351,100 @@ async fn publication_during_a_powerpoint_upload_prevents_late_attachment(pool: P
     let retry = upload.replace("version=0", "version=2");
     assert_eq!(
         client
-            .raw("POST", &retry, &owner, Body::from(presentation(false)))
+            .raw(
+                "POST",
+                &retry,
+                &owner,
+                Body::from(presentation(false)),
+                Some(("X-Material-Name", "Unit%201.pptx"))
+            )
             .await
             .status(),
         200
     );
+}
+
+#[sqlx::test]
+async fn retry_keys_and_course_quotas_are_enforced(pool: PgPool) {
+    let (client, _, owner, id) = setup(&pool).await;
+    let path = format!("{COURSES}/{id}/lessons");
+    for (title, expected) in [("Listening", 200), ("Listening", 200), ("Other", 409)] {
+        let result = client
+            .raw(
+                "POST",
+                &path,
+                &owner,
+                Body::from(json!({"title":title}).to_string()),
+                Some(("Idempotency-Key", "retry-1")),
+            )
+            .await;
+        assert_eq!(result.status(), expected);
+    }
+    let list = client.call("GET", &path, &owner, Value::Null, 200).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let upload = format!("{path}/{}/materials?version=0", list[0]["id"]);
+    for (count, bytes) in [(200, 1i64), (16, 134217728)] {
+        sqlx::query("INSERT INTO material_cleanup (object_key,course_id,size_bytes,delete_after)
+                     SELECT 'test/'||n, $1, $2, NOW()+INTERVAL '1 hour' FROM generate_series(1,$3::int) n")
+            .bind(id).bind(bytes).bind(count).execute(&pool).await.unwrap();
+        let result = client
+            .raw(
+                "POST",
+                &upload,
+                &owner,
+                Body::from(PDF),
+                Some(("X-Material-Name", "sample.pdf")),
+            )
+            .await;
+        assert_eq!(result.status(), 507);
+        sqlx::query("DELETE FROM material_cleanup")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let response = client
+        .raw(
+            "POST",
+            &upload,
+            &owner,
+            Body::from(PDF),
+            Some(("X-Material-Name", "sample.pdf")),
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+    let queued: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM material_cleanup")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queued, 0);
+}
+
+#[sqlx::test]
+async fn cleanup_waits_for_downloads_and_reclaims_abandoned_objects(pool: PgPool) {
+    use object_store::{ObjectStoreExt, path::Path};
+    use std::sync::Arc;
+    let objects = Arc::new(object_store::memory::InMemory::new());
+    let storage = crate::materials::Storage::new(objects.clone());
+    let key = Path::from("lessons/abandoned");
+    objects.put(&key, PDF.into()).await.unwrap();
+    sqlx::query(
+        "INSERT INTO material_cleanup (object_key,course_id,size_bytes,delete_after)
+                 VALUES ($1,42,100,NOW()+INTERVAL '5 minutes')",
+    )
+    .bind(key.as_ref())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(!storage.cleanup_one(&pool).await.unwrap());
+    assert!(objects.get(&key).await.is_ok());
+    sqlx::query("UPDATE material_cleanup SET delete_after=NOW()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(storage.cleanup_one(&pool).await.unwrap());
+    assert!(matches!(
+        objects.get(&key).await,
+        Err(object_store::Error::NotFound { .. })
+    ));
+    assert!(!storage.cleanup_one(&pool).await.unwrap());
 }

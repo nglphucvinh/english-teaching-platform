@@ -677,6 +677,7 @@ dependencies = [
  "gloo-net 0.8.0",
  "gloo-timers",
  "leptos",
+ "percent-encoding",
  "serde",
  "serde_json",
  "wasm-bindgen-futures",
