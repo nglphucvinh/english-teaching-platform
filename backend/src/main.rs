@@ -14,7 +14,7 @@ use axum::{
     routing::{get, post},
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
-use rand_core::OsRng;
+use rand_core::TryRng;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool, postgres::PgPoolOptions};
 use std::{
@@ -658,7 +658,7 @@ fn server_secret() -> std::io::Result<String> {
             tracing::warn!(
                 "JWT_SECRET is not set; generating a temporary development secret for this process"
             );
-            generate_development_secret()
+            generate_development_secret()?
         }
         _ => {
             return Err(std::io::Error::new(
@@ -670,12 +670,12 @@ fn server_secret() -> std::io::Result<String> {
     Ok(jwt_secret)
 }
 
-fn generate_development_secret() -> String {
-    use rand_core::RngCore;
-
+fn generate_development_secret() -> std::io::Result<String> {
     let mut bytes = [0_u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    getrandom::SysRng
+        .try_fill_bytes(&mut bytes)
+        .map_err(std::io::Error::other)?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 #[cfg(test)]
@@ -690,6 +690,13 @@ mod tests {
             display_name: "Test User".to_owned(),
             role: role.to_owned(),
         }
+    }
+
+    #[test]
+    fn development_secret_encodes_32_random_bytes_as_hex() {
+        let secret = generate_development_secret().unwrap();
+        assert_eq!(secret.len(), 64);
+        assert!(secret.bytes().all(|byte| byte.is_ascii_hexdigit()));
     }
 
     #[test]
