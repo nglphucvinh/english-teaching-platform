@@ -574,3 +574,6 @@ async fn paused_and_completed_enrollments_require_explicit_removal_before_reenro
         client.call("GET", &detail, token, Value::Null, 200).await;
     }
 }
+
+#[path = "lesson_tests.rs"]
+mod lesson_tests;

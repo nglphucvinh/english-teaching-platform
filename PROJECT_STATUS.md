@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 8 merged. Step 9 is in review on `codex/student-enrollment`.
+**Current phase:** Step 9 merged. Step 10 is in review on `codex/lessons-and-materials`.
 
 This document records the project decisions and implementation context established so far.
 
@@ -237,14 +237,22 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - The student library and detail API only expose active or completed courses with active enrollment. Browser checks covered a 16-month course, editing, invalid bands, conflicting changes and archive confirmation.
 - PR #19 merged on 20 December 2026 at `15e815c`. All 17 tests and both CI runs passed. Both Sourcery threads were resolved. Course writes and student detail reads now return 503 on database timeouts.
 
-### 7.13 Student enrollment (Step 9 branch)
+### 7.13 Student enrollment ([PR #20](https://github.com/nglphucvinh/english-teaching-platform/pull/20))
 
 - Teachers open **Students** on their own courses. Admins use **Student enrollment → Manage courses** to choose a course across teachers. Both use the [same roster API](README.md#student-enrollment).
 - Enroll an active student by exact email on a draft or active course. A draft stays hidden until activation. Completed courses allow removals only and archived courses are read-only.
 - Migration 0010 adds enrollment versions and an audit trail. Removal cancels the enrollment, immediately blocking further course and lesson requests. Re-enrollment restores the same row with a new version.
 - Paused and completed enrollments are visible for removal but grant no access. Remove them before re-enrolling.
 - All 21 tests passed on PostgreSQL 19. Browser checks covered invalid email lookup, teacher enrollment, student access, admin cancellation and confirmed removal, and the empty student library afterward.
-- Leave Step 9 unchecked until merge. Step 10 covers lessons and materials.
+- PR #20 merged on 20 December 2026 at `92fd186`. Both CI runs passed and the Sourcery finding about paused and completed enrollments was fixed and resolved.
+
+### 7.14 Lessons and materials (Step 10 branch)
+
+- Teachers manage draft lessons, instructions, objectives, order and attachments on their own draft and active courses. Returning a lesson to draft hides it before editing. Students see published lessons and can download the originals with active enrollment in active or completed courses.
+- Migration 0011 adds lesson versions and attachment metadata. Files live in a private directory for local development or an S3-compatible bucket. Follow the [storage and deployment guide](README.md#private-lesson-storage). A private API route checks each download and keeps storage keys out of the browser.
+- PPTX and PDF files are supported up to 200 MiB each. Browser checks with fresh accounts covered the milestone from admin setup and signup through a 16-month course, enrollment, draft editing, reordering, publication and student download. A separate local test verified 16 PowerPoint round trips. A local S3 emulator verified small and multipart transfers and removal with synthetic data.
+- Migration 0012 adds idempotent creation and durable cleanup. Each course has a 2 GiB and 200-file budget. API downloads check access immediately and storage deletion is deferred.
+- Leave Step 10 and the final milestone checks open until merge. Step 11 covers curriculum proposals.
 
 ## 8. Verification Completed
 
@@ -359,4 +367,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 9–18. Step 9 lets teachers and administrators manage enrollment and verifies that removing a student revokes access. The first milestone covers account management, course activation, enrollment and lesson publishing. It ends with a browser test in which a newly registered student opens a lesson without demo data or manual database edits.
+Use the [implementation checklist](checklist.md) to track Steps 10–18. Step 10 covers authoring and ordering lessons, attaching materials and verifying access to published content. The first milestone covers account management, course activation, enrollment and lesson publishing. It ends with a browser test in which a newly registered student opens a lesson without demo data or manual database edits.

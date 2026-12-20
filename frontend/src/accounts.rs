@@ -26,6 +26,11 @@ pub(super) struct Api {
     validation: &'static str,
 }
 
+pub(super) enum Payload {
+    Json(Value),
+    File(web_sys::File),
+}
+
 impl Api {
     pub(super) fn new(token: String, on_logout: Callback<()>, conflict: &'static str) -> Self {
         Self {
@@ -49,10 +54,29 @@ impl Api {
         request: RequestBuilder,
         data: Option<Value>,
     ) -> Result<T, &'static str> {
+        self.fetch(request, data.map(Payload::Json))
+            .await?
+            .json()
+            .await
+            .map_err(|_| "Could not read the response.")
+    }
+
+    pub(super) async fn fetch(
+        self,
+        request: RequestBuilder,
+        data: Option<Payload>,
+    ) -> Result<gloo_net::http::Response, &'static str> {
         let token = self.token.get_value();
         let request = request.header("Authorization", &format!("Bearer {token}"));
         let response = match data {
-            Some(data) => {
+            Some(Payload::File(file)) => {
+                request
+                    .body(file)
+                    .map_err(|_| "Choose a file first.")?
+                    .send()
+                    .await
+            }
+            Some(Payload::Json(data)) => {
                 request
                     .json(&data)
                     .map_err(|_| "Check the form values.")?
@@ -63,10 +87,11 @@ impl Api {
         }
         .map_err(|_| "Could not connect. Please try again.")?;
         match response.status() {
-            200 | 201 => response
-                .json()
-                .await
-                .map_err(|_| "Could not read the response."),
+            200 | 201 => Ok(response),
+            404 => Err("This item is no longer available. Refresh the page."),
+            408 => Err("The upload timed out. Try again."),
+            413 => Err("Choose a file no larger than 200 MiB."),
+            415 => Err("Choose a valid PPTX or PDF with a simple filename."),
             400 => Err("Check your entries and try again."),
             422 => Err(self.validation),
             401 => {
@@ -80,6 +105,9 @@ impl Api {
             }
             403 => Err("You do not have permission for this action."),
             409 => Err(self.conflict),
+            507 => {
+                Err("Course storage is full. Remove files or wait for pending removals to finish.")
+            }
             503 => Err("The service is busy. Please try again in a few seconds."),
             _ => Err("The request failed. Please try again."),
         }

@@ -1,0 +1,416 @@
+use super::*;
+use accounts::database_error;
+use axum::{extract::Query, http::header};
+use futures_util::StreamExt;
+use lessons::Lesson;
+use object_store::{ObjectStore, ObjectStoreExt, path::Path as Key};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use tokio::{
+    fs::File,
+    io::{AsyncReadExt, AsyncWriteExt},
+    sync::Semaphore,
+    time::{Duration, timeout},
+};
+
+const LIMIT: u64 = 200 * 1024 * 1024;
+const INVALID: StatusCode = StatusCode::UNSUPPORTED_MEDIA_TYPE;
+
+#[derive(Clone)]
+pub(super) struct Storage {
+    objects: Arc<dyn ObjectStore>,
+    slots: Arc<Semaphore>,
+}
+
+impl Storage {
+    pub(super) fn new(objects: Arc<dyn ObjectStore>) -> Self {
+        Self {
+            objects,
+            slots: Arc::new(Semaphore::new(2)),
+        }
+    }
+
+    pub(super) fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
+        let root = std::env::var_os("MATERIALS_DIR");
+        if let Ok(bucket) = std::env::var("MATERIALS_BUCKET") {
+            if bucket.trim().is_empty() || root.is_some() {
+                return Err("set a non-empty MATERIALS_BUCKET or MATERIALS_DIR, not both".into());
+            }
+            let s3 = object_store::aws::AmazonS3Builder::from_env()
+                .with_bucket_name(bucket)
+                .build()?;
+            return Ok(Self::new(Arc::new(s3)));
+        }
+        let directory = match root {
+            Some(dir) if !dir.is_empty() => dir,
+            None if std::env::var("APP_ENV").as_deref() == Ok("development") => ".materials".into(),
+            _ => {
+                return Err(
+                    "configure MATERIALS_BUCKET or a private persistent MATERIALS_DIR".into(),
+                );
+            }
+        };
+        std::fs::create_dir_all(&directory)?;
+        Ok(Self::new(Arc::new(
+            object_store::local::LocalFileSystem::new_with_prefix(directory)?,
+        )))
+    }
+
+    async fn store(&self, file: &mut File, key: &Key, mut size: i64) -> Result<(), StatusCode> {
+        const PART: i64 = 8 * 1024 * 1024;
+        let deadline = Duration::from_secs(30);
+        if size <= PART {
+            let mut data = vec![0; size as usize];
+            file.read_exact(&mut data).await.map_err(storage_error)?;
+            timeout(deadline, self.objects.put(key, data.into()))
+                .await
+                .map_err(storage_error)?
+                .map_err(storage_error)?;
+            return Ok(());
+        }
+
+        let mut upload = timeout(deadline, self.objects.put_multipart(key))
+            .await
+            .map_err(storage_error)?
+            .map_err(storage_error)?;
+        let transfer = async {
+            while size > 0 {
+                let part = size.min(PART);
+                let mut data = vec![0; part as usize];
+                file.read_exact(&mut data).await.map_err(storage_error)?;
+                upload.put_part(data.into()).await.map_err(storage_error)?;
+                size -= part;
+            }
+            upload.complete().await.map_err(storage_error)?;
+            Ok(())
+        };
+        let result = timeout(Duration::from_secs(300), transfer)
+            .await
+            .unwrap_or_else(|err| Err(storage_error(err)));
+        if result.is_err() {
+            match timeout(deadline, upload.abort()).await {
+                Ok(Ok(())) => (),
+                Ok(Err(error)) => tracing::warn!(%key,%error,"multipart abort failed"),
+                Err(_) => tracing::warn!(%key,"multipart abort timed out"),
+            }
+        }
+        result
+    }
+
+    // Claim work in one statement. No database connection is held during I/O.
+    // A crashed worker's claim becomes retryable after five minutes.
+    pub(super) async fn cleanup_one(&self, pool: &PgPool) -> Result<bool, StatusCode> {
+        let key: Option<String> = sqlx::query_scalar(
+            "UPDATE material_cleanup SET claimed=true, delete_after=NOW()+INTERVAL '5 minutes'
+             WHERE object_key=(
+                 SELECT q.object_key FROM material_cleanup q
+                 WHERE q.delete_after<=NOW() AND NOT EXISTS
+                    (SELECT 1 FROM lesson_materials m WHERE m.object_key=q.object_key)
+                 ORDER BY q.delete_after LIMIT 1 FOR UPDATE SKIP LOCKED
+             ) RETURNING object_key",
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(database_error)?;
+        let Some(key) = key else { return Ok(false) };
+        match timeout(
+            Duration::from_secs(30),
+            self.objects.delete(&Key::from(key.as_str())),
+        )
+        .await
+        {
+            Ok(Ok(())) | Ok(Err(object_store::Error::NotFound { .. })) => {
+                sqlx::query("DELETE FROM material_cleanup WHERE object_key=$1 AND claimed")
+                    .bind(key)
+                    .execute(pool)
+                    .await
+                    .map_err(database_error)?;
+            }
+            Ok(Err(error)) => tracing::warn!(%key,%error,"will retry material deletion"),
+            Err(_) => tracing::warn!(%key,"material deletion timed out, will retry"),
+        }
+        Ok(true)
+    }
+
+    pub(super) async fn cleanup_loop(self, pool: PgPool) {
+        loop {
+            for _ in 0..100 {
+                if !matches!(self.cleanup_one(&pool).await, Ok(true)) {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+    }
+}
+
+// Caller holds the course row lock. Count pending writes and deferred removals
+// as well as attached files so racing uploads can't bypass either limit.
+async fn reserve(tx: &mut sqlx::PgConnection, course: i64, size: i64) -> Result<Key, StatusCode> {
+    let mut bytes = [0; 16];
+    getrandom::SysRng
+        .try_fill_bytes(&mut bytes)
+        .map_err(storage_error)?;
+    let key = Key::from(format!("lessons/{:032x}", u128::from_be_bytes(bytes)));
+    let saved=sqlx::query(
+        "INSERT INTO material_cleanup (object_key,course_id,size_bytes,delete_after)
+         SELECT $1,$2,$3,NOW()+INTERVAL '15 minutes' FROM (
+            SELECT size_bytes FROM lesson_materials m JOIN lessons l ON l.id=m.lesson_id WHERE l.course_id=$2
+            UNION ALL SELECT size_bytes FROM material_cleanup WHERE course_id=$2
+         ) objects HAVING COUNT(*)<200 AND COALESCE(SUM(size_bytes),0)+$3::bigint<=2147483648")
+        .bind(key.as_ref()).bind(course).bind(size).execute(tx).await.map_err(database_error)?;
+    if saved.rows_affected() == 0 {
+        return Err(StatusCode::INSUFFICIENT_STORAGE);
+    }
+    Ok(key)
+}
+
+fn storage_error(error: impl std::fmt::Display) -> StatusCode {
+    tracing::error!(%error, "material storage operation failed");
+    StatusCode::SERVICE_UNAVAILABLE
+}
+
+fn content_type(name: &str) -> Result<&'static str, StatusCode> {
+    if name.len() > 255
+        || name.starts_with('.')
+        || name.contains(['/', '\\'])
+        || name.chars().any(char::is_control)
+    {
+        return Err(INVALID);
+    }
+    match name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("pdf") => Ok("application/pdf"),
+        Some("pptx") => {
+            Ok("application/vnd.openxmlformats-officedocument.presentationml.presentation")
+        }
+        _ => Err(INVALID),
+    }
+}
+
+// Inspect the original package without extracting or executing any part of it.
+fn validate(mut file: std::fs::File, mime: &str) -> Result<std::fs::File, StatusCode> {
+    use std::io::{Read, Seek};
+    file.rewind().map_err(storage_error)?;
+    let mut head = [0; 5];
+    file.read_exact(&mut head).map_err(|_| INVALID)?;
+    if mime == "application/pdf" {
+        if &head != b"%PDF-" {
+            return Err(INVALID);
+        }
+    } else {
+        if !head.starts_with(b"PK\x03\x04") {
+            return Err(INVALID);
+        }
+        let zip = zip::ZipArchive::new(std::io::BufReader::new(&mut file)).map_err(|_| INVALID)?;
+        if ["[Content_Types].xml", "ppt/presentation.xml", "_rels/.rels"]
+            .iter()
+            .any(|name| zip.index_for_name(name).is_none())
+            || zip
+                .file_names_raw()
+                .any(|name| name.eq_ignore_ascii_case(b"ppt/vbaProject.bin"))
+        {
+            return Err(INVALID);
+        }
+    }
+    file.rewind().map_err(storage_error)?;
+    Ok(file)
+}
+
+async fn receive(body: Body, mime: &'static str) -> Result<(File, i64), StatusCode> {
+    let mut file = File::from_std(tempfile::tempfile().map_err(storage_error)?);
+    let mut chunks = body.into_data_stream();
+    let mut size = 0;
+    while let Some(chunk) = timeout(Duration::from_secs(30), chunks.next())
+        .await
+        .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
+    {
+        let data = chunk.map_err(|_| StatusCode::BAD_REQUEST)?;
+        size += data.len() as u64;
+        if size > LIMIT {
+            return Err(StatusCode::PAYLOAD_TOO_LARGE);
+        }
+        file.write_all(&data).await.map_err(storage_error)?;
+    }
+    file.flush().await.map_err(storage_error)?;
+    let file = file.into_std().await;
+    let checked = tokio::task::spawn_blocking(move || validate(file, mime))
+        .await
+        .map_err(storage_error)??;
+    Ok((File::from_std(checked), size as i64))
+}
+
+async fn draft(
+    conn: &mut sqlx::PgConnection,
+    course: i64,
+    lesson: i64,
+    version: i64,
+) -> Result<(), StatusCode> {
+    let (status, current): (String, i64) =
+        sqlx::query_as("SELECT status,version FROM lessons WHERE course_id=$1 AND id=$2")
+            .bind(course)
+            .bind(lesson)
+            .fetch_optional(conn)
+            .await
+            .map_err(database_error)?
+            .ok_or(StatusCode::NOT_FOUND)?;
+    if status != "draft" || current != version {
+        return Err(StatusCode::CONFLICT);
+    }
+    Ok(())
+}
+
+async fn bump(tx: &mut sqlx::PgConnection, lesson: i64) -> Result<(), StatusCode> {
+    sqlx::query("UPDATE lessons SET version=version+1, updated_at=NOW() WHERE id=$1")
+        .bind(lesson)
+        .execute(tx)
+        .await
+        .map_err(database_error)?;
+    Ok(())
+}
+
+pub(super) async fn upload(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path((course, lesson)): Path<(i64, i64)>,
+    Query(input): Query<Version>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Json<Vec<Lesson>>, StatusCode> {
+    // Never pin a database connection while receiving or storing a large body.
+    let mut tx = lessons::begin(&state.database, &user, course, true).await?;
+    draft(&mut tx, course, lesson, input.version).await?;
+    tx.commit().await.map_err(database_error)?;
+    let encoded = headers
+        .get("x-material-name")
+        .and_then(|h| h.to_str().ok())
+        .ok_or(INVALID)?;
+    let filename = percent_encoding::percent_decode_str(encoded)
+        .decode_utf8()
+        .map_err(|_| INVALID)?
+        .trim()
+        .to_owned();
+    let mime = content_type(&filename)?;
+    if headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|h| h.to_str().ok()?.parse::<u64>().ok())
+        .is_some_and(|s| s > LIMIT)
+    {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    let slot = state
+        .materials
+        .slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let (mut file, size) =
+        tokio::time::timeout(std::time::Duration::from_secs(900), receive(body, mime))
+            .await
+            .map_err(|_| StatusCode::REQUEST_TIMEOUT)??;
+    let mut tx = lessons::begin(&state.database, &user, course, true).await?;
+    draft(&mut tx, course, lesson, input.version).await?;
+    let key = reserve(&mut tx, course, size).await?;
+    tx.commit().await.map_err(database_error)?;
+
+    // If anything fails after this point the durable reservation reclaims
+    // the object. Only a committed attachment can cancel cleanup.
+    tokio::spawn(async move {
+        let _slot = slot;
+        state.materials.store(&mut file, &key,size).await?;
+        let mut tx = lessons::begin(&state.database, &user, course, true).await?;
+        draft(&mut tx, course, lesson, input.version).await?;
+        let linked=sqlx::query(
+            "WITH reserved AS (
+                DELETE FROM material_cleanup WHERE object_key=$1 AND NOT claimed RETURNING object_key
+             )
+             INSERT INTO lesson_materials (lesson_id, object_key, filename, size_bytes)
+             SELECT $2, object_key, $3, $4 FROM reserved",
+        )
+        .bind(key.as_ref())
+        .bind(lesson)
+        .bind(filename)
+        .bind(size)
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        if linked.rows_affected()==0 {return Err(StatusCode::CONFLICT);}
+        bump(&mut tx, lesson).await?;
+        lessons::finish(tx,course).await
+    })
+    .await
+    .map_err(storage_error)?
+}
+
+#[derive(Deserialize)]
+pub(super) struct Version {
+    version: i64,
+}
+
+pub(super) async fn remove(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path((course, lesson, id)): Path<(i64, i64, i64)>,
+    Query(input): Query<Version>,
+) -> Result<Json<Vec<Lesson>>, StatusCode> {
+    let mut tx = lessons::begin(&state.database, &user, course, true).await?;
+    draft(&mut tx, course, lesson, input.version).await?;
+    // Block new downloads immediately but allow authorized requests to open
+    // the object before reclaiming it. Storage GET has a shorter timeout.
+    let removed=sqlx::query(
+        "WITH removed AS (
+            DELETE FROM lesson_materials WHERE lesson_id=$1 AND id=$2 RETURNING object_key,size_bytes
+         )
+         INSERT INTO material_cleanup (object_key, course_id, size_bytes, delete_after)
+         SELECT object_key, $3, size_bytes, NOW()+INTERVAL '5 minutes' FROM removed",
+    )
+    .bind(lesson).bind(id).bind(course)
+    .execute(&mut *tx).await.map_err(database_error)?;
+    if removed.rows_affected() == 0 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    bump(&mut tx, lesson).await?;
+    lessons::finish(tx, course).await
+}
+
+pub(super) async fn download(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Response, StatusCode> {
+    if !matches!(user.role.as_str(), "teacher" | "student") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let mut tx = courses::begin(&state.database).await?;
+    accounts::lock_session(&mut tx, &user).await?;
+    let (key,name,size):(String,String,i64)=sqlx::query_as(
+        "SELECT m.object_key,m.filename,m.size_bytes FROM lesson_materials m
+         JOIN lessons l ON l.id=m.lesson_id JOIN courses c ON c.id=l.course_id
+         WHERE m.id=$1 AND l.status<>'archived' AND (
+            ($2='teacher' AND c.teacher_id=$3) OR
+            ($2='student' AND l.status='published' AND c.status IN ('active','completed')
+             AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id=c.id AND e.student_id=$3 AND e.status='active')))")
+        .bind(id).bind(user.role).bind(user.id).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(StatusCode::NOT_FOUND)?;
+    tx.commit().await.map_err(database_error)?;
+    let object = timeout(
+        Duration::from_secs(30),
+        state.materials.objects.get(&Key::from(key)),
+    )
+    .await
+    .map_err(storage_error)?
+    .map_err(storage_error)?;
+    let disposition = format!(
+        "attachment; filename*=UTF-8''{}",
+        utf8_percent_encode(&name, NON_ALPHANUMERIC)
+    );
+    Response::builder()
+        .header(header::CONTENT_TYPE, content_type(&name)?)
+        .header(header::CONTENT_LENGTH, size)
+        .header(header::CONTENT_DISPOSITION, disposition)
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(Body::from_stream(object.into_stream()))
+        .map_err(storage_error)
+}

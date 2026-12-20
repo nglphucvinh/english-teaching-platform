@@ -1,0 +1,12 @@
+ALTER TABLE lessons ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE lessons ADD COLUMN instructions TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE lesson_materials (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    lesson_id BIGINT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+    object_key TEXT NOT NULL UNIQUE,
+    filename TEXT NOT NULL,
+    size_bytes BIGINT NOT NULL CHECK (size_bytes BETWEEN 1 AND 209715200),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (lesson_id, filename)
+);
