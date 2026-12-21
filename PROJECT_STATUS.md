@@ -5,7 +5,7 @@
 **Last updated:** 21 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 16 is merged. Step 17 covers messaging and notifications.
+**Current phase:** Step 17 is merged. Step 18 covers production deployment.
 
 This document records the project decisions and implementation context established so far.
 
@@ -300,11 +300,11 @@ All 55 tests and GitHub CI passed. Sourcery skipped the review after reaching it
 
 ### 7.21 Messaging and notifications
 
-Step 17 is in progress in [PR #32](https://github.com/nglphucvinh/english-teaching-platform/pull/32) on `codex/messaging-notifications`. Migration 0019 adds [course messaging and in-app notifications](README.md#messaging-and-notifications). Direct messages and assignment comments are private to a student and their course teacher. Announcements and published lesson discussions are shared with the class. Enrollment, course status, blocks and moderation determine what each participant can see. Administrators see reported posts only.
+Step 17 merged in [PR #32](https://github.com/nglphucvinh/english-teaching-platform/pull/32) on 21 December 2026 (`c4ed0b8`). Migration 0019 adds [course messaging and in-app notifications](README.md#messaging-and-notifications). Direct messages and assignment comments are private to a student and their course teacher. Announcements and published lesson discussions are shared with the class. Enrollment, course status, blocks and moderation determine what each participant can see. Administrators see reported posts only.
 
 The inbox uses PostgreSQL and a one-minute refresh while collapsed or showing notifications. Open conversations refresh manually. No new provider credentials are required. Decide retention for messages and moderation records before production deployment in Step 18.
 
-All 61 local tests passed, including six communication tests. Chrome checks covered the teacher, two students and the administrator on desktop and mobile layouts, including a private reply, class posts, reporting, blocking, unblocking and hiding a reported message.
+All 61 local tests passed, including six communication tests. GitHub CI passed. Sourcery skipped the review after reaching its monthly limit. Chrome checks covered the teacher, two students and the administrator on desktop and mobile layouts, including a private reply, class posts, reporting, blocking, unblocking and hiding a reported message.
 
 ## 8. Verification Completed
 
@@ -421,4 +421,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 17–18. Step 17 covers communication within active courses and in-app notifications.
+Use the [implementation checklist](checklist.md) to track Step 18. Prepare the production release, verify private R2 storage and rehearse recovery before launch.
