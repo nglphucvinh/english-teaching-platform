@@ -592,7 +592,10 @@ struct Class {
 }
 
 async fn class(pool: &PgPool) -> Class {
-    let client = Client::new(pool);
+    class_with_client(pool, Client::new(pool)).await
+}
+
+async fn class_with_client(pool: &PgPool, client: Client) -> Class {
     let admin = client.admin(pool).await;
     let teacher = teacher(&client, &admin, "teacher@example.com").await;
     let first = student(&client).await;
@@ -662,3 +665,6 @@ mod assessment_tests;
 
 #[path = "progress_tests.rs"]
 mod progress_tests;
+
+#[path = "speaking_tests.rs"]
+mod speaking_tests;

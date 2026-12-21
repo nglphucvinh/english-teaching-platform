@@ -66,7 +66,7 @@ The project will use a Full Rust implementation:
 - Argon2 for password hashing.
 - JWT bearer tokens for authentication.
 - Docker Compose through OrbStack for local PostgreSQL development.
-- OpenAI API for future speaking-homework transcription.
+- Optional OpenAI API for teacher-requested speaking homework drafts.
 
 The MVP remains web-first. Application hosting and production authentication secret management are still open.
 
@@ -292,6 +292,12 @@ Step 15 merged in [PR #29](https://github.com/nglphucvinh/english-teaching-platf
 
 All 51 tests and GitHub CI passed. Sourcery skipped the review after reaching its monthly limit. Chrome checks covered teacher attendance, administrator corrections, class reports, two students' separate progress and mobile layouts.
 
+### 7.20 Speaking homework (Step 16 in progress)
+
+[PR #30](https://github.com/nglphucvinh/english-teaching-platform/pull/30) on `codex/speaking-homework` extends private assignments with [speaking homework](README.md#speaking-homework) and migration 0018. Students can record or upload audio. A teacher can request a draft from OpenAI only when the student opts in for that attempt. Teachers explicitly approve any text they return with feedback. Manual review works without a key. Before production, decide how long to retain submitted recordings and transcripts.
+
+All 55 local tests passed. Chrome checks used synthetic audio and a local transcription service to verify recording, private playback, corrections and opt-out submissions. Physical microphone and live OpenAI verification remain for deployment.
+
 ## 8. Verification Completed
 
 The following checks have passed:
@@ -407,4 +413,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 16–18. Step 16 builds on private assignment uploads, submission history and teacher feedback.
+Use the [implementation checklist](checklist.md) to track Steps 16–18. After speaking homework merges, Step 17 covers notifications and messaging.

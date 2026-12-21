@@ -13,6 +13,13 @@ use tokio::{
     time::{Duration, timeout},
 };
 
+pub(super) const AUDIO_LIMIT: u64 = 24_000_000;
+pub(super) enum UploadKind {
+    Lesson,
+    Homework,
+    Speaking,
+}
+
 const LIMIT: u64 = 200 * 1024 * 1024;
 const INVALID: StatusCode = StatusCode::UNSUPPORTED_MEDIA_TYPE;
 
@@ -54,6 +61,23 @@ impl Storage {
         Ok(Self::new(Arc::new(
             object_store::local::LocalFileSystem::new_with_prefix(directory)?,
         )))
+    }
+
+    pub(super) async fn recording(&self, key: String, size: i64) -> Result<Vec<u8>, StatusCode> {
+        if !(1..=AUDIO_LIMIT as i64).contains(&size) {
+            return Err(INVALID);
+        }
+        let data = timeout(
+            Duration::from_secs(25),
+            self.objects.get_range(&Key::from(key), 0..size as u64),
+        )
+        .await
+        .map_err(storage_error)?
+        .map_err(storage_error)?;
+        if data.len() != size as usize {
+            return Err(StatusCode::SERVICE_UNAVAILABLE);
+        }
+        Ok(data.to_vec())
     }
 
     pub(super) async fn store(
@@ -196,6 +220,8 @@ fn content_type(name: &str, homework: bool) -> Result<&'static str, StatusCode> 
     {
         Some("png") if homework => Ok("image/png"),
         Some("jpg" | "jpeg") if homework => Ok("image/jpeg"),
+        Some("webm") if homework => Ok("audio/webm"),
+        Some("m4a") if homework => Ok("audio/mp4"),
         Some("mp3") if homework => Ok("audio/mpeg"),
         Some("wav") if homework => Ok("audio/wav"),
         Some("mp4") if homework => Ok("video/mp4"),
@@ -222,12 +248,13 @@ fn validate(mut file: std::fs::File, mime: &str) -> Result<std::fs::File, Status
         "image/png" if &head == b"\x89PNG\r" => (),
         "audio/mpeg" if head.starts_with(b"ID3") || (head[0] == 0xff && head[1] & 0xe0 == 0xe0) => {
         }
-        "audio/wav" | "video/mp4" => {
+        "audio/webm" if head.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) => (),
+        "audio/wav" | "video/mp4" | "audio/mp4" => {
             file.rewind().map_err(storage_error)?;
             let mut bytes = [0; 12];
             file.read_exact(&mut bytes).map_err(|_| INVALID)?;
             if (mime == "audio/wav" && (&bytes[..4] != b"RIFF" || &bytes[8..] != b"WAVE"))
-                || (mime == "video/mp4" && &bytes[4..8] != b"ftyp")
+                || (mime != "audio/wav" && &bytes[4..8] != b"ftyp")
             {
                 return Err(INVALID);
             }
@@ -265,6 +292,7 @@ async fn receive(
     body: Body,
     mime: &'static str,
     homework: bool,
+    limit: u64,
 ) -> Result<(File, i64, Option<Vec<u8>>), StatusCode> {
     let mut digest = homework.then(Sha256::new);
     let mut file = File::from_std(tempfile::tempfile().map_err(storage_error)?);
@@ -276,7 +304,7 @@ async fn receive(
     {
         let data = chunk.map_err(|_| StatusCode::BAD_REQUEST)?;
         size += data.len() as u64;
-        if size > LIMIT {
+        if size > limit {
             return Err(StatusCode::PAYLOAD_TOO_LARGE);
         }
         if let Some(hash) = &mut digest {
@@ -337,8 +365,11 @@ pub(super) async fn incoming(
     state: &AppState,
     headers: HeaderMap,
     body: Body,
-    homework: bool,
+    kind: UploadKind,
 ) -> Result<Incoming, StatusCode> {
+    let homework = !matches!(kind, UploadKind::Lesson);
+    let speaking = matches!(kind, UploadKind::Speaking);
+    let limit = if speaking { AUDIO_LIMIT } else { LIMIT };
     let encoded = headers
         .get("x-material-name")
         .and_then(|h| h.to_str().ok())
@@ -349,10 +380,13 @@ pub(super) async fn incoming(
         .trim()
         .to_owned();
     let mime = content_type(&filename, homework)?;
+    if speaking && !mime.starts_with("audio/") {
+        return Err(INVALID);
+    }
     if headers
         .get(header::CONTENT_LENGTH)
         .and_then(|h| h.to_str().ok()?.parse::<u64>().ok())
-        .is_some_and(|s| s > LIMIT)
+        .is_some_and(|s| s > limit)
     {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
@@ -364,7 +398,7 @@ pub(super) async fn incoming(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let (file, size, digest) = tokio::time::timeout(
         std::time::Duration::from_secs(900),
-        receive(body, mime, homework),
+        receive(body, mime, homework, limit),
     )
     .await
     .map_err(|_| StatusCode::REQUEST_TIMEOUT)??;
@@ -395,7 +429,7 @@ pub(super) async fn upload(
         mut file,
         size,
         ..
-    } = incoming(&state, headers, body, false).await?;
+    } = incoming(&state, headers, body, UploadKind::Lesson).await?;
     let mut tx = lessons::begin(&state.database, &user, course, true).await?;
     draft(&mut tx, course, lesson, input.version).await?;
     let key = reserve(&mut tx, course, size, "lessons").await?;

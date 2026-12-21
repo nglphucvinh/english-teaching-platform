@@ -1,0 +1,348 @@
+use super::*;
+use leptos::wasm_bindgen::{JsCast, JsValue, closure::Closure};
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{
+    BlobEvent, File, FilePropertyBag, MediaRecorder, MediaRecorderOptions, MediaStream,
+    MediaStreamConstraints, MediaStreamTrack, Url,
+};
+
+const LIMIT: f64 = 24_000_000.0;
+const RECORD_ERROR: &str =
+    "Could not record. Allow microphone access over HTTPS or upload audio instead.";
+
+#[component]
+fn Player(url: String) -> impl IntoView {
+    let cleanup = url.clone();
+    on_cleanup(move || {
+        let _ = Url::revoke_object_url(&cleanup);
+    });
+    view! {<audio controls src=url preload="metadata" aria-label="Speaking recording"></audio>}
+}
+
+#[component]
+pub(super) fn Playback(api: Api, course: i64, id: i64) -> impl IntoView {
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new("");
+    let audio = RwSignal::new(None::<String>);
+    let load = move |_| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        error.set("");
+        spawn_local(async move {
+            let result = lessons::file_blob(api, id, Some(course)).await;
+            if busy.is_disposed() {
+                return;
+            }
+            busy.set(false);
+            match result.and_then(|blob| {
+                Url::create_object_url_with_blob(&blob)
+                    .map_err(|_| "Unable to play this recording.")
+            }) {
+                Ok(url) => audio.set(Some(url)),
+                Err(message) => error.set(message),
+            }
+        });
+    };
+    view! {
+        <div class="audio-player">
+            <Show when=move||audio.with(Option::is_none)>
+                <button type="button" class="secondary-button" disabled=move||busy.get() on:click=load>
+                    {move||if busy.get(){"Loading audio…"}else{"Load recording"}}
+                </button>
+            </Show>
+            {move||audio.get().map(|url|view!{<Player url=url />})}
+            <Show when=move||!error.get().is_empty()><p role="alert" class="error-message">{move||error.get()}</p></Show>
+        </div>
+    }
+}
+
+// Own the browser resources for exactly as long as the answer form is mounted.
+struct Microphone(MediaStream);
+impl Drop for Microphone {
+    fn drop(&mut self) {
+        stop_tracks(&self.0);
+    }
+}
+fn stop_tracks(stream: &MediaStream) {
+    for track in stream.get_tracks().iter() {
+        track.unchecked_into::<MediaStreamTrack>().stop();
+    }
+}
+
+struct Session {
+    recorder: MediaRecorder,
+    _mic: Microphone,
+    _data: Closure<dyn FnMut(BlobEvent)>,
+    _stop: Closure<dyn FnMut()>,
+    _error: Closure<dyn FnMut()>,
+    timeout: leptos::leptos_dom::helpers::TimeoutHandle,
+}
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.timeout.clear();
+        self.recorder.set_ondataavailable(None);
+        self.recorder.set_onstop(None);
+        self.recorder.set_onerror(None);
+        let _ = self.recorder.stop();
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Capture {
+    file: Attachment,
+    recording: RwSignal<bool>,
+    error: RwSignal<&'static str>,
+    session: StoredValue<Option<Session>, LocalStorage>,
+    request: RwSignal<u64>,
+    consent: RwSignal<bool>,
+}
+impl Capture {
+    fn choose(self, selected: Option<File>) {
+        self.consent.set(false);
+        self.file.key.set(None);
+        self.file.uploaded.set(None);
+        self.file.audio.set(None);
+        self.error.set("");
+        if let Some(file) = selected {
+            let name = file.name().to_ascii_lowercase();
+            if ![".wav", ".mp3", ".webm", ".m4a"]
+                .iter()
+                .any(|ext| name.ends_with(ext))
+                || file.size() == 0.0
+                || file.size() > LIMIT
+            {
+                self.error
+                    .set("Choose a non-empty WAV, MP3, WebM or M4A file up to 24 MB.");
+            } else {
+                self.file.audio.set(Some(file));
+            }
+        }
+    }
+
+    fn stop(self) {
+        self.session.with_value(|s| {
+            if let Some(session) = s {
+                let _ = session.recorder.stop();
+                stop_tracks(&session.recorder.stream());
+            }
+        });
+    }
+
+    async fn start(self, request: u64) -> Result<(), JsValue> {
+        if !js_sys::Reflect::has(&window(), &JsValue::from_str("MediaRecorder"))? {
+            return Err(JsValue::NULL);
+        }
+        let (mime, name) = [
+            ("audio/webm;codecs=opus", "recording.webm"),
+            ("audio/mp4", "recording.m4a"),
+        ]
+        .into_iter()
+        .find(|(mime, _)| MediaRecorder::is_type_supported(mime))
+        .ok_or(JsValue::NULL)?;
+        let constraints = MediaStreamConstraints::new();
+        constraints.set_audio_bool(true);
+        let devices = window().navigator().media_devices()?;
+        let stream = JsFuture::from(devices.get_user_media_with_constraints(&constraints)?).await?;
+        let mic = Microphone(stream.dyn_into()?);
+        // Permission can resolve after the student cancels or leaves this form.
+        // Dropping the late stream immediately stops every track.
+        if self.request.try_get_untracked() != Some(request) {
+            return Ok(());
+        }
+        let options = MediaRecorderOptions::new();
+        options.set_mime_type(mime);
+        options.set_audio_bits_per_second(96_000);
+        let recorder =
+            MediaRecorder::new_with_media_stream_and_media_recorder_options(&mic.0, &options)?;
+        let chunks = js_sys::Array::new();
+        let pieces = chunks.clone();
+        let data = Closure::<dyn FnMut(BlobEvent)>::new(move |event: BlobEvent| {
+            if let Some(blob) = event.data() {
+                pieces.push(&blob);
+            }
+        });
+        let source = mic.0.clone();
+        let stop = Closure::<dyn FnMut()>::new(move || {
+            stop_tracks(&source);
+            if self.recording.is_disposed() {
+                return;
+            }
+            self.recording.set(false);
+            if !self.error.get_untracked().is_empty() {
+                return;
+            }
+            let opts = FilePropertyBag::new();
+            opts.set_type(mime);
+            match File::new_with_blob_sequence_and_options(&chunks, name, &opts) {
+                Ok(file) => self.choose(Some(file)),
+                Err(_) => self.error.set(RECORD_ERROR),
+            }
+        });
+        let source = mic.0.clone();
+        let error = Closure::<dyn FnMut()>::new(move || {
+            stop_tracks(&source);
+            self.recording.try_set(false);
+            self.error.try_set(RECORD_ERROR);
+        });
+        recorder.set_ondataavailable(Some(data.as_ref().unchecked_ref()));
+        recorder.set_onstop(Some(stop.as_ref().unchecked_ref()));
+        recorder.set_onerror(Some(error.as_ref().unchecked_ref()));
+        let timeout =
+            set_timeout_with_handle(move || self.stop(), std::time::Duration::from_secs(600))?;
+        let session = Session {
+            recorder,
+            _mic: mic,
+            _data: data,
+            _stop: stop,
+            _error: error,
+            timeout,
+        };
+        session.recorder.start()?;
+        self.session.set_value(Some(session));
+        Ok(())
+    }
+}
+
+#[component]
+pub(super) fn AudioInput(
+    file: Attachment,
+    recording: RwSignal<bool>,
+    consent: RwSignal<bool>,
+) -> impl IntoView {
+    let error = RwSignal::new("");
+    let capture = Capture {
+        file,
+        recording,
+        error,
+        session: StoredValue::new_local(None),
+        request: RwSignal::new(0),
+        consent,
+    };
+    let ready = RwSignal::new(false);
+    let start = move |_| {
+        capture.session.set_value(None);
+        capture.request.update(|id| *id += 1);
+        let request = capture.request.get_untracked();
+        error.set("");
+        ready.set(false);
+        recording.set(true);
+        spawn_local(async move {
+            let result = capture.start(request).await;
+            if capture.request.try_get_untracked() != Some(request) {
+                return;
+            }
+            if result.is_err() {
+                recording.set(false);
+                error.set(RECORD_ERROR)
+            } else {
+                ready.set(true)
+            }
+        });
+    };
+    view! {
+        <div class="audio-input">
+            <strong>"Speaking recording"</strong>
+            <small>"Record up to 10 minutes or upload WAV, MP3, WebM or M4A up to 24 MB. Preview before submitting."</small>
+            <div class="course-actions">
+                <Show when=move||recording.get() fallback=move||view!{
+                    <button class="secondary-button" type="button" on:click=start disabled=move||file.audio.with(Option::is_some)>"Record audio"</button>
+                }>
+                    <button class="confirm-button" type="button" on:click=move|_|{
+                        if ready.get_untracked(){capture.stop();}else{
+                            capture.request.update(|id| *id += 1);
+                            recording.set(false);
+                        }
+                    }>
+                        {move||if ready.get(){"Stop recording"}else{"Cancel microphone request"}}
+                    </button>
+                </Show>
+            </div>
+            <label>"Upload audio"<input type="file" disabled=move||recording.get() || file.audio.with(Option::is_some) accept=".wav,.mp3,.webm,.m4a"
+                on:change=move|e|{
+                    let input=event_target::<HtmlInputElement>(&e);
+                    capture.choose(input.files().and_then(|files|files.get(0)));
+                    input.set_value("");
+                } /></label>
+            <For each=move||file.audio.get() key=|file| (file.name(),file.last_modified() as i64,file.size() as i64)
+                children=move|file| {
+                    let url=Url::create_object_url_with_blob(&file);
+                    view!{
+                        <strong>{file.name()}</strong>
+                        {url.ok().map(|url|view!{<Player url=url />})}
+                        <button type="button" class="link-button" on:click=move|_|capture.choose(None)>"Remove recording"</button>
+                    }
+                } />
+            <Show when=move||!error.get().is_empty()><p class="error-message" role="alert">{move||error.get()}</p></Show>
+        </div>
+    }
+}
+
+#[component]
+pub(super) fn Transcript(
+    panel: Panel,
+    id: i64,
+    attempt: i64,
+    allowed: bool,
+    enabled: bool,
+    has_draft: bool,
+    text: RwSignal<String>,
+    include: RwSignal<bool>,
+    generating: RwSignal<bool>,
+) -> impl IntoView {
+    let error = RwSignal::new("");
+    let saved = RwSignal::new(has_draft);
+    let generate = move |_| {
+        if generating.get_untracked() || !text.with_untracked(String::is_empty) {
+            return;
+        }
+        generating.set(true);
+        error.set("");
+        let url = format!("{}/{attempt}/transcript", panel.history(id));
+        spawn_local(async move {
+            let response = panel
+                .api
+                .with_conflict("A draft is already in progress. Refresh assignments shortly.")
+                .send::<String>(Request::post(&url), None)
+                .await;
+            if generating.is_disposed() {
+                return;
+            }
+            generating.set(false);
+            match response {
+                Ok(draft) => {
+                    text.set(draft);
+                    saved.set(true);
+                }
+                Err(message) => error.set(message),
+            }
+        });
+    };
+    view! {
+        <div class="transcript-editor">
+            <strong>"Transcript review"</strong>
+            {if !allowed{
+                view!{<small>"The student did not opt in to AI transcription. You can write a transcript manually."</small>}.into_any()
+            }else if !enabled && !has_draft{
+                view!{<small>"Automatic transcription is unavailable. You can write a transcript manually."</small>}.into_any()
+            }else{
+                view!{
+                    <Show when=move||!saved.get()>
+                        <small>"Generate a draft by sending this recording to OpenAI. Check it against the audio before sharing."</small>
+                        <button type="button" class="secondary-button" disabled=move||generating.get() || !text.with(String::is_empty)
+                            on:click=generate>{move||if generating.get(){"Generating draft…"}else{"Generate draft"}}</button>
+                    </Show>
+                    <Show when=move||saved.get()><small>"Private AI draft. Check the wording against the recording and correct any mistakes."</small></Show>
+                }.into_any()
+            }}
+            <Show when=move||!error.get().is_empty()><p role="alert" class="error-message">{move||error.get()}" You can still enter a transcript manually."</p></Show>
+            <label>"Transcript (optional)"<textarea rows="6" maxlength="50000" disabled=move||generating.get()
+                prop:value=move||text.get() on:input=move|e|{text.set(event_target_value(&e));include.set(false);} /></label>
+            <label class="toggle"><input type="checkbox" prop:checked=move||include.get()
+                disabled=move||generating.get() || text.with(|v|v.trim().is_empty())
+                on:change=move|e|include.set(event_target_checked(&e)) />"I reviewed this transcript. Share it with feedback."</label>
+            <small>"Returning feedback discards any transcript you leave unchecked. Edits are saved only when shared."</small>
+        </div>
+    }
+}

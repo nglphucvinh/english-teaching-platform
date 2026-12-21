@@ -20,17 +20,16 @@ pub(super) struct Lesson {
 
 #[derive(Clone, Debug, Deserialize)]
 pub(super) struct Material {
-    id: i64,
+    pub(super) id: i64,
     filename: String,
     size_bytes: u64,
 }
 
-async fn download(
+pub(super) async fn file_blob(
     api: Api,
     id: i64,
-    filename: &str,
     assignment_course: Option<i64>,
-) -> Result<(), &'static str> {
+) -> Result<Blob, &'static str> {
     let path = match assignment_course {
         Some(course) => format!("/api/courses/{course}/assignment-files/{id}"),
         None => format!("/api/materials/{id}"),
@@ -42,6 +41,17 @@ async fn download(
         .await
         .map_err(failed)?
         .unchecked_into();
+    Ok(blob)
+}
+
+async fn download(
+    api: Api,
+    id: i64,
+    filename: &str,
+    assignment_course: Option<i64>,
+) -> Result<(), &'static str> {
+    let blob = file_blob(api, id, assignment_course).await?;
+    let failed = |_| "Download failed. Please try again.";
     let link: HtmlAnchorElement = document()
         .create_element("a")
         .map_err(failed)?

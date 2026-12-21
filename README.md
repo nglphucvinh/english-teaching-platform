@@ -262,6 +262,33 @@ Migration `0014_assignments.sql` runs at API startup. Upgrade all API replicas b
 
 Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignment or attempt, up to 200 MiB. The existing 2 GiB and 200-file course limits include lessons, assignment files and pending uploads. A student can use up to 400 MiB and 40 files per course. Unlinked uploads expire after an hour. The file checks inspect headers and Office package entries only. Add malware scanning and quarantine before accepting untrusted production uploads.
 
+## Speaking homework
+
+1. In an active course, open **Assignments → New assignment**. Check **Speaking homework (audio required)**, select the class or an individual student, add instructions and a deadline, then assign the work.
+2. Students can **Record audio** for up to ten minutes in a supported browser on localhost or HTTPS, or upload a WAV, MP3, WebM or M4A recording up to 24 MB (24,000,000 bytes). Preview before submitting. Use **Remove recording** to replace it. Closing the form discards unsent recordings. Microphone permission is optional for file uploads.
+3. When the backend has a transcription key, the student can opt in to sending the recording to OpenAI. This choice starts unchecked on every attempt. Submission only saves the recording to private assignment storage. Use **Load recording** for playback.
+4. The course teacher can listen and type a transcript manually. For an opted-in submission, **Generate draft** requests a private transcript. Compare it with the recording and correct it. Check **I reviewed this transcript** to include it with final feedback. Editing the text clears the checkbox. The student receives only the transcript explicitly returned by the teacher. Returning feedback discards the draft. Unsaved teacher edits are local to the form.
+5. Scores and correction requests remain teacher decisions. A requested correction opens a new attempt with its own audio and consent. Earlier feedback and approved transcripts remain in the submission history.
+
+### Speaking API and deployment
+
+Deploy the backend first to apply `0018_speaking_homework.sql` after migration 0017. Existing assignments retain their original behavior. Deploy the frontend after upgrading all API replicas. Keep `OPENAI_API_KEY` in backend secrets only. Leaving it unset or empty keeps recording, playback and manual feedback available. Use a dedicated project with usage alerts before enabling paid transcription. See the [OpenAI API quickstart](https://developers.openai.com/api/docs/quickstart) and [file transcription guide](https://developers.openai.com/api/docs/guides/speech-to-text).
+
+The following endpoints extend the [assignment API](#assignments-and-feedback) under `/api/courses/{course_id}`.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /assignments` | Set `speaking` to true to require audio. It defaults to false and participates in the creation retry check. |
+| `POST /assignment-files?assignment_id={id}` | Stage one audio file using the existing private upload headers, quotas and retry key. Both the request length and streamed bytes are bounded. File validation checks extensions and headers. |
+| `POST /assignments/{id}/attempts` | Include `attempt`, `file_id`, optional text and optional `allow_transcription` (default false). Retry with the original consent choice. |
+| `POST /assignments/{id}/attempts/{attempt_id}/transcript` | The course teacher can request a draft for an unreviewed, opted-in recording while the student is actively enrolled. Returns a JSON string and caches the draft. Concurrent requests can return 409. |
+| `GET /assignments/{id}/attempts` | The teacher can retrieve `draft_transcript` before review. Students see only their own returned `transcript`. |
+| `PATCH /assignments/{id}/attempts/{attempt_id}` | Include optional teacher-reviewed `transcript` (up to 50,000 characters) with the usual feedback, score and correction decision. |
+
+The API sends audio under a generic filename to the OpenAI transcription endpoint with `gpt-transcribe`. Spoken content and embedded file metadata may still identify the speaker. A replica allows two simultaneous transcription requests. Provider requests time out after 90 seconds. Failed requests can be retried, and interrupted reservations expire after three minutes. A provider request may incur charges even if its response is lost. Refresh to check for a saved draft before retrying.
+
+Submitted audio follows assignment retention in private storage. Drafts and approved text are in PostgreSQL. Unlinked uploads expire after an hour. Submitted recordings and returned transcripts have no automatic deletion schedule. Set retention, deletion and backup policies before production use.
+
 ## Shared calendar
 
 Open **Weekly calendar** in the teacher, administrator or student workspace. Use **Today**, the week arrows or the date picker to navigate. Select a day to filter the agenda and **Show full week** to restore it. Dates and times use the browser's local time zone. Use **Refresh calendar** after changes in another workspace.

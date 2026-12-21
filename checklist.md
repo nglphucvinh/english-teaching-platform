@@ -128,6 +128,8 @@ Merged in [PR #29](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 16 — Speaking homework and transcript review
 
+Tracked in [PR #30](https://github.com/nglphucvinh/english-teaching-platform/pull/30). Check off after merge.
+
 - [ ] Let teachers assign speaking homework and students record or upload audio, preview it and submit corrections.
 - [ ] Provide private playback for the student and course teacher.
 - [ ] Generate optional draft transcripts for teacher review and share only teacher-approved text with feedback.
@@ -145,6 +147,7 @@ Merged in [PR #29](https://github.com/nglphucvinh/english-teaching-platform/pull
 - [ ] Implement direct multipart uploads with short-lived, server-signed part URLs and CORS limited to the production origin. Enforce ownership, version, quota and file checks before linking each upload. Keep downloads behind the authenticated API.
 - [ ] Test a deck larger than 100 MB, interrupted uploads, authorized downloads and access revocation against R2. Verify the 200 MiB upload limit and per-course quotas.
 - [ ] Configure incomplete multipart cleanup, usage and cost alerts, and a coordinated database and object backup. Test a restore before launch.
+- [ ] Decide retention and deletion periods for speaking recordings and transcripts. Verify playback and microphone access over HTTPS, then test approved sample audio with the [optional transcription service](README.md#speaking-api-and-deployment) and usage alerts.
 
 ## Deferred performance work
 
