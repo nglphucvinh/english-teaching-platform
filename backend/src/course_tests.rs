@@ -656,3 +656,6 @@ mod assignment_tests;
 
 #[path = "calendar_tests.rs"]
 mod calendar_tests;
+
+#[path = "assessment_tests.rs"]
+mod assessment_tests;

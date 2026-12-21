@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**In progress — Step 13, shared calendar.**
+**In progress — Step 14, assessment and grading.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -99,16 +99,24 @@ Merged in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 13 — Shared calendar
 
-Tracked in [PR #27](https://github.com/nglphucvinh/english-teaching-platform/pull/27). Check off after merge.
+Merged in [PR #27](https://github.com/nglphucvinh/english-teaching-platform/pull/27) on 21 December 2026.
 
-- [ ] Show lessons, exams, mock exams, activities and assignment deadlines across enrolled courses.
-- [ ] Schedule class and individual events with locations, notes, reminders and optional Google Meet links for one-to-one lessons.
-- [ ] Support weekly lessons, rescheduling, cancellation and completion.
-- [ ] Verify private event visibility, enrollment removal, deadline synchronization and conflicting edits.
+- [x] Show lessons, exams, mock exams, activities and assignment deadlines across enrolled courses.
+- [x] Schedule class and individual events with locations, notes, reminders and optional Google Meet links for one-to-one lessons.
+- [x] Support weekly lessons, rescheduling, cancellation and completion.
+- [x] Verify private event visibility, enrollment removal, deadline synchronization and conflicting edits.
+
+### Step 14 — Assessment and grading
+
+Tracked in [PR #28](https://github.com/nglphucvinh/english-teaching-platform/pull/28). Check off after merge.
+
+- [ ] Let teachers draft and publish IELTS exams, mock exams and quizzes with skill categories, points and rubrics.
+- [ ] Let enrolled students answer questions and submit their work. Keep answer keys private.
+- [ ] Score objective answers on the server and let teachers grade writing and speaking, give feedback and record an indicative IELTS band.
+- [ ] Show students their own results and grade history. Verify grading, enrollment restrictions and conflicting writes.
 
 ### Upcoming steps
 
-- [ ] **Step 14 — Assessment.** Support IELTS exams, mock exams, quizzes and grading.
 - [ ] **Step 15 — Progress.** Track attendance and show progress reports on teacher and student dashboards.
 
 ## Medium priority

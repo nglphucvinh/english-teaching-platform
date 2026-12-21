@@ -1,51 +1,10 @@
 use super::*;
-use accounts::{database_error, lock_session};
-use sqlx::{PgConnection, Postgres, Transaction};
+use accounts::database_error;
+use courses::{Tx, access};
+use sqlx::PgConnection;
 
 #[path = "assignment_files.rs"]
 pub(super) mod files;
-
-type Tx<'a> = Transaction<'a, Postgres>;
-
-// Keep course state, session and enrollment stable through each operation.
-// The exclusive course lock serializes quota reservations across both upload APIs.
-async fn access<'a>(
-    pool: &'a PgPool,
-    user: &AuthenticatedUser,
-    course: i64,
-    write: bool,
-    reserve: bool,
-) -> Result<Tx<'a>, StatusCode> {
-    let mut tx = courses::begin(pool).await?;
-    lock_session(&mut tx, user).await?;
-    let sql = match (user.role.as_str(), reserve) {
-        ("teacher", false) => "SELECT status FROM courses WHERE id=$1 AND teacher_id=$2 FOR SHARE",
-        ("teacher", true) => "SELECT status FROM courses WHERE id=$1 AND teacher_id=$2 FOR UPDATE",
-        ("student", false) => {
-            "SELECT c.status FROM courses c JOIN enrollments e ON e.course_id=c.id
-          WHERE c.id=$1 AND e.student_id=$2 AND e.status='active' FOR SHARE OF c,e"
-        }
-        ("student", true) => {
-            "SELECT c.status FROM courses c JOIN enrollments e ON e.course_id=c.id
-          WHERE c.id=$1 AND e.student_id=$2 AND e.status='active' FOR UPDATE OF c FOR SHARE OF e"
-        }
-        _ => return Err(StatusCode::FORBIDDEN),
-    };
-    let status: String = sqlx::query_scalar(sql)
-        .bind(course)
-        .bind(user.id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(database_error)?
-        .ok_or(StatusCode::NOT_FOUND)?;
-    if !matches!(status.as_str(), "active" | "completed") {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    if write && status != "active" {
-        return Err(StatusCode::CONFLICT);
-    }
-    Ok(tx)
-}
 
 fn text_field(text: &str, max: usize) -> Result<&str, StatusCode> {
     if text.contains('\0') || text.trim().is_empty() || text.chars().count() > max {
