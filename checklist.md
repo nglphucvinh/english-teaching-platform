@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**In progress — Step 11, curriculum proposals.**
+**In progress — Step 12, assignments.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -81,16 +81,24 @@ Run this in the browser with fresh accounts, without demo data or manual databas
 
 ### Step 11 — Curriculum proposals
 
-Tracked in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull/23). Check off after merge.
+Merged in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull/23) on 20 December 2026.
 
-- [ ] Let teachers submit a teaching plan with duration, objectives and an ordered lesson sequence. Show feedback and allow resubmission after a revision request.
-- [ ] Let administrators review proposals, request changes with notes, approve a snapshot and publish it separately.
-- [ ] Let teachers reuse a published curriculum as an independent draft course with editable draft lessons.
-- [ ] Verify role and ownership checks, stale review protection and isolation of proposals, approved curricula and delivered courses.
+- [x] Let teachers submit a teaching plan with duration, objectives and an ordered lesson sequence. Show feedback and allow resubmission after a revision request.
+- [x] Let administrators review proposals, request changes with notes, approve a snapshot and publish it separately.
+- [x] Let teachers reuse a published curriculum as an independent draft course with editable draft lessons.
+- [x] Verify role and ownership checks, stale review protection and isolation of proposals, approved curricula and delivered courses.
+
+### Step 12 — Assignments
+
+Tracked in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull/25). Check off after merge.
+
+- [ ] Let teachers assign work to the whole class or one enrolled student with a deadline and an optional resource.
+- [ ] Let students see deadlines, submit text or files and track their own attempts.
+- [ ] Let teachers return comments and scores or request corrections. Preserve earlier submissions and feedback.
+- [ ] Verify private access, enrollment revocation, late work, retry safety and competing submissions or reviews.
 
 ### Upcoming steps
 
-- [ ] **Step 12 — Assignments.** Let teachers assign work, students submit it and teachers return feedback.
 - [ ] **Step 13 — Calendar.** Schedule lessons, exams, mock exams and homework deadlines. Support Google Meet links for one-to-one lessons.
 - [ ] **Step 14 — Assessment.** Support IELTS exams, mock exams, quizzes and grading.
 - [ ] **Step 15 — Progress.** Track attendance and show progress reports on teacher and student dashboards.

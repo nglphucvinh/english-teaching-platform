@@ -5,7 +5,7 @@
 **Last updated:** 20 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** The first teaching milestone and CI cleanup are merged. Step 11 is in progress.
+**Current phase:** Step 11 is merged. Step 12 covers assignments, submissions and teacher feedback.
 
 This document records the project decisions and implementation context established so far.
 
@@ -46,7 +46,7 @@ The administrator can:
 
 The database separates curriculum proposals, approved curricula, and delivered course instances.
 
-Step 11 is in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull/23) on `codex/curriculum-proposals`. The [curriculum workflow](README.md#curriculum-proposals) uses versioned reviews and stores a snapshot at approval. Publication is a separate administrator action. Teachers can copy a published plan into an independent draft course with ordered draft lessons. Revision history stays in `curriculum_reviews`. Publishing a curriculum does not enroll students or publish lessons.
+Step 11 merged in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull/23) on 20 December 2026 (`88cf940`). The [curriculum workflow](README.md#curriculum-proposals) uses versioned reviews and stores a snapshot at approval. Publication is a separate administrator action. Teachers can copy a published plan into an independent draft course with ordered draft lessons. Revision history stays in `curriculum_reviews`. Publishing a curriculum does not enroll students or publish lessons.
 
 ## 4. AI Direction
 
@@ -264,6 +264,14 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - Migration 0012 adds idempotent creation and durable cleanup. Each course has a 2 GiB and 200-file budget. API downloads check access immediately and storage deletion is deferred.
 - PR #21 merged on 20 December 2026 at `79a4267`. All 27 tests and both CI runs passed. All eight Sourcery findings were addressed.
 
+### 7.15 Curriculum review and reuse ([PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull/23))
+
+Migration 0013 adds versioned reviews and approved snapshots. Submission retries reuse a teacher-scoped key. Legacy proposals require a valid plan before approval. All 31 tests, the browser workflow and GitHub CI passed. Sourcery's four findings were resolved.
+
+### 7.16 Assignments and feedback
+
+Step 12 is in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull/25) on `codex/assignments`. Migration 0014 adds assignments, private files and attempt history. The [assignment workflow](README.md#assignments-and-feedback) supports a whole class or one student, deadlines, late attempts, optional scores and teacher-requested corrections. Assignment uploads share private storage and the course budget with lessons. Calendar integration, speaking transcription and outbound notifications remain in Steps 13, 16 and 17.
+
 ## 8. Verification Completed
 
 The following checks have passed:
@@ -379,4 +387,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 11–18. Confirm the Step 11 merge before checking it off and starting Step 12, assignments.
+Use the [implementation checklist](checklist.md) to track Steps 12–18. Confirm the Step 12 merge before checking it off and starting Step 13, the calendar.

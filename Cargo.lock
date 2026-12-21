@@ -386,6 +386,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "const-oid"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
 name = "const-str"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -593,6 +599,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
  "block-buffer 0.12.3",
+ "const-oid",
  "crypto-common 0.2.2",
  "ctutils",
 ]
@@ -660,6 +667,7 @@ dependencies = [
  "rand_core",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "tokio",
@@ -676,6 +684,7 @@ version = "0.1.0"
 dependencies = [
  "gloo-net 0.8.0",
  "gloo-timers",
+ "js-sys",
  "leptos",
  "percent-encoding",
  "serde",

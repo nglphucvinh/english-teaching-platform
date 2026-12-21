@@ -34,10 +34,28 @@ impl Client {
         body: Body,
         extra: Option<(&'static str, &str)>,
     ) -> Response {
+        let key = (method == "POST" && path.contains("/assignment-files"))
+            .then(|| generate_development_secret().unwrap());
+        self.with_upload_key(method, path, token, body, extra, key.as_deref())
+            .await
+    }
+
+    pub(super) async fn with_upload_key(
+        &self,
+        method: &str,
+        path: &str,
+        token: &str,
+        body: Body,
+        extra: Option<(&'static str, &str)>,
+        key: Option<&str>,
+    ) -> Response {
         let mut request = Request::builder()
             .method(method)
             .uri(path)
             .header("Content-Type", "application/json");
+        if let Some(key) = key {
+            request = request.header("Idempotency-Key", key);
+        }
         if let Some((name, value)) = extra {
             request = request.header(name, value);
         } else if method == "POST"

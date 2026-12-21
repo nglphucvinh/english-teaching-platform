@@ -25,8 +25,17 @@ pub(super) struct Material {
     size_bytes: u64,
 }
 
-async fn download(api: Api, id: i64, filename: &str) -> Result<(), &'static str> {
-    let request = Request::get(&format!("{API_BASE_URL}/api/materials/{id}"));
+async fn download(
+    api: Api,
+    id: i64,
+    filename: &str,
+    assignment_course: Option<i64>,
+) -> Result<(), &'static str> {
+    let path = match assignment_course {
+        Some(course) => format!("/api/courses/{course}/assignment-files/{id}"),
+        None => format!("/api/materials/{id}"),
+    };
+    let request = Request::get(&format!("{API_BASE_URL}{path}"));
     let response: web_sys::Response = api.fetch(request, None).await?.into();
     let failed = |_| "Download failed. Please try again.";
     let blob: Blob = JsFuture::from(response.blob().map_err(failed)?)
@@ -49,7 +58,11 @@ async fn download(api: Api, id: i64, filename: &str) -> Result<(), &'static str>
 }
 
 #[component]
-pub(super) fn Download(api: Api, file: Material) -> impl IntoView {
+pub(super) fn Download(
+    api: Api,
+    file: Material,
+    #[prop(optional)] assignment_course: Option<i64>,
+) -> impl IntoView {
     let busy = RwSignal::new(false);
     let error = RwSignal::new("");
     let size = match file.size_bytes {
@@ -66,7 +79,7 @@ pub(super) fn Download(api: Api, file: Material) -> impl IntoView {
         error.set("");
         let name = file.filename.clone();
         spawn_local(async move {
-            let result = download(api, file.id, &name).await;
+            let result = download(api, file.id, &name, assignment_course).await;
             if !busy.is_disposed() {
                 busy.set(false);
                 if let Err(message) = result {

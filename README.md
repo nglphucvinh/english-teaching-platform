@@ -233,6 +233,35 @@ Migration 0011 adds lesson instructions, versions and attachment metadata. Migra
 - **Quota and cleanup.** Each course can hold up to 200 files totaling 2 GiB, including reserved space and queued deletions. The API returns 507 when the course is full. A worker checks the queue every minute. Removal blocks new access immediately and gives already authorized requests five minutes to open the file. Uncommitted uploads become eligible for cleanup after 15 minutes. The worker retries failed deletions after five minutes. Monitor `material_cleanup` for persistent failures and retain a bucket policy to expire incomplete multipart uploads.
 - **Validation** checks filenames, size, the PDF header or PowerPoint package entries, and rejects the standard VBA project entry. This is a format check only. Before accepting untrusted uploads, add a malware scanner and quarantine files until they pass. See the [OWASP upload guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html) and [S3 multipart guide](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html).
 
+## Assignments and feedback
+
+1. In **Course library**, open an active course and choose **Assignments → New assignment**. Select the whole class or one enrolled student. Add instructions, a future deadline and an optional resource. **Assign work** shares it immediately.
+2. Students open the course and expand an assignment. Times display in the browser’s local time zone. The course shows reminders within 24 hours of a deadline and flags overdue work. Late submissions remain open and receive a late label.
+3. Submit text, one file, or both. Use **Refresh assignments** to see work from another session. Wait for confirmation before leaving the course. Unsaved answers do not persist across sign-out or page reload.
+4. Teachers open the assignment to read pending submissions, add written feedback and optionally give a whole-number score from 0 to 100. Select **Request correction** before returning feedback to unlock one additional attempt. Each review is final for that attempt. Earlier work and scores stay visible.
+
+Class assignments follow the active roster, including later enrollments. Individual assignments stay private to the recipient and course teacher. Removing enrollment immediately blocks student access to work and files. Re-enrollment restores the student's history. Completed courses are read-only. Draft and archived courses do not expose assignments.
+
+### Assignment API
+
+All paths below start with `/api/courses/{course_id}` and require bearer authentication.
+
+| Endpoint | Request or response |
+| --- | --- |
+| `GET /assignments` | Lists visible assignments in deadline order, with pending review counts for teachers or the student's latest status. |
+| `POST /assignments` | Teacher sends `title`, `instructions`, `due_at` (Unix seconds), optional `student_id` and optional `resource_id`. Omit the student ID for the whole class. Use a unique `Idempotency-Key` header and reuse it for an identical retry. |
+| `GET /assignments/{id}/attempts` | Returns the teacher's review queue and history, or just the signed-in student's attempts. |
+| `POST /assignments/{id}/attempts` | Student sends `attempt` starting at 1 with `answer` and/or `file_id`. Retry with the same attempt number and payload. Advance by one only after a correction request. |
+| `PATCH /assignments/{id}/attempts/{attempt_id}` | Teacher sends `feedback`, optional `score` and `revision_requested`. Use the attempt's database ID, distinct from its sequence number. |
+| `POST /assignment-files` | Upload raw bytes with a percent-encoded filename in `X-Material-Name` and a unique `Idempotency-Key`. Reuse this key only for the same file and destination. Students must include `?assignment_id={id}`. Use the returned ID as the resource or submission file. |
+| `GET /assignment-files/{file_id}` | Downloads a linked file after checking course, recipient and submission access. |
+
+### Assignment deployment
+
+Migration `0014_assignments.sql` runs at API startup. Upgrade all API replicas before enabling the new frontend so uploads share the same quota accounting. Use the [private storage configuration](#private-lesson-storage) for both the `lessons/` and `assignments/` prefixes. Include both in backups.
+
+Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignment or attempt, up to 200 MiB. The existing 2 GiB and 200-file course limits include lessons, assignment files and pending uploads. A student can use up to 400 MiB and 40 files per course. Unlinked uploads expire after an hour. The file checks inspect headers and Office package entries only. Add malware scanning and quarantine before accepting untrusted production uploads.
+
 ## Run the frontend
 
 Install Trunk once if it is not already available:

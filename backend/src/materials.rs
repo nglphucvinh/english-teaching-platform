@@ -5,6 +5,7 @@ use futures_util::StreamExt;
 use lessons::Lesson;
 use object_store::{ObjectStore, ObjectStoreExt, path::Path as Key};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use sha2::{Digest, Sha256};
 use tokio::{
     fs::File,
     io::{AsyncReadExt, AsyncWriteExt},
@@ -55,7 +56,12 @@ impl Storage {
         )))
     }
 
-    async fn store(&self, file: &mut File, key: &Key, mut size: i64) -> Result<(), StatusCode> {
+    pub(super) async fn store(
+        &self,
+        file: &mut File,
+        key: &Key,
+        mut size: i64,
+    ) -> Result<(), StatusCode> {
         const PART: i64 = 8 * 1024 * 1024;
         let deadline = Duration::from_secs(30);
         if size <= PART {
@@ -145,16 +151,22 @@ impl Storage {
 
 // Caller holds the course row lock. Count pending writes and deferred removals
 // as well as attached files so racing uploads can't bypass either limit.
-async fn reserve(tx: &mut sqlx::PgConnection, course: i64, size: i64) -> Result<Key, StatusCode> {
+pub(super) async fn reserve(
+    tx: &mut sqlx::PgConnection,
+    course: i64,
+    size: i64,
+    folder: &str,
+) -> Result<Key, StatusCode> {
     let mut bytes = [0; 16];
     getrandom::SysRng
         .try_fill_bytes(&mut bytes)
         .map_err(storage_error)?;
-    let key = Key::from(format!("lessons/{:032x}", u128::from_be_bytes(bytes)));
+    let key = Key::from(format!("{folder}/{:032x}", u128::from_be_bytes(bytes)));
     let saved=sqlx::query(
         "INSERT INTO material_cleanup (object_key,course_id,size_bytes,delete_after)
          SELECT $1,$2,$3,NOW()+INTERVAL '15 minutes' FROM (
             SELECT size_bytes FROM lesson_materials m JOIN lessons l ON l.id=m.lesson_id WHERE l.course_id=$2
+            UNION ALL SELECT size_bytes FROM assignment_files WHERE course_id=$2
             UNION ALL SELECT size_bytes FROM material_cleanup WHERE course_id=$2
          ) objects HAVING COUNT(*)<200 AND COALESCE(SUM(size_bytes),0)+$3::bigint<=2147483648")
         .bind(key.as_ref()).bind(course).bind(size).execute(tx).await.map_err(database_error)?;
@@ -169,7 +181,7 @@ fn storage_error(error: impl std::fmt::Display) -> StatusCode {
     StatusCode::SERVICE_UNAVAILABLE
 }
 
-fn content_type(name: &str) -> Result<&'static str, StatusCode> {
+fn content_type(name: &str, homework: bool) -> Result<&'static str, StatusCode> {
     if name.len() > 255
         || name.starts_with('.')
         || name.contains(['/', '\\'])
@@ -182,6 +194,14 @@ fn content_type(name: &str) -> Result<&'static str, StatusCode> {
         .map(|(_, ext)| ext.to_ascii_lowercase())
         .as_deref()
     {
+        Some("png") if homework => Ok("image/png"),
+        Some("jpg" | "jpeg") if homework => Ok("image/jpeg"),
+        Some("mp3") if homework => Ok("audio/mpeg"),
+        Some("wav") if homework => Ok("audio/wav"),
+        Some("mp4") if homework => Ok("video/mp4"),
+        Some("docx") if homework => {
+            Ok("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        }
         Some("pdf") => Ok("application/pdf"),
         Some("pptx") => {
             Ok("application/vnd.openxmlformats-officedocument.presentationml.presentation")
@@ -196,30 +216,57 @@ fn validate(mut file: std::fs::File, mime: &str) -> Result<std::fs::File, Status
     file.rewind().map_err(storage_error)?;
     let mut head = [0; 5];
     file.read_exact(&mut head).map_err(|_| INVALID)?;
-    if mime == "application/pdf" {
-        if &head != b"%PDF-" {
-            return Err(INVALID);
+    match mime {
+        "application/pdf" if &head == b"%PDF-" => (),
+        "image/jpeg" if head.starts_with(&[0xff, 0xd8, 0xff]) => (),
+        "image/png" if &head == b"\x89PNG\r" => (),
+        "audio/mpeg" if head.starts_with(b"ID3") || (head[0] == 0xff && head[1] & 0xe0 == 0xe0) => {
         }
-    } else {
-        if !head.starts_with(b"PK\x03\x04") {
-            return Err(INVALID);
+        "audio/wav" | "video/mp4" => {
+            file.rewind().map_err(storage_error)?;
+            let mut bytes = [0; 12];
+            file.read_exact(&mut bytes).map_err(|_| INVALID)?;
+            if (mime == "audio/wav" && (&bytes[..4] != b"RIFF" || &bytes[8..] != b"WAVE"))
+                || (mime == "video/mp4" && &bytes[4..8] != b"ftyp")
+            {
+                return Err(INVALID);
+            }
         }
-        let zip = zip::ZipArchive::new(std::io::BufReader::new(&mut file)).map_err(|_| INVALID)?;
-        if ["[Content_Types].xml", "ppt/presentation.xml", "_rels/.rels"]
-            .iter()
-            .any(|name| zip.index_for_name(name).is_none())
-            || zip
-                .file_names_raw()
-                .any(|name| name.eq_ignore_ascii_case(b"ppt/vbaProject.bin"))
-        {
-            return Err(INVALID);
+        _ if mime.starts_with("application/vnd.openxmlformats") => {
+            let document = if mime.ends_with(".document") {
+                "word/document.xml"
+            } else {
+                "ppt/presentation.xml"
+            };
+            if !head.starts_with(b"PK\x03\x04") {
+                return Err(INVALID);
+            }
+            let zip =
+                zip::ZipArchive::new(std::io::BufReader::new(&mut file)).map_err(|_| INVALID)?;
+            if ["[Content_Types].xml", document, "_rels/.rels"]
+                .iter()
+                .any(|name| zip.index_for_name(name).is_none())
+                || zip.file_names_raw().any(|name| {
+                    name.rsplit(|b| *b == b'/')
+                        .next()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(b"vbaProject.bin"))
+                })
+            {
+                return Err(INVALID);
+            }
         }
+        _ => return Err(INVALID),
     }
     file.rewind().map_err(storage_error)?;
     Ok(file)
 }
 
-async fn receive(body: Body, mime: &'static str) -> Result<(File, i64), StatusCode> {
+async fn receive(
+    body: Body,
+    mime: &'static str,
+    homework: bool,
+) -> Result<(File, i64, Option<Vec<u8>>), StatusCode> {
+    let mut digest = homework.then(Sha256::new);
     let mut file = File::from_std(tempfile::tempfile().map_err(storage_error)?);
     let mut chunks = body.into_data_stream();
     let mut size = 0;
@@ -232,6 +279,9 @@ async fn receive(body: Body, mime: &'static str) -> Result<(File, i64), StatusCo
         if size > LIMIT {
             return Err(StatusCode::PAYLOAD_TOO_LARGE);
         }
+        if let Some(hash) = &mut digest {
+            hash.update(&data);
+        }
         file.write_all(&data).await.map_err(storage_error)?;
     }
     file.flush().await.map_err(storage_error)?;
@@ -239,7 +289,11 @@ async fn receive(body: Body, mime: &'static str) -> Result<(File, i64), StatusCo
     let checked = tokio::task::spawn_blocking(move || validate(file, mime))
         .await
         .map_err(storage_error)??;
-    Ok((File::from_std(checked), size as i64))
+    Ok((
+        File::from_std(checked),
+        size as i64,
+        digest.map(|h| h.finalize().to_vec()),
+    ))
 }
 
 async fn draft(
@@ -271,18 +325,20 @@ async fn bump(tx: &mut sqlx::PgConnection, lesson: i64) -> Result<(), StatusCode
     Ok(())
 }
 
-pub(super) async fn upload(
-    Extension(user): Extension<AuthenticatedUser>,
-    State(state): State<AppState>,
-    Path((course, lesson)): Path<(i64, i64)>,
-    Query(input): Query<Version>,
+pub(super) struct Incoming {
+    pub(super) filename: String,
+    pub(super) digest: Option<Vec<u8>>,
+    pub(super) slot: tokio::sync::OwnedSemaphorePermit,
+    pub(super) file: File,
+    pub(super) size: i64,
+}
+
+pub(super) async fn incoming(
+    state: &AppState,
     headers: HeaderMap,
     body: Body,
-) -> Result<Json<Vec<Lesson>>, StatusCode> {
-    // Never pin a database connection while receiving or storing a large body.
-    let mut tx = lessons::begin(&state.database, &user, course, true).await?;
-    draft(&mut tx, course, lesson, input.version).await?;
-    tx.commit().await.map_err(database_error)?;
+    homework: bool,
+) -> Result<Incoming, StatusCode> {
     let encoded = headers
         .get("x-material-name")
         .and_then(|h| h.to_str().ok())
@@ -292,7 +348,7 @@ pub(super) async fn upload(
         .map_err(|_| INVALID)?
         .trim()
         .to_owned();
-    let mime = content_type(&filename)?;
+    let mime = content_type(&filename, homework)?;
     if headers
         .get(header::CONTENT_LENGTH)
         .and_then(|h| h.to_str().ok()?.parse::<u64>().ok())
@@ -306,13 +362,43 @@ pub(super) async fn upload(
         .clone()
         .try_acquire_owned()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let (mut file, size) =
-        tokio::time::timeout(std::time::Duration::from_secs(900), receive(body, mime))
-            .await
-            .map_err(|_| StatusCode::REQUEST_TIMEOUT)??;
+    let (file, size, digest) = tokio::time::timeout(
+        std::time::Duration::from_secs(900),
+        receive(body, mime, homework),
+    )
+    .await
+    .map_err(|_| StatusCode::REQUEST_TIMEOUT)??;
+    Ok(Incoming {
+        filename,
+        digest,
+        slot,
+        file,
+        size,
+    })
+}
+
+pub(super) async fn upload(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path((course, lesson)): Path<(i64, i64)>,
+    Query(input): Query<Version>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Json<Vec<Lesson>>, StatusCode> {
+    // Never pin a database connection while receiving or storing a large body.
     let mut tx = lessons::begin(&state.database, &user, course, true).await?;
     draft(&mut tx, course, lesson, input.version).await?;
-    let key = reserve(&mut tx, course, size).await?;
+    tx.commit().await.map_err(database_error)?;
+    let Incoming {
+        filename,
+        slot,
+        mut file,
+        size,
+        ..
+    } = incoming(&state, headers, body, false).await?;
+    let mut tx = lessons::begin(&state.database, &user, course, true).await?;
+    draft(&mut tx, course, lesson, input.version).await?;
+    let key = reserve(&mut tx, course, size, "lessons").await?;
     tx.commit().await.map_err(database_error)?;
 
     // If anything fails after this point the durable reservation reclaims
@@ -394,9 +480,18 @@ pub(super) async fn download(
              AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id=c.id AND e.student_id=$3 AND e.status='active')))")
         .bind(id).bind(user.role).bind(user.id).fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(StatusCode::NOT_FOUND)?;
     tx.commit().await.map_err(database_error)?;
+    serve(&state.materials, key, name, size).await
+}
+
+pub(super) async fn serve(
+    storage: &Storage,
+    key: String,
+    name: String,
+    size: i64,
+) -> Result<Response, StatusCode> {
     let object = timeout(
         Duration::from_secs(30),
-        state.materials.objects.get(&Key::from(key)),
+        storage.objects.get(&Key::from(key)),
     )
     .await
     .map_err(storage_error)?
@@ -406,7 +501,7 @@ pub(super) async fn download(
         utf8_percent_encode(&name, NON_ALPHANUMERIC)
     );
     Response::builder()
-        .header(header::CONTENT_TYPE, content_type(&name)?)
+        .header(header::CONTENT_TYPE, content_type(&name, true)?)
         .header(header::CONTENT_LENGTH, size)
         .header(header::CONTENT_DISPOSITION, disposition)
         .header(header::CACHE_CONTROL, "private, no-store")

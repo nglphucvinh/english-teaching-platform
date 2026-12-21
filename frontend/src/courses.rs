@@ -127,6 +127,7 @@ fn CourseCard(
     let editing = RwSignal::new(false);
     let lessons_open = RwSignal::new(false);
     let roster = RwSignal::new(false);
+    let assignments = RwSignal::new(false);
     let confirming = RwSignal::new(false);
     let pending = RwSignal::new(false);
     let error = RwSignal::new("");
@@ -186,13 +187,19 @@ fn CourseCard(
                             }>"Edit"</button>
                         })}
                         <button class="secondary-button" disabled=move || pending.get() aria-expanded=move || lessons_open.get().to_string()
-                            on:click=move |_| {roster.set(false); lessons_open.update(|v| *v = !*v);}>
+                            on:click=move |_| {assignments.set(false); roster.set(false); lessons_open.update(|v| *v = !*v);}>
                             {move || if lessons_open.get() { "Close lessons" } else { "Lessons" }}
                         </button>
                         <button class="secondary-button" disabled=move || pending.get() aria-expanded=move || roster.get().to_string()
-                            on:click=move |_| {lessons_open.set(false); roster.update(|v| *v = !*v);}>
+                            on:click=move |_| {assignments.set(false); lessons_open.set(false); roster.update(|v| *v = !*v);}>
                             {move || if roster.get() { "Close roster" } else { "Students" }}
                         </button>
+                        {(!draft).then(||view! {
+                            <button class="secondary-button" disabled=move || pending.get() aria-expanded=move || assignments.get().to_string()
+                                on:click=move |_| {lessons_open.set(false); roster.set(false); assignments.update(|v| *v = !*v);}>
+                                {move || if assignments.get() { "Close assignments" } else { "Assignments" }}
+                            </button>
+                        })}
                         <button class="link-button archive" disabled=move || pending.get() on:click=move |_| {
                             error.set(""); confirming.set(true);
                         }>"Archive"</button>
@@ -200,6 +207,9 @@ fn CourseCard(
                 </Show>
                 <Show when=move || lessons_open.get() && !confirming.get() && !editing.get()>
                     <lessons::LessonPanel api=api course=id editable=editable />
+                </Show>
+                <Show when=move || assignments.get() && !confirming.get() && !editing.get()>
+                    <assignments::Assignments api=api course=id teacher=true active=editable />
                 </Show>
                 <Show when=move || roster.get() && !confirming.get() && !editing.get()>
                     <enrollments::Roster api=api course=id />
