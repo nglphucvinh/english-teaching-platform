@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**In progress — Step 15, attendance and progress reports.**
+**In progress — Step 16, speaking homework and transcript review.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -117,16 +117,24 @@ Merged in [PR #28](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 15 — Attendance and progress reports
 
-Tracked in [PR #29](https://github.com/nglphucvinh/english-teaching-platform/pull/29). Check off after merge.
+Merged in [PR #29](https://github.com/nglphucvinh/english-teaching-platform/pull/29) on 21 December 2026.
 
-- [ ] Let teachers and administrators record and correct attendance for class and individual calendar occurrences.
-- [ ] Show students their own attendance, lesson progress, vocabulary, homework, skill results, feedback and IELTS goals.
-- [ ] Give teachers class summaries, attendance trends, individual reports and areas for follow-up.
-- [ ] Verify privacy, enrollment removal, conflicting edits and report calculations.
+- [x] Let teachers and administrators record and correct attendance for class and individual calendar occurrences.
+- [x] Show students their own attendance, lesson progress, vocabulary, homework, skill results, feedback and IELTS goals.
+- [x] Give teachers class summaries, attendance trends, individual reports and areas for follow-up.
+- [x] Verify privacy, enrollment removal, conflicting edits and report calculations.
 
 ## Medium priority
 
-- [ ] **Step 16 — Speaking homework.** Accept audio uploads and generate draft transcripts for teacher review and correction.
+### Step 16 — Speaking homework and transcript review
+
+- [ ] Let teachers assign speaking homework and students record or upload audio, preview it and submit corrections.
+- [ ] Provide private playback for the student and course teacher.
+- [ ] Generate optional draft transcripts for teacher review and share only teacher-approved text with feedback.
+- [ ] Verify privacy, retry behavior, provider failures and manual review without an API key.
+
+### Upcoming steps
+
 - [ ] **Step 17 — Communication.** Add notifications and messaging for teachers and students.
 
 ### Step 18 — Production deployment
