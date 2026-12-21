@@ -239,6 +239,7 @@ pub(super) fn AdminWorkspace(session: Session, on_logout: Callback<()>) -> impl 
                 </div>
                 <button class="secondary-button" on:click=move |_| { clear_token(); on_logout.run(()); }>"Sign out"</button>
             </header>
+            <calendar::CalendarPanel api=api manager=true />
             <curricula::Panel api=api />
             <enrollments::AdminEnrollments api=api />
             <div class="account-grid">

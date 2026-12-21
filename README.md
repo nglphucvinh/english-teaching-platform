@@ -262,6 +262,47 @@ Migration `0014_assignments.sql` runs at API startup. Upgrade all API replicas b
 
 Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignment or attempt, up to 200 MiB. The existing 2 GiB and 200-file course limits include lessons, assignment files and pending uploads. A student can use up to 400 MiB and 40 files per course. Unlinked uploads expire after an hour. The file checks inspect headers and Office package entries only. Add malware scanning and quarantine before accepting untrusted production uploads.
 
+## Shared calendar
+
+Open **Weekly calendar** in the teacher, administrator or student workspace. Use **Today**, the week arrows or the date picker to navigate. Select a day to filter the agenda and **Show full week** to restore it. Dates and times use the browser's local time zone. Use **Refresh calendar** after changes in another workspace.
+
+1. Teachers and administrators choose **New event**, an active course, and either the whole class or one active student. Teachers can only schedule their own courses.
+2. Choose a lesson, exam, mock exam, homework deadline, activity, availability window or break. Enter the local start, duration, location, participant notes and optional reminder. A private lesson can include a Google Meet link in the form `https://meet.google.com/abc-defg-hij`.
+3. Set the weekly lesson count to 1 for a single lesson or up to 104 for a series. Lessons keep the original local time through daylight-saving changes. A series containing a nonexistent local time must be adjusted before saving.
+4. Reschedule, complete or cancel a single occurrence in the agenda. The rest of a series stays unchanged. Cancellation and completion are final and remove the join link.
+
+Students see class events and their own private events while actively enrolled. Completed courses are read-only. Draft and archived courses stay hidden. Teachers and students see assignment deadlines directly from the assignment records. Students with submitted work stop seeing the 24-hour reminder unless the teacher requests a correction. Administrators do not see assignment deadlines or submissions here.
+
+Reminders appear in the open calendar. The app does not send email, create Meet rooms or sync with Google Calendar. Treat participant notes as shared text.
+
+### Calendar API and rollout
+
+Deploy the backend with migration `0015_calendar.sql` after assignment migration `0014`, then deploy the frontend. PostgreSQL stores the original schedule and individually versioned occurrences. No Google API credentials are required.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/calendar?from={seconds}&to={seconds}` | Returns accessible events overlapping the half-open Unix time range and courses available for scheduling. The range can span up to 42 days. Assignment deadlines have negative IDs and are read-only. |
+| `POST /api/calendar` | Send a unique `Idempotency-Key` header. The response contains the schedule ID. Use the same key for retries of the same schedule. |
+| `PATCH /api/calendar/{event_id}` | Use the occurrence ID and version from GET. Send `{"action":"cancel","version":0}`, `{"action":"complete","version":0}`, or `reschedule` with a new `starts_at` and `duration_minutes`. A stale version returns 409. |
+
+Example of a weekly class schedule
+
+```json
+{
+  "course_id": 1,
+  "kind": "lesson",
+  "title": "Speaking practice",
+  "starts_at": 1804431600,
+  "time_zone": "Asia/Ho_Chi_Minh",
+  "duration_minutes": 60,
+  "occurrences": 8,
+  "location": "Room 2",
+  "reminder_minutes": 30
+}
+```
+
+Omit `student_id` for the class. Set it to an enrolled student ID for a private event. Only a private lesson accepts `meet_url`. Supported kinds are `lesson`, `exam`, `mock_exam`, `homework`, `activity`, `availability` and `break`. Use one occurrence for non-lesson events. Duration is 1–1,440 minutes and an optional reminder is 1–10,080 minutes before the event.
+
 ## Run the frontend
 
 Install Trunk once if it is not already available:

@@ -274,6 +274,10 @@ Step 12 is in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/
 
 All 37 tests and CI passed on `f502e8b`. The browser workflow covered private file downloads, lost upload and submission responses, corrections and feedback history. The three Sourcery findings were addressed. Sourcery skipped re-review after reaching its limit.
 
+### 7.17 Shared calendar
+
+Step 13 is on `codex/shared-calendar`. The [weekly calendar](README.md#shared-calendar) combines calendar occurrences from migration 0015 and read-only deadlines from Step 12. Teachers manage their own courses, administrators manage course schedules, and students see events through active enrollment. Google Meet links are restricted to individual lessons. Weekly series preserve local time and changes affect one occurrence. Reminders appear in the open calendar. Attendance and progress reporting remain in Step 15 and outbound notifications in Step 17.
+
 ## 8. Verification Completed
 
 The following checks have passed:
