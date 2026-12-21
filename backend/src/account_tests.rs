@@ -7,8 +7,16 @@ pub(super) struct Client(Router);
 
 impl Client {
     pub(super) fn new(pool: &PgPool) -> Self {
+        Self::with_transcriber(pool, None)
+    }
+
+    pub(super) fn with_transcriber(
+        pool: &PgPool,
+        transcriber: Option<transcription::Provider>,
+    ) -> Self {
         let secret = generate_development_secret().unwrap();
         Self(router(AppState {
+            transcriber,
             materials: materials::Storage::new(Arc::new(object_store::memory::InMemory::new())),
             database: pool.clone(),
             jwt_keys: Arc::new(JwtKeys::from_secret(&secret).unwrap()),

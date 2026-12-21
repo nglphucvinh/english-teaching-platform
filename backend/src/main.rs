@@ -14,6 +14,7 @@ mod lessons;
 mod materials;
 mod profiles;
 mod progress;
+mod transcription;
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
@@ -38,6 +39,7 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 #[derive(Clone)]
 struct AppState {
+    transcriber: Option<transcription::Provider>,
     database: PgPool,
     jwt_keys: Arc<JwtKeys>,
     materials: materials::Storage,
@@ -519,6 +521,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return accounts::bootstrap(&database, &args).await;
     };
     let app_state = AppState {
+        transcriber: transcription::Provider::from_env()?,
         materials: materials::Storage::from_env()?,
         database,
         jwt_keys: Arc::new(jwt_keys),
@@ -572,6 +575,10 @@ fn router(app_state: AppState) -> Router {
         .route(
             "/api/courses/{course_id}/assignments/{assignment}/attempts/{attempt}",
             axum::routing::patch(assignments::review),
+        )
+        .route(
+            "/api/courses/{course_id}/assignments/{assignment}/attempts/{attempt}/transcript",
+            post(transcription::generate),
         )
         .route(
             "/api/courses/{course_id}/assignment-files",

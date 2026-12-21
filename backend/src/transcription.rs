@@ -1,0 +1,225 @@
+use super::*;
+use accounts::database_error;
+use reqwest::{Client, multipart};
+use std::time::Duration;
+use tokio::sync::Semaphore;
+
+const ENDPOINT: &str = "https://api.openai.com/v1/audio/transcriptions";
+const UNAVAILABLE: StatusCode = StatusCode::SERVICE_UNAVAILABLE;
+
+#[derive(Clone)]
+pub(super) struct Provider {
+    client: Client,
+    endpoint: String,
+    key: Arc<str>,
+    slots: Arc<Semaphore>,
+}
+
+#[derive(Deserialize)]
+struct Draft {
+    text: String,
+}
+
+impl Provider {
+    pub(super) fn from_env() -> Result<Option<Self>, reqwest::Error> {
+        let key = std::env::var("OPENAI_API_KEY").unwrap_or_default();
+        if key.trim().is_empty() {
+            return Ok(None);
+        }
+        Self::new(ENDPOINT, key.trim()).map(Some)
+    }
+
+    fn new(endpoint: &str, key: &str) -> Result<Self, reqwest::Error> {
+        Ok(Self {
+            client: Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(90))
+                .build()?,
+            endpoint: endpoint.into(),
+            key: key.into(),
+            slots: Arc::new(Semaphore::new(2)),
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn local(addr: SocketAddr) -> Self {
+        Self::new(
+            &format!("http://{addr}/v1/audio/transcriptions"),
+            "test-key",
+        )
+        .unwrap()
+    }
+
+    async fn transcribe(&self, audio: Vec<u8>, filename: &str) -> Result<String, StatusCode> {
+        let ext = filename
+            .rsplit_once('.')
+            .ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?
+            .1
+            .to_ascii_lowercase();
+        let mime = match ext.as_str() {
+            "wav" => "audio/wav",
+            "mp3" => "audio/mpeg",
+            "webm" => "audio/webm",
+            "m4a" => "audio/mp4",
+            _ => return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE),
+        };
+        // Avoid sending student names, the original filename or assignment metadata.
+        let part = multipart::Part::bytes(audio)
+            .file_name(format!("recording.{ext}"))
+            .mime_str(mime)
+            .map_err(|_| UNAVAILABLE)?;
+        let form = multipart::Form::new()
+            .text("model", "gpt-transcribe")
+            .part("file", part);
+        let result = self
+            .client
+            .post(&self.endpoint)
+            .bearer_auth(&*self.key)
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+        if !result.status().is_success() {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        let draft = result
+            .json::<Draft>()
+            .await
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+        let text = draft.text.trim();
+        if text.is_empty() || text.contains('\0') || text.chars().count() > 50000 {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        Ok(text.to_owned())
+    }
+}
+
+#[derive(FromRow)]
+struct Source {
+    object_key: String,
+    filename: String,
+    size_bytes: i64,
+    draft_transcript: Option<String>,
+    busy: bool,
+    enrollment_version: i64,
+}
+
+#[derive(Clone, Copy)]
+struct Attempt {
+    course: i64,
+    assignment: i64,
+    id: i64,
+}
+
+impl Attempt {
+    async fn open<'a>(
+        self,
+        pool: &'a PgPool,
+        user: &AuthenticatedUser,
+    ) -> Result<(courses::Tx<'a>, Source), StatusCode> {
+        let mut tx = courses::access(pool, user, self.course, true, false).await?;
+        let source = sqlx::query_as(
+            "SELECT f.object_key,f.filename,f.size_bytes,t.draft_transcript,e.version AS enrollment_version,
+                COALESCE(t.draft_started_at>clock_timestamp()-INTERVAL '3 minutes',false) AS busy
+             FROM assignment_attempts t JOIN assignments a ON a.id=t.assignment_id
+             JOIN assignment_files f ON f.id=t.file_id
+             JOIN enrollments e ON e.course_id=t.course_id AND e.student_id=t.student_id
+             JOIN app_users u ON u.id=t.student_id
+             WHERE t.course_id=$1 AND t.assignment_id=$2 AND t.id=$3 AND a.speaking
+             AND t.allow_transcription AND t.reviewed_at IS NULL AND e.status='active' AND u.is_active
+             FOR SHARE OF e,u FOR UPDATE OF t",
+        )
+        .bind(self.course)
+        .bind(self.assignment)
+        .bind(self.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(database_error)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+        Ok((tx, source))
+    }
+
+    async fn run(
+        self,
+        state: AppState,
+        user: AuthenticatedUser,
+    ) -> Result<Json<String>, StatusCode> {
+        let (mut tx, source) = self.open(&state.database, &user).await?;
+        if let Some(text) = source.draft_transcript {
+            return Ok(Json(text));
+        }
+        if source.busy {
+            return Err(StatusCode::CONFLICT);
+        }
+        let provider = state.transcriber.as_ref().ok_or(UNAVAILABLE)?;
+        let _slot = provider.slots.try_acquire().map_err(|_| UNAVAILABLE)?;
+        // Commit a recoverable reservation before object storage and external I/O.
+        let generation: i64 = sqlx::query_scalar(
+            "UPDATE assignment_attempts SET draft_generation=draft_generation+1,
+             draft_started_at=clock_timestamp() WHERE id=$1 RETURNING draft_generation",
+        )
+        .bind(self.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        tx.commit().await.map_err(database_error)?;
+
+        let result = async {
+            let audio = state
+                .materials
+                .recording(source.object_key, source.size_bytes)
+                .await?;
+            // The teacher may have signed out, or the roster may have changed during download.
+            let (tx, current) = self.open(&state.database, &user).await?;
+            if current.enrollment_version != source.enrollment_version {
+                return Err(StatusCode::CONFLICT);
+            }
+            tx.commit().await.map_err(database_error)?;
+            let text = provider.transcribe(audio, &source.filename).await?;
+            let (mut tx, current) = self.open(&state.database, &user).await?;
+            if current.enrollment_version != source.enrollment_version {
+                return Err(StatusCode::CONFLICT);
+            }
+            let saved = sqlx::query(
+                "UPDATE assignment_attempts SET draft_transcript=$3,draft_started_at=NULL
+                 WHERE id=$1 AND draft_generation=$2 AND draft_started_at IS NOT NULL",
+            )
+            .bind(self.id)
+            .bind(generation)
+            .bind(&text)
+            .execute(&mut *tx)
+            .await
+            .map_err(database_error)?;
+            if saved.rows_affected() != 1 {
+                return Err(StatusCode::CONFLICT);
+            }
+            tx.commit().await.map_err(database_error)?;
+            Ok(Json(text))
+        }
+        .await;
+        if result.is_err() {
+            sqlx::query("UPDATE assignment_attempts SET draft_started_at=NULL WHERE id=$1 AND draft_generation=$2")
+                .bind(self.id).bind(generation).execute(&state.database).await.map_err(database_error)?;
+        }
+        result
+    }
+}
+
+pub(super) async fn generate(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path((course, assignment, id)): Path<(i64, i64, i64)>,
+) -> Result<Json<String>, StatusCode> {
+    require_role(&user, "teacher")?;
+    // Finish saving a paid result even if the browser closes before the reply.
+    tokio::spawn(
+        Attempt {
+            course,
+            assignment,
+            id,
+        }
+        .run(state, user),
+    )
+    .await
+    .map_err(|_| UNAVAILABLE)?
+}

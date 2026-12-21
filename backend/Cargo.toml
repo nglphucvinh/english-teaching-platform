@@ -10,6 +10,7 @@ axum = "0.8"
 dotenvy = "0.15"
 getrandom = { version = "0.4", features = ["sys_rng"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "multipart"] }
 rand_core = "0.10"
 object_store = { version = "0.14", features = ["aws"] }
 futures-util = "0.3"

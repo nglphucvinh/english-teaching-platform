@@ -23,6 +23,8 @@ pub(super) struct Assignment {
     resource: Option<serde_json::Value>,
     pending: i64,
     latest: Option<String>,
+    speaking: bool,
+    transcription_enabled: bool,
 }
 
 pub(super) async fn list(
@@ -33,7 +35,7 @@ pub(super) async fn list(
     let mut tx = access(&state.database, &user, course, false, false).await?;
     let teacher = user.role == "teacher";
     let items = sqlx::query_as(
-        "SELECT a.id,a.title,a.instructions,extract(epoch FROM a.due_at)::bigint AS due_at,
+        "SELECT a.id,a.title,a.instructions,a.speaking,$4::boolean AS transcription_enabled,extract(epoch FROM a.due_at)::bigint AS due_at,
             CASE WHEN $2 THEN u.display_name || ' · ' || u.email END AS recipient,
             CASE WHEN f.id IS NOT NULL THEN jsonb_build_object('id',f.id,'filename',f.filename,
               'size_bytes',f.size_bytes) END AS resource,
@@ -52,6 +54,7 @@ pub(super) async fn list(
     .bind(course)
     .bind(teacher)
     .bind(user.id)
+    .bind(state.transcriber.is_some())
     .fetch_all(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -67,6 +70,8 @@ pub(super) struct Task {
     student_id: Option<i64>,
     due_at: i64,
     resource_id: Option<i64>,
+    #[serde(default)]
+    speaking: bool,
 }
 
 pub(super) async fn create(
@@ -86,7 +91,7 @@ pub(super) async fn create(
     let mut tx = access(&state.database, &user, course, true, true).await?;
     let prior: Option<(i64, bool)> = sqlx::query_as(
         "SELECT id,title=$3 AND instructions=$4 AND student_id IS NOT DISTINCT FROM $5
-         AND due_at=to_timestamp($6) AND resource_id IS NOT DISTINCT FROM $7 FROM assignments
+         AND due_at=to_timestamp($6) AND resource_id IS NOT DISTINCT FROM $7 AND speaking=$8 FROM assignments
          WHERE course_id=$1 AND creation_key=$2",
     )
     .bind(course)
@@ -96,6 +101,7 @@ pub(super) async fn create(
     .bind(task.student_id)
     .bind(task.due_at as f64)
     .bind(task.resource_id)
+    .bind(task.speaking)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -121,10 +127,10 @@ pub(super) async fn create(
     }
     files::link(&mut tx, user.id, course, None, task.resource_id).await?;
     let id=sqlx::query_scalar(
-        "INSERT INTO assignments(course_id,student_id,title,instructions,due_at,resource_id,creation_key,teacher_id)
-         SELECT $1,$2,$3,$4,to_timestamp($5),$6,$7,$8 WHERE to_timestamp($5)>clock_timestamp() RETURNING id"
+        "INSERT INTO assignments(course_id,student_id,title,instructions,due_at,resource_id,creation_key,teacher_id,speaking)
+         SELECT $1,$2,$3,$4,to_timestamp($5),$6,$7,$8,$9 WHERE to_timestamp($5)>clock_timestamp() RETURNING id"
     ).bind(course).bind(task.student_id).bind(title).bind(instructions)
-    .bind(task.due_at as f64).bind(task.resource_id).bind(key).bind(user.id)
+    .bind(task.due_at as f64).bind(task.resource_id).bind(key).bind(user.id).bind(task.speaking)
     .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
     tx.commit().await.map_err(database_error)?;
     Ok((StatusCode::CREATED, Json(id)))
@@ -143,6 +149,10 @@ pub(super) struct Attempt {
     score: Option<i32>,
     revision_requested: bool,
     reviewed_at: Option<i64>,
+    allow_transcription: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    draft_transcript: Option<String>,
+    transcript: Option<String>,
 }
 
 async fn visible(
@@ -150,9 +160,9 @@ async fn visible(
     course: i64,
     assignment: i64,
     student: Option<i64>,
-) -> Result<(), StatusCode> {
-    sqlx::query(
-        "SELECT 1 FROM assignments WHERE course_id=$1 AND id=$2
+) -> Result<bool, StatusCode> {
+    sqlx::query_scalar(
+        "SELECT speaking FROM assignments WHERE course_id=$1 AND id=$2
         AND ($3::bigint IS NULL OR student_id IS NULL OR student_id=$3)",
     )
     .bind(course)
@@ -161,8 +171,7 @@ async fn visible(
     .fetch_optional(conn)
     .await
     .map_err(database_error)?
-    .ok_or(StatusCode::NOT_FOUND)?;
-    Ok(())
+    .ok_or(StatusCode::NOT_FOUND)
 }
 
 pub(super) async fn attempts(
@@ -178,6 +187,8 @@ pub(super) async fn attempts(
             t.answer,extract(epoch FROM t.submitted_at)::bigint AS submitted_at,t.submitted_at>a.due_at AS late,
             CASE WHEN f.id IS NOT NULL THEN jsonb_build_object('id',f.id,'filename',f.filename,
               'size_bytes',f.size_bytes) END AS file,
+            t.allow_transcription,t.transcript,
+            CASE WHEN $2 IS NULL THEN t.draft_transcript END AS draft_transcript,
             t.feedback,t.score,t.revision_requested,extract(epoch FROM t.reviewed_at)::bigint AS reviewed_at
          FROM assignment_attempts t JOIN assignments a ON a.id=t.assignment_id
          JOIN app_users u ON u.id=t.student_id LEFT JOIN assignment_files f ON f.id=t.file_id
@@ -195,6 +206,8 @@ pub(super) struct Submission {
     #[serde(default)]
     answer: String,
     file_id: Option<i64>,
+    #[serde(default)]
+    allow_transcription: bool,
 }
 
 pub(super) async fn submit(
@@ -210,8 +223,8 @@ pub(super) async fn submit(
         text_field(&input.answer, 20000)?
     };
     let mut tx = access(&state.database, &user, course, true, false).await?;
-    let audience: i64 = sqlx::query_scalar(
-        "SELECT audience FROM assignments WHERE id=$1 AND course_id=$2
+    let (audience, speaking): (i64, bool) = sqlx::query_as(
+        "SELECT audience,speaking FROM assignments WHERE id=$1 AND course_id=$2
          AND (student_id IS NULL OR student_id=$3) FOR KEY SHARE",
     )
     .bind(assignment)
@@ -221,6 +234,9 @@ pub(super) async fn submit(
     .await
     .map_err(database_error)?
     .ok_or(StatusCode::NOT_FOUND)?;
+    if (speaking && input.file_id.is_none()) || (!speaking && input.allow_transcription) {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     // A first attempt has no row to lock. Contend only with retries from
     // this student, leaving the rest of the class free to submit.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
@@ -229,7 +245,7 @@ pub(super) async fn submit(
         .await
         .map_err(database_error)?;
     let latest: Option<(i64, i32, bool, bool)> = sqlx::query_as(
-        "SELECT id,attempt,revision_requested,answer=$3 AND file_id IS NOT DISTINCT FROM $4
+        "SELECT id,attempt,revision_requested,answer=$3 AND file_id IS NOT DISTINCT FROM $4 AND allow_transcription=$5
          FROM assignment_attempts WHERE assignment_id=$1 AND student_id=$2
          ORDER BY attempt DESC LIMIT 1 FOR UPDATE",
     )
@@ -237,6 +253,7 @@ pub(super) async fn submit(
     .bind(user.id)
     .bind(answer)
     .bind(input.file_id)
+    .bind(input.allow_transcription)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -248,8 +265,8 @@ pub(super) async fn submit(
     }
     files::link(&mut tx, user.id, course, Some(assignment), input.file_id).await?;
     let id = sqlx::query_scalar(
-        "INSERT INTO assignment_attempts(assignment_id,student_id,attempt,answer,file_id,course_id,audience)
-         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id",
+        "INSERT INTO assignment_attempts(assignment_id,student_id,attempt,answer,file_id,course_id,audience,allow_transcription)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
     )
     .bind(assignment)
     .bind(user.id)
@@ -258,6 +275,7 @@ pub(super) async fn submit(
     .bind(input.file_id)
     .bind(course)
     .bind(audience)
+    .bind(input.allow_transcription)
     .fetch_one(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -268,6 +286,7 @@ pub(super) async fn submit(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Review {
+    transcript: Option<String>,
     feedback: String,
     score: Option<i32>,
     revision_requested: bool,
@@ -285,10 +304,19 @@ pub(super) async fn review(
         return Err(StatusCode::BAD_REQUEST);
     }
     let mut tx = access(&state.database, &user, course, true, false).await?;
-    visible(&mut tx, course, assignment, None).await?;
+    let speaking = visible(&mut tx, course, assignment, None).await?;
+    let transcript = input
+        .transcript
+        .as_deref()
+        .map(|v| text_field(v, 50000))
+        .transpose()?;
+    if !speaking && transcript.is_some() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let saved = sqlx::query(
         "UPDATE assignment_attempts SET feedback=$3,score=$4,
-        revision_requested=$5,reviewed_at=clock_timestamp()
+        revision_requested=$5,reviewed_at=clock_timestamp(),transcript=$6,
+        draft_transcript=NULL,draft_started_at=NULL
         WHERE assignment_id=$1 AND id=$2 AND reviewed_at IS NULL",
     )
     .bind(assignment)
@@ -296,6 +324,7 @@ pub(super) async fn review(
     .bind(feedback)
     .bind(input.score)
     .bind(input.revision_requested)
+    .bind(transcript)
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;

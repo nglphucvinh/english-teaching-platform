@@ -22,3 +22,11 @@
     .assignments input { appearance: none; }
     .assignments input[type="checkbox"] { appearance: auto; }
 }
+.audio-input, .transcript-editor { display: grid; gap: 10px; padding: 14px; background: white; border: 1px solid #dbe3ee; border-radius: 12px; min-width: 0; }
+.audio-input > strong, .transcript-editor > strong { color: #115e59; }
+.audio-input button, .transcript-editor button { justify-self: start; }
+.audio-input small, .transcript-editor small { line-height: 1.5; }
+.assignments audio { display: block; width: 100%; min-width: 0; margin: 6px 0; }
+.assignments .toggle input { flex-shrink: 0; }
+.assignments .audio-player { margin: 12px 0; }
+.assignments .audio-input, .assignments .transcript-editor { grid-template-columns: minmax(0, 1fr); }

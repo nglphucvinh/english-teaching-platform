@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**In progress — Step 15, attendance and progress reports.**
+**In progress — Step 16, speaking homework and transcript review.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -117,16 +117,26 @@ Merged in [PR #28](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 15 — Attendance and progress reports
 
-Tracked in [PR #29](https://github.com/nglphucvinh/english-teaching-platform/pull/29). Check off after merge.
+Merged in [PR #29](https://github.com/nglphucvinh/english-teaching-platform/pull/29) on 21 December 2026.
 
-- [ ] Let teachers and administrators record and correct attendance for class and individual calendar occurrences.
-- [ ] Show students their own attendance, lesson progress, vocabulary, homework, skill results, feedback and IELTS goals.
-- [ ] Give teachers class summaries, attendance trends, individual reports and areas for follow-up.
-- [ ] Verify privacy, enrollment removal, conflicting edits and report calculations.
+- [x] Let teachers and administrators record and correct attendance for class and individual calendar occurrences.
+- [x] Show students their own attendance, lesson progress, vocabulary, homework, skill results, feedback and IELTS goals.
+- [x] Give teachers class summaries, attendance trends, individual reports and areas for follow-up.
+- [x] Verify privacy, enrollment removal, conflicting edits and report calculations.
 
 ## Medium priority
 
-- [ ] **Step 16 — Speaking homework.** Accept audio uploads and generate draft transcripts for teacher review and correction.
+### Step 16 — Speaking homework and transcript review
+
+Tracked in [PR #30](https://github.com/nglphucvinh/english-teaching-platform/pull/30). Check off after merge.
+
+- [ ] Let teachers assign speaking homework and students record or upload audio, preview it and submit corrections.
+- [ ] Provide private playback for the student and course teacher.
+- [ ] Generate optional draft transcripts for teacher review and share only teacher-approved text with feedback.
+- [ ] Verify privacy, retry behavior, provider failures and manual review without an API key.
+
+### Upcoming steps
+
 - [ ] **Step 17 — Communication.** Add notifications and messaging for teachers and students.
 
 ### Step 18 — Production deployment
@@ -137,6 +147,7 @@ Tracked in [PR #29](https://github.com/nglphucvinh/english-teaching-platform/pul
 - [ ] Implement direct multipart uploads with short-lived, server-signed part URLs and CORS limited to the production origin. Enforce ownership, version, quota and file checks before linking each upload. Keep downloads behind the authenticated API.
 - [ ] Test a deck larger than 100 MB, interrupted uploads, authorized downloads and access revocation against R2. Verify the 200 MiB upload limit and per-course quotas.
 - [ ] Configure incomplete multipart cleanup, usage and cost alerts, and a coordinated database and object backup. Test a restore before launch.
+- [ ] Decide retention and deletion periods for speaking recordings and transcripts. Verify playback and microphone access over HTTPS, then test approved sample audio with the [optional transcription service](README.md#speaking-api-and-deployment) and usage alerts.
 
 ## Deferred performance work
 

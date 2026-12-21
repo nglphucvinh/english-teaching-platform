@@ -13,16 +13,14 @@ async fn check<'a>(
     course: i64,
     assignment: Option<i64>,
     exclusive: bool,
-) -> Result<Tx<'a>, StatusCode> {
+) -> Result<(Tx<'a>, bool), StatusCode> {
     let mut tx = access(pool, user, course, true, exclusive).await?;
-    match (user.role.as_str(), assignment) {
-        ("teacher", None) => (),
-        ("student", Some(id)) => {
-            visible(&mut tx, course, id, Some(user.id)).await?;
-        }
+    let speaking = match (user.role.as_str(), assignment) {
+        ("teacher", None) => false,
+        ("student", Some(id)) => visible(&mut tx, course, id, Some(user.id)).await?,
         _ => return Err(StatusCode::FORBIDDEN),
-    }
-    Ok(tx)
+    };
+    Ok((tx, speaking))
 }
 
 pub(crate) async fn upload(
@@ -34,11 +32,8 @@ pub(crate) async fn upload(
     body: Body,
 ) -> Result<(StatusCode, Json<i64>), StatusCode> {
     let assignment = input.assignment_id;
-    check(&state.database, &user, course, assignment, false)
-        .await?
-        .commit()
-        .await
-        .map_err(database_error)?;
+    let (initial, speaking) = check(&state.database, &user, course, assignment, false).await?;
+    initial.commit().await.map_err(database_error)?;
     let upload_key = creation_key(&headers)?.to_owned();
     let materials::Incoming {
         digest,
@@ -46,8 +41,18 @@ pub(crate) async fn upload(
         filename,
         size,
         slot,
-    } = materials::incoming(&state, headers, body, true).await?;
-    let mut tx = check(&state.database, &user, course, assignment, true).await?;
+    } = materials::incoming(
+        &state,
+        headers,
+        body,
+        if speaking {
+            materials::UploadKind::Speaking
+        } else {
+            materials::UploadKind::Homework
+        },
+    )
+    .await?;
+    let (mut tx, _) = check(&state.database, &user, course, assignment, true).await?;
     // The course lock protects this lookup and quota reservation. An in-flight
     // copy is retryable, and a completed copy consumes no additional quota.
     let prior: Option<(i64, bool, Option<String>)> = sqlx::query_as(
@@ -120,7 +125,7 @@ pub(crate) async fn upload(
                 .bind(key.as_ref()).execute(&state.database).await.map_err(database_error)?;
             return Err(error);
         }
-        let mut tx=check(&state.database,&user,course,assignment,false).await?;
+        let (mut tx,_)=check(&state.database,&user,course,assignment,false).await?;
         let id=sqlx::query_scalar(
             "UPDATE material_cleanup SET filename=$2,delete_after=NOW()+INTERVAL '1 hour'
              WHERE object_key=$1 AND NOT claimed RETURNING upload_id"

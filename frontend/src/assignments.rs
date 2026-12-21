@@ -6,6 +6,9 @@ use lessons::{Download, Material};
 use serde_json::{Value, json};
 use web_sys::HtmlInputElement;
 
+#[path = "speaking.rs"]
+mod speaking;
+
 #[derive(Clone, Deserialize)]
 struct Task {
     id: i64,
@@ -16,6 +19,8 @@ struct Task {
     resource: Option<Material>,
     pending: i64,
     latest: Option<String>,
+    speaking: bool,
+    transcription_enabled: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -31,6 +36,9 @@ struct Attempt {
     score: Option<i32>,
     revision_requested: bool,
     reviewed_at: Option<i64>,
+    allow_transcription: bool,
+    draft_transcript: Option<String>,
+    transcript: Option<String>,
 }
 
 pub(super) fn local_time(seconds: i64) -> String {
@@ -208,7 +216,7 @@ pub(super) fn Assignments(api: Api, course: i64, teacher: bool, active: bool) ->
             <Show when=move ||panel.tasks.with(|tasks|tasks.as_ref().is_some_and(Vec::is_empty))>
                 <p class="empty-state">"No assignments yet."</p>
             </Show>
-            <For each=move ||panel.tasks.get().unwrap_or_default() key=|t|(t.id,t.latest.clone(),t.recipient.clone())
+            <For each=move ||panel.tasks.get().unwrap_or_default() key=|t|(t.id,t.latest.clone(),t.recipient.clone(),t.transcription_enabled)
                 children=move |task|view!{<TaskCard panel=panel task=task />} />
         </section>
     }
@@ -217,6 +225,8 @@ pub(super) fn Assignments(api: Api, course: i64, teacher: bool, active: bool) ->
 #[component]
 fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
     let id = task.id;
+    let speaking = task.speaking;
+    let enabled = task.transcription_enabled;
     let open = move || panel.selected.get() == Some(id);
     let status = move || {
         if panel.teacher {
@@ -258,6 +268,7 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
                     if open(){panel.selected.set(None);}else{panel.refresh(Some(id));}
                 }>
                 <span class="task-title">{task.title}</span>
+                {speaking.then(||view!{<span class="course-status">"Speaking"</span>})}
                 <span class="course-status">{status}</span>
                 <span class="task-date">{format!("Due {deadline}")}<strong>{reminder}</strong></span>
                 {panel.teacher.then(||view!{<span class="task-date">{task.recipient.unwrap_or_else(||"Whole class".into())}</span>})}
@@ -272,7 +283,7 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
                                 None=>Some(1),
                                 Some(last) if last.revision_requested=>last.attempt.checked_add(1),
                                 _=>None,
-                            }) key=|n|*n children=move|attempt|view!{<Answer panel=panel id=id attempt=attempt />} />
+                            }) key=|n|*n children=move|attempt|view!{<Answer panel=panel id=id attempt=attempt speaking=speaking enabled=enabled />} />
                         })}
                         <Show when=move ||panel.attempts.with(|a|a.as_ref().is_some_and(Vec::is_empty))>
                             {panel.teacher.then(||view!{<p>"No submissions yet."</p>})}
@@ -280,8 +291,8 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
                         <Show when=move ||panel.attempts.with(|a|a.as_ref().is_some_and(|v|!v.is_empty()))>
                             <h4>{if panel.teacher {"Submissions"}else{"Submission history"}}</h4>
                         </Show>
-                        <For each=move ||panel.attempts.get().unwrap_or_default() key=|a|(a.id,a.reviewed_at)
-                            children=move |item|view!{<AttemptCard panel=panel id=id item=item />} />
+                        <For each=move ||panel.attempts.get().unwrap_or_default() key=|a|(a.id,a.reviewed_at,a.draft_transcript.is_some())
+                            children=move |item|view!{<AttemptCard panel=panel id=id item=item speaking=speaking enabled=enabled />} />
                     </Show>
                 </Show>
             </div>
@@ -295,6 +306,7 @@ struct Attachment {
     input: NodeRef<leptos::html::Input>,
     uploaded: RwSignal<Option<i64>>,
     key: RwSignal<Option<String>>,
+    audio: RwSignal<Option<web_sys::File>, LocalStorage>,
 }
 
 impl Attachment {
@@ -303,13 +315,16 @@ impl Attachment {
             input: NodeRef::new(),
             uploaded: RwSignal::new(None),
             key: RwSignal::new(None),
+            audio: RwSignal::new_local(None),
         }
     }
     fn file(self) -> Option<web_sys::File> {
-        self.input
-            .get_untracked()
-            .and_then(|e: HtmlInputElement| e.files())
-            .and_then(|files| files.get(0))
+        self.audio.get_untracked().or_else(|| {
+            self.input
+                .get_untracked()
+                .and_then(|e: HtmlInputElement| e.files())
+                .and_then(|files| files.get(0))
+        })
     }
     async fn stage(self, panel: Panel, id: Option<i64>) -> Result<Option<i64>, &'static str> {
         if let Some(saved) = self.uploaded.get_untracked() {
@@ -387,6 +402,7 @@ fn TaskEditor(panel: Panel) -> impl IntoView {
     let title = RwSignal::new(String::new());
     let instructions = RwSignal::new(String::new());
     let due = RwSignal::new(String::new());
+    let speaking = RwSignal::new(false);
     let key = window().crypto().ok().map(|c| c.random_uuid());
     let file = Attachment::new();
     spawn_local(async move {
@@ -432,7 +448,7 @@ fn TaskEditor(panel: Panel) -> impl IntoView {
             return;
         }
         let data = json!({"title":title.get_untracked(),"instructions":instructions.get_untracked(),
-            "due_at":(timestamp/1000.0) as i64,"student_id":student_id});
+            "due_at":(timestamp/1000.0) as i64,"student_id":student_id,"speaking":speaking.get_untracked()});
         panel.save(
             Request::post(&panel.url()).header("Idempotency-Key", key),
             data,
@@ -458,6 +474,7 @@ fn TaskEditor(panel: Panel) -> impl IntoView {
                     </select>
                 </label>
                 <label>"Due date and time (local)"<input type="datetime-local" required on:input=move|e|due.set(event_target_value(&e)) /></label>
+                <label class="toggle"><input type="checkbox" on:change=move|e|speaking.set(event_target_checked(&e)) />"Speaking homework (audio required)"</label>
                 <FileField file=file label="Resource (optional)" />
                 <div class="course-actions">
                     <button class="primary-button">"Assign work"</button>
@@ -469,18 +486,24 @@ fn TaskEditor(panel: Panel) -> impl IntoView {
 }
 
 #[component]
-fn Answer(panel: Panel, id: i64, attempt: i32) -> impl IntoView {
+fn Answer(panel: Panel, id: i64, attempt: i32, speaking: bool, enabled: bool) -> impl IntoView {
+    let consent = RwSignal::new(false);
+    let recording = RwSignal::new(false);
     let answer = RwSignal::new(String::new());
     let file = Attachment::new();
     let submit = move |e: SubmitEvent| {
         e.prevent_default();
+        if speaking && (recording.get_untracked() || file.audio.get_untracked().is_none()) {
+            panel.error.set("Record or choose an audio file first.");
+            return;
+        }
         if answer.with_untracked(|a| a.trim().is_empty()) && file.file().is_none() {
             panel.error.set("Write an answer or attach a file.");
             return;
         }
         panel.save(
             Request::post(&panel.history(id)),
-            json!({"attempt":attempt,"answer":answer.get_untracked()}),
+            json!({"attempt":attempt,"answer":answer.get_untracked(),"allow_transcription":consent.get_untracked()}),
             Some(file),
             Some(id),
             "Work submitted.",
@@ -490,15 +513,35 @@ fn Answer(panel: Panel, id: i64, attempt: i32) -> impl IntoView {
         <form on:submit=submit>
             <fieldset class="account-form" disabled=move || panel.busy.get()>
                 <label>"Your answer"<textarea rows="5" maxlength="20000" on:input=move|e|answer.set(event_target_value(&e)) /></label>
-                <FileField file=file label="Your file (optional)" />
-                <button class="primary-button">{if attempt==1 {"Submit work"}else{"Submit correction"}}</button>
+                {if speaking{
+                    view!{
+                        <speaking::AudioInput file=file recording=recording consent=consent />
+                        {enabled.then(||view!{
+                            <label class="toggle"><input type="checkbox" prop:checked=move||consent.get() disabled=move||file.audio.with(Option::is_none) on:change=move|e|consent.set(event_target_checked(&e)) />
+                                "Allow my teacher to send this recording to OpenAI for a draft transcript (optional)."</label>
+                            <small>"You can submit without transcription. Your teacher reviews and grades your work."</small>
+                        })}
+                    }.into_any()
+                }else{view!{<FileField file=file label="Your file (optional)" />}.into_any()}}
+                <button class="primary-button" disabled=move||recording.get()>{if attempt==1 {"Submit work"}else{"Submit correction"}}</button>
             </fieldset>
         </form>
     }
 }
 
 #[component]
-fn AttemptCard(panel: Panel, id: i64, item: Attempt) -> impl IntoView {
+fn AttemptCard(
+    panel: Panel,
+    id: i64,
+    item: Attempt,
+    speaking: bool,
+    enabled: bool,
+) -> impl IntoView {
+    let transcript = RwSignal::new(item.draft_transcript.clone().unwrap_or_default());
+    let include = RwSignal::new(false);
+    let generating = RwSignal::new(false);
+    let allowed = item.allow_transcription;
+    let has_draft = item.draft_transcript.is_some();
     let feedback = RwSignal::new(String::new());
     let score = RwSignal::new(String::new());
     let revision = RwSignal::new(false);
@@ -515,7 +558,17 @@ fn AttemptCard(panel: Panel, id: i64, item: Attempt) -> impl IntoView {
                 }
             },
         };
-        let data = json!({"feedback":feedback.get_untracked(),"score":points,"revision_requested":revision.get_untracked()});
+        if generating.get_untracked() {
+            return;
+        }
+        let reviewed = include.get_untracked().then(|| transcript.get_untracked());
+        if reviewed.as_ref().is_some_and(|text| text.trim().is_empty()) {
+            panel
+                .error
+                .set("Enter a reviewed transcript or uncheck the sharing option.");
+            return;
+        }
+        let data = json!({"transcript":reviewed,"feedback":feedback.get_untracked(),"score":points,"revision_requested":revision.get_untracked()});
         panel.save(
             Request::patch(&format!("{}/{attempt}", panel.history(id))),
             data,
@@ -529,7 +582,13 @@ fn AttemptCard(panel: Panel, id: i64, item: Attempt) -> impl IntoView {
             {item.student.map(|name|view!{<strong>{name}</strong>})}
             <p class="task-date">{format!("Attempt {} · {}{}",item.attempt,local_time(item.submitted_at),if item.late{" · Late"}else{""})}</p>
             <p class="task-copy">{item.answer}</p>
-            {item.file.map(|file|view!{<Download file=file api=panel.api assignment_course=panel.course />})}
+            {item.file.map(|file|view!{
+                {speaking.then(||view!{<speaking::Playback api=panel.api course=panel.course id=file.id />})}
+                <Download file=file api=panel.api assignment_course=panel.course />
+            })}
+            {item.transcript.map(|text|view!{
+                <strong>"Reviewed transcript"</strong><p class="task-copy">{text}</p>
+            })}
             {item.feedback.map(|comment|view!{
                 <div class="returned">
                     <strong>{if item.revision_requested {"Correction requested"} else {"Reviewed"}}</strong>
@@ -541,10 +600,14 @@ fn AttemptCard(panel: Panel, id: i64, item: Attempt) -> impl IntoView {
             {(panel.teacher && panel.active && item.reviewed_at.is_none()).then(||view!{
                 <form on:submit=review>
                     <fieldset class="account-form" disabled=move||panel.busy.get()>
+                        {speaking.then(||view!{
+                            <speaking::Transcript panel=panel id=id attempt=attempt allowed=allowed enabled=enabled has_draft=has_draft
+                                text=transcript include=include generating=generating />
+                        })}
                         <label>"Feedback"<textarea required maxlength="4000" rows="3" on:input=move|e|feedback.set(event_target_value(&e)) /></label>
                         <label>"Score out of 100 (optional)"<input type="number" min="0" max="100" step="1" on:input=move|e|score.set(event_target_value(&e)) /></label>
                         <label class="toggle"><input type="checkbox" on:change=move|e|revision.set(event_target_checked(&e)) />"Request correction"</label>
-                        <button class="primary-button">"Return feedback"</button>
+                        <button class="primary-button" disabled=move||generating.get()>"Return feedback"</button>
                     </fieldset>
                 </form>
             })}
