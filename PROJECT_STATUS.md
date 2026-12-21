@@ -2,10 +2,10 @@
 
 ## English Teaching Platform
 
-**Last updated:** 20 December 2026<br>
+**Last updated:** 21 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 11 is merged. Step 12 covers assignments, submissions and teacher feedback.
+**Current phase:** Step 13 covers the shared calendar. Step 12 is verified and awaiting merge confirmation.
 
 This document records the project decisions and implementation context established so far.
 
@@ -272,6 +272,8 @@ Migration 0013 adds versioned reviews and approved snapshots. Submission retries
 
 Step 12 is in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull/25) on `codex/assignments`. Migration 0014 adds assignments, private files and attempt history. The [assignment workflow](README.md#assignments-and-feedback) supports a whole class or one student, deadlines, late attempts, optional scores and teacher-requested corrections. Assignment uploads share private storage and the course budget with lessons. Calendar integration, speaking transcription and outbound notifications remain in Steps 13, 16 and 17.
 
+All 37 tests and CI passed on `f502e8b`. The browser workflow covered private file downloads, lost upload and submission responses, corrections and feedback history. The three Sourcery findings were addressed. Sourcery skipped re-review after reaching its limit.
+
 ## 8. Verification Completed
 
 The following checks have passed:
@@ -387,4 +389,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 12–18. Confirm the Step 12 merge before checking it off and starting Step 13, the calendar.
+Use the [implementation checklist](checklist.md) to track Steps 13–18. After the calendar merges, Step 14 covers assessment.

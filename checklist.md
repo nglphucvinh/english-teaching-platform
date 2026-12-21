@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**In progress — Step 12, assignments.**
+**In progress — Step 13, shared calendar.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -90,16 +90,22 @@ Merged in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 12 — Assignments
 
-Tracked in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull/25). Check off after merge.
+Verified in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull/25). Awaiting merge confirmation on GitHub.
 
 - [ ] Let teachers assign work to the whole class or one enrolled student with a deadline and an optional resource.
 - [ ] Let students see deadlines, submit text or files and track their own attempts.
 - [ ] Let teachers return comments and scores or request corrections. Preserve earlier submissions and feedback.
 - [ ] Verify private access, enrollment revocation, late work, retry safety and competing submissions or reviews.
 
+### Step 13 — Shared calendar
+
+- [ ] Show lessons, exams, mock exams, activities and assignment deadlines across enrolled courses.
+- [ ] Schedule class and individual events with locations, notes, reminders and optional Google Meet links for one-to-one lessons.
+- [ ] Support weekly lessons, rescheduling, cancellation and completion.
+- [ ] Verify private event visibility, enrollment removal, deadline synchronization and conflicting edits.
+
 ### Upcoming steps
 
-- [ ] **Step 13 — Calendar.** Schedule lessons, exams, mock exams and homework deadlines. Support Google Meet links for one-to-one lessons.
 - [ ] **Step 14 — Assessment.** Support IELTS exams, mock exams, quizzes and grading.
 - [ ] **Step 15 — Progress.** Track attendance and show progress reports on teacher and student dashboards.
 
