@@ -90,14 +90,16 @@ Merged in [PR #23](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 12 — Assignments
 
-Verified in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull/25). Awaiting merge confirmation on GitHub.
+Merged in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull/25) on 21 December 2026.
 
-- [ ] Let teachers assign work to the whole class or one enrolled student with a deadline and an optional resource.
-- [ ] Let students see deadlines, submit text or files and track their own attempts.
-- [ ] Let teachers return comments and scores or request corrections. Preserve earlier submissions and feedback.
-- [ ] Verify private access, enrollment revocation, late work, retry safety and competing submissions or reviews.
+- [x] Let teachers assign work to the whole class or one enrolled student with a deadline and an optional resource.
+- [x] Let students see deadlines, submit text or files and track their own attempts.
+- [x] Let teachers return comments and scores or request corrections. Preserve earlier submissions and feedback.
+- [x] Verify private access, enrollment revocation, late work, retry safety and competing submissions or reviews.
 
 ### Step 13 — Shared calendar
+
+Tracked in [PR #27](https://github.com/nglphucvinh/english-teaching-platform/pull/27). Check off after merge.
 
 - [ ] Show lessons, exams, mock exams, activities and assignment deadlines across enrolled courses.
 - [ ] Schedule class and individual events with locations, notes, reminders and optional Google Meet links for one-to-one lessons.

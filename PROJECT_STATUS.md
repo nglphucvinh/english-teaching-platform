@@ -5,7 +5,7 @@
 **Last updated:** 21 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 13 covers the shared calendar. Step 12 is verified and awaiting merge confirmation.
+**Current phase:** Step 12 is merged. Step 13 covers the shared calendar.
 
 This document records the project decisions and implementation context established so far.
 
@@ -270,13 +270,13 @@ Migration 0013 adds versioned reviews and approved snapshots. Submission retries
 
 ### 7.16 Assignments and feedback
 
-Step 12 is in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull/25) on `codex/assignments`. Migration 0014 adds assignments, private files and attempt history. The [assignment workflow](README.md#assignments-and-feedback) supports a whole class or one student, deadlines, late attempts, optional scores and teacher-requested corrections. Assignment uploads share private storage and the course budget with lessons. Calendar integration, speaking transcription and outbound notifications remain in Steps 13, 16 and 17.
+Step 12 merged in [PR #25](https://github.com/nglphucvinh/english-teaching-platform/pull/25) on 21 December 2026 (`3e10917`). Migration 0014 adds assignments, private files and attempt history. The [assignment workflow](README.md#assignments-and-feedback) supports a whole class or one student, deadlines, late attempts, optional scores and teacher-requested corrections. Assignment uploads share private storage and the course budget with lessons. Speaking transcription and outbound notifications remain in Steps 16 and 17.
 
 All 37 tests and CI passed on `f502e8b`. The browser workflow covered private file downloads, lost upload and submission responses, corrections and feedback history. The three Sourcery findings were addressed. Sourcery skipped re-review after reaching its limit.
 
 ### 7.17 Shared calendar
 
-Step 13 is on `codex/shared-calendar`. The [weekly calendar](README.md#shared-calendar) combines calendar occurrences from migration 0015 and read-only deadlines from Step 12. Teachers manage their own courses, administrators manage course schedules, and students see events through active enrollment. Google Meet links are restricted to individual lessons. Weekly series preserve local time and changes affect one occurrence. Reminders appear in the open calendar. Attendance and progress reporting remain in Step 15 and outbound notifications in Step 17.
+Step 13 is in [PR #27](https://github.com/nglphucvinh/english-teaching-platform/pull/27) on `codex/shared-calendar`. The [weekly calendar](README.md#shared-calendar) combines calendar occurrences from migration 0015 and read-only deadlines from Step 12. Teachers manage their own courses, administrators manage course schedules, and students see events through active enrollment. Google Meet links are restricted to individual lessons. Weekly series preserve local time and changes affect one occurrence. Reminders appear in the open calendar. Attendance and progress reporting remain in Step 15 and outbound notifications in Step 17.
 
 ## 8. Verification Completed
 
