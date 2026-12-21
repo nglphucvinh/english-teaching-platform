@@ -38,6 +38,7 @@ struct Event {
     status: String,
     version: i64,
     editable: bool,
+    attendance_available: bool,
     occurrence: i32,
     occurrences: i32,
 }
@@ -341,6 +342,7 @@ fn EventRow(planner: Planner, event: Event) -> impl IntoView {
     } else {
         event.course
     };
+    let attendance_open = RwSignal::new(false);
     let editable = event.editable;
     let id = event.id;
     let version = event.version;
@@ -362,7 +364,16 @@ fn EventRow(planner: Planner, event: Event) -> impl IntoView {
             <div class="event-controls">
                 <span class="course-status">{event.status.clone()}</span>
                 {editable.then(||view!{<Controls planner=planner id=id version=version start=start end=end.unwrap_or(start) />})}
+                {event.attendance_available.then(||view!{
+                    <button class="link-button" aria-expanded=move||attendance_open.get().to_string()
+                        on:click=move|_|attendance_open.update(|v| *v = !*v)>
+                        {move||if attendance_open.get(){"Close attendance"}else{"Attendance"}}
+                    </button>
+                })}
             </div>
+            <Show when=move||attendance_open.get()>
+                <attendance::Attendance api=planner.api id=id />
+            </Show>
         </article>
     }
 }

@@ -8,7 +8,7 @@ impl Class {
     fn files(&self) -> String {
         format!("/api/courses/{}/assignment-files", self.course)
     }
-    async fn assign(&self, task: Value, code: u16) -> Value {
+    pub(super) async fn assign(&self, task: Value, code: u16) -> Value {
         let r = self
             .client
             .raw(

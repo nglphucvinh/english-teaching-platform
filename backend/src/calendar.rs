@@ -34,6 +34,7 @@ struct Event {
     status: String,
     version: i64,
     editable: bool,
+    attendance_available: bool,
     occurrence: i32,
     occurrences: i32,
 }
@@ -84,7 +85,10 @@ pub(super) async fn list(
             s.location,s.notes,
             CASE WHEN c.status='active' AND e.status IN ('scheduled','rescheduled') THEN s.meet_url END AS meet_url,
             s.reminder_minutes,e.status,e.version,($1<>'student' AND c.status='active'
-                AND e.status IN ('scheduled','rescheduled')) AS editable,e.occurrence,s.occurrences
+                AND e.status IN ('scheduled','rescheduled')) AS editable,
+            ($1<>'student' AND c.status='active' AND e.status IN ('completed','cancelled')
+                AND s.kind IN ('lesson','exam','mock_exam','activity')) AS attendance_available,
+            e.occurrence,s.occurrences
          FROM visible c JOIN calendar_schedules s ON s.course_id=c.id
          JOIN calendar_events e ON e.schedule_id=s.id LEFT JOIN app_users u ON u.id=s.student_id
          WHERE ($1<>'student' OR s.student_id IS NULL OR s.student_id=$2)
@@ -98,7 +102,7 @@ pub(super) async fn list(
                 SELECT t.revision_requested FROM assignment_attempts t
                 WHERE t.assignment_id=a.id AND t.student_id=$2 ORDER BY t.attempt DESC LIMIT 1
             ), true) THEN 1440 END,
-            'due',0,false,1,1
+            'due',0,false,false,1,1
          FROM visible c JOIN assignments a ON a.course_id=c.id LEFT JOIN app_users u ON u.id=a.student_id
          WHERE ($1='teacher' OR ($1='student' AND (a.student_id IS NULL OR a.student_id=$2)))
            AND a.due_at>=to_timestamp($3) AND a.due_at<to_timestamp($4)
@@ -187,7 +191,7 @@ impl Schedule {
     }
 }
 
-fn manager(user: &AuthenticatedUser) -> Result<(), StatusCode> {
+pub(super) fn manager(user: &AuthenticatedUser) -> Result<(), StatusCode> {
     match user.role.as_str() {
         "teacher" | "admin" => Ok(()),
         _ => Err(StatusCode::FORBIDDEN),

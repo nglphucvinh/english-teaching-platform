@@ -5,7 +5,7 @@
 **Last updated:** 21 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 13 is merged. Step 14 covers IELTS assessments and grading.
+**Current phase:** Step 14 is merged. Step 15 covers attendance and progress reports.
 
 This document records the project decisions and implementation context established so far.
 
@@ -280,11 +280,17 @@ Step 13 merged in [PR #27](https://github.com/nglphucvinh/english-teaching-platf
 
 All 41 tests and GitHub CI passed after integrating the Step 12 merge. Chrome checks covered weekly scheduling across daylight-saving changes, private Meet links, homework deadlines and individual occurrence changes. Sourcery skipped the final review after reaching its monthly limit.
 
-### 7.18 Assessments and grading (Step 14 in progress)
+### 7.18 Assessments and grading
 
-[PR #28](https://github.com/nglphucvinh/english-teaching-platform/pull/28) on `codex/assessments` adds [assessment and grading workflows](README.md#assessments-and-grades) with migration 0016. Publication freezes the paper and opens a single attempt to each enrolled student. The server grades objective answers. Teachers grade rubric questions and can enter an indicative IELTS band. Speaking is assessed in person with text notes. Audio and transcription remain in Step 16. The calendar holds exam schedules separately.
+Step 14 merged in [PR #28](https://github.com/nglphucvinh/english-teaching-platform/pull/28) on 21 December 2026 (`7ba5bf4`). It adds [assessment and grading workflows](README.md#assessments-and-grades) with migration 0016. Publication freezes the paper and opens a single attempt to each enrolled student. The server grades objective answers. Teachers grade rubric questions and can enter an indicative IELTS band. Speaking is assessed in person with text notes. Audio and transcription remain in Step 16. The calendar holds exam schedules separately.
 
-All 45 local tests passed. Chrome checks covered a mixed mock exam, mobile submission, switching between two students, rubric grading and private grade history.
+All 45 tests and GitHub CI passed. Sourcery skipped the review after reaching its monthly limit. Chrome checks covered a mixed mock exam, mobile submission, switching between two students, rubric grading and private grade history.
+
+### 7.19 Attendance and progress reports (Step 15 in progress)
+
+[PR #29](https://github.com/nglphucvinh/english-teaching-platform/pull/29) on `codex/attendance-progress` adds [attendance and progress reports](README.md#attendance-and-progress-reports) with migration 0017. Teachers and administrators record attendance by calendar occurrence against the current active roster. Late arrivals count as attended. Excused absences, cancellations and unmarked entries are excluded. Students track lesson completion and private vocabulary. Class and personal reports use the latest homework attempts and points from graded assessments.
+
+All 51 local tests passed. Chrome checks covered teacher attendance, administrator corrections, class reports, two students' separate progress and mobile layouts. Keep Step 15 open until merge. Step 16 covers speaking homework.
 
 ## 8. Verification Completed
 
@@ -401,4 +407,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 14–18. After assessment merges, Step 15 covers attendance and progress reporting.
+Use the [implementation checklist](checklist.md) to track Steps 15–18. Step 15 builds on calendar occurrences, course enrollment, assignments and graded assessments.

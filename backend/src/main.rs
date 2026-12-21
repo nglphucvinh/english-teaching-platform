@@ -3,6 +3,7 @@ mod account_tests;
 mod accounts;
 mod assessments;
 mod assignments;
+mod attendance;
 mod calendar;
 #[cfg(test)]
 mod course_tests;
@@ -12,6 +13,7 @@ mod enrollments;
 mod lessons;
 mod materials;
 mod profiles;
+mod progress;
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
@@ -578,6 +580,15 @@ fn router(app_state: AppState) -> Router {
         .route(
             "/api/courses/{course_id}/assignment-files/{file}",
             get(assignments::files::download),
+        )
+        .route(
+            "/api/calendar/{id}/attendance",
+            get(attendance::list).patch(attendance::save),
+        )
+        .route("/api/courses/{course_id}/progress", get(progress::report))
+        .route(
+            "/api/courses/{course_id}/progress/lessons/{lesson}",
+            axum::routing::patch(progress::update_lesson),
         )
         .route("/api/calendar", get(calendar::list).post(calendar::create))
         .route("/api/calendar/{id}", axum::routing::patch(calendar::change))
