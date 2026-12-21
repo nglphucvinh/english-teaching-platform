@@ -16,7 +16,11 @@ use gloo_net::http::Request;
 use leptos::{ev::SubmitEvent, prelude::*, task::spawn_local};
 use serde::{Deserialize, Serialize};
 
-const API_BASE_URL: &str = "http://localhost:3000";
+const API_BASE_URL: &str = if option_env!("PLATFORM_SAME_ORIGIN").is_some() {
+    ""
+} else {
+    "http://localhost:3000"
+};
 const AUTH_TOKEN_KEY: &str = "auth_token";
 const STYLES: &str = r#"
 :root { font-family: Inter, system-ui, sans-serif; color: #18212f; background: #f5f7fb; }

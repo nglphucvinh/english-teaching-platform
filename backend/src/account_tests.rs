@@ -14,10 +14,22 @@ impl Client {
         pool: &PgPool,
         transcriber: Option<transcription::Provider>,
     ) -> Self {
+        Self::with_storage(
+            pool,
+            transcriber,
+            materials::Storage::new(Arc::new(object_store::memory::InMemory::new())),
+        )
+    }
+
+    pub(super) fn with_storage(
+        pool: &PgPool,
+        transcriber: Option<transcription::Provider>,
+        materials: materials::Storage,
+    ) -> Self {
         let secret = generate_development_secret().unwrap();
         Self(router(AppState {
             transcriber,
-            materials: materials::Storage::new(Arc::new(object_store::memory::InMemory::new())),
+            materials,
             database: pool.clone(),
             jwt_keys: Arc::new(JwtKeys::from_secret(&secret).unwrap()),
         }))

@@ -132,24 +132,30 @@ impl Panel {
         self.editor.set(Some(lesson));
     }
     fn send(self, request: RequestBuilder, data: Option<Payload>, message: &'static str) {
+        self.run("Loading lessons…", message, async move {
+            self.api
+                .fetch(request, data)
+                .await?
+                .json::<Vec<Lesson>>()
+                .await
+                .map_err(|_| "Could not read the lesson list.")
+        });
+    }
+
+    fn run(
+        self,
+        loading: &'static str,
+        message: &'static str,
+        work: impl Future<Output = Result<Vec<Lesson>, &'static str>> + 'static,
+    ) {
         if self.busy.get_untracked() {
             return;
         }
         self.busy.set(true);
         self.error.set("");
-        self.notice.set(if matches!(data, Some(Payload::File(_))) {
-            "Uploading file…"
-        } else {
-            "Loading lessons…"
-        });
+        self.notice.set(loading);
         spawn_local(async move {
-            let result = match self.api.fetch(request, data).await {
-                Ok(response) => response
-                    .json::<Vec<Lesson>>()
-                    .await
-                    .map_err(|_| "Could not read the lesson list."),
-                Err(e) => Err(e),
-            };
+            let result = work.await;
             if self.busy.is_disposed() {
                 return;
             }
@@ -335,6 +341,99 @@ fn LessonCard(
     }
 }
 
+#[derive(Deserialize)]
+struct UploadPlan {
+    key: String,
+    part_size: usize,
+    urls: Vec<String>,
+}
+
+async fn attach(
+    panel: Panel,
+    id: i64,
+    version: i64,
+    file: web_sys::File,
+) -> Result<Vec<Lesson>, &'static str> {
+    let lesson = format!("{}/{id}", panel.url());
+    let start = format!("{lesson}/uploads");
+    let size = file.size() as usize;
+    let plan: Option<UploadPlan> = panel
+        .api
+        .send(
+            Request::post(&start),
+            Some(json!({"filename":file.name(),"version":version,"size":size})),
+        )
+        .await?;
+    let Some(plan) = plan else {
+        let request = Request::post(&format!("{lesson}/materials"))
+            .query([("version", version.to_string())])
+            .header(
+                "X-Material-Name",
+                &percent_encoding::utf8_percent_encode(
+                    &file.name(),
+                    percent_encoding::NON_ALPHANUMERIC,
+                )
+                .to_string(),
+            );
+        return panel
+            .api
+            .fetch(request, Some(Payload::File(file)))
+            .await?
+            .json()
+            .await
+            .map_err(|_| "Could not read the lesson list.");
+    };
+    let mut etags = Vec::with_capacity(plan.urls.len());
+    for (index, url) in plan.urls.iter().enumerate() {
+        if panel.busy.is_disposed() {
+            return Err("Upload cancelled.");
+        }
+        let offset = index * plan.part_size;
+        let chunk = file
+            .slice_with_f64_and_f64(offset as f64, (offset + plan.part_size).min(size) as f64)
+            .map_err(|_| "Could not read this file.")?;
+        etags.push(put_part(url, chunk).await?);
+    }
+    if panel.busy.is_disposed() {
+        return Err("Upload cancelled.");
+    }
+    panel.notice.set("Checking the uploaded file…");
+    panel
+        .api
+        .send(
+            Request::post(&format!("{start}/complete")),
+            Some(json!({"key":plan.key,"etags":etags})),
+        )
+        .await
+}
+
+// Never send the platform authorization header to the storage provider.
+async fn put_part(url: &str, chunk: Blob) -> Result<String, &'static str> {
+    for retry in [0, 500, 1500] {
+        if retry > 0 {
+            gloo_timers::future::TimeoutFuture::new(retry).await;
+        }
+        let result = Request::put(url)
+            .body(chunk.clone())
+            .map_err(|_| "Could not read this file.")?
+            .send()
+            .await;
+        match result {
+            Ok(response) if response.ok() => {
+                return response
+                    .headers()
+                    .get("ETag")
+                    .ok_or("Storage did not expose the upload receipt. Check bucket CORS.");
+            }
+            Ok(response) if response.status() < 500 && !matches!(response.status(), 408 | 429) => {
+                break;
+            }
+            _ => continue,
+        }
+    }
+    Err("The storage upload was interrupted or expired. Attach the file again.")
+}
+
 #[component]
 fn Upload(panel: Panel, id: i64, version: i64) -> impl IntoView {
     let input = NodeRef::<leptos::html::Input>::new();
@@ -353,17 +452,11 @@ fn Upload(panel: Panel, id: i64, version: i64) -> impl IntoView {
                 .set("Choose a non-empty file no larger than 200 MiB.");
             return;
         }
-        let request = Request::post(&format!("{}/{id}/materials", panel.url()))
-            .query([("version", version.to_string())])
-            .header(
-                "X-Material-Name",
-                &percent_encoding::utf8_percent_encode(
-                    &file.name(),
-                    percent_encoding::NON_ALPHANUMERIC,
-                )
-                .to_string(),
-            );
-        panel.send(request, Some(Payload::File(file)), "File attached.");
+        panel.run(
+            "Uploading file…",
+            "File attached.",
+            attach(panel, id, version, file),
+        );
     };
     view! {
         <form class="attachment-form" on:submit=submit>

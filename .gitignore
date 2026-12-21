@@ -4,3 +4,7 @@
 .DS_Store
 
 .materials/
+/deploy/production.env
+/deploy/api/english-platform-backend
+/deploy/dist/
+/release.tar.gz

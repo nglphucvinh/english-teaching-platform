@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ inputs.pr_number && format('refs/pull/{0}/merge', inputs.pr_number) || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -27,7 +27,7 @@ env:
 jobs:
   rust:
     name: Rust and frontend checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     services:
       postgres:
@@ -78,6 +78,12 @@ jobs:
       - name: Run tests
         run: cargo test --workspace
 
+      - name: Exercise direct storage with a 101 MiB test deck
+        run: bash deploy/test-storage.sh
+
+      - name: Check production stack
+        run: bash deploy/check.sh
+
       - name: Check frontend WASM target
         run: cargo check -p english-platform-frontend --target wasm32-unknown-unknown
 
@@ -98,6 +104,8 @@ jobs:
           echo "$RUNNER_TEMP/trunk-bin" >> "$GITHUB_PATH"
 
       - name: Build frontend
+        env:
+          PLATFORM_SAME_ORIGIN: "1"
         working-directory: frontend
         run: trunk build --release
 
@@ -107,3 +115,55 @@ jobs:
           name: frontend-dist
           path: frontend/dist
           if-no-files-found: error
+
+      - name: Package and smoke-test the Linux release
+        env:
+          PRODUCTION_BUILD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true' }}
+        run: |
+          if [[ "$PRODUCTION_BUILD" == true ]]; then
+            cargo build --locked --release -p english-platform-backend
+            bash deploy/package.sh target/release/english-platform-backend
+          else
+            cargo build --locked -p english-platform-backend
+            bash deploy/package.sh target/debug/english-platform-backend
+          fi
+          bash deploy/smoke.sh
+
+      - name: Store production release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: production-release
+          path: release.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy approved release
+    needs: rust
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: production-release
+      - name: Reject superseded releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - name: Transfer release and verify HTTPS
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: bash deploy/send.sh

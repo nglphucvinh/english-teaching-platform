@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**In progress — Step 17, messaging and notifications.**
+**In progress — Step 18, production deployment.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -137,14 +137,18 @@ Merged in [PR #30](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 17 — Messaging and notifications
 
-Tracked in [PR #32](https://github.com/nglphucvinh/english-teaching-platform/pull/32). Check off after merge.
+Merged in [PR #32](https://github.com/nglphucvinh/english-teaching-platform/pull/32) on 21 December 2026.
 
-- [ ] Support private teacher–student conversations and assignment comments, class announcements and published lesson discussions.
-- [ ] Show in-app notifications, unread counts, read controls and notification preferences.
-- [ ] Let participants block senders and report messages for administrator review.
-- [ ] Verify recipient privacy, enrollment removal, course lifecycle, retry behavior and notification visibility.
+- [x] Support private teacher–student conversations and assignment comments, class announcements and published lesson discussions.
+- [x] Show in-app notifications, unread counts, read controls and notification preferences.
+- [x] Let participants block senders and report messages for administrator review.
+- [x] Verify recipient privacy, enrollment removal, course lifecycle, retry behavior and notification visibility.
 
 ### Step 18 — Production deployment
+
+[PR #33](https://github.com/nglphucvinh/english-teaching-platform/pull/33) prepares the deployment workflow, direct uploads and recovery tools. See the [deployment guide](deploy/README.md). Live infrastructure and launch checks remain open.
+
+- [ ] Merge the tested Linux deployment package, gated workflow and offline backup and restore scripts.
 
 - [x] Choose Cloudflare R2 Standard for private production lesson materials. Keep file metadata and access rules in PostgreSQL.
 - [ ] Select hosting, configure production secrets and set up continuous deployment with protected GitHub environments.
