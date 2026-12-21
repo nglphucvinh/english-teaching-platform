@@ -72,6 +72,7 @@ pub(super) fn TeacherCourseManagement(session: Session, on_logout: Callback<()>)
                 <button class="secondary-button" on:click=move |_| load()>"Try again"</button>
             </Show>
             <Show when=move || !loading.get() && error.get().is_empty()>
+                <communication::InboxPanel api=api />
                 <calendar::CalendarPanel api=api manager=true />
                 <curricula::Panel api=api on_course=changed />
                 <div class="content-grid" on:input=move |_| notice.set("") on:submit=move |_| notice.set("")>

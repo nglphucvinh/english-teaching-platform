@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**In progress — Step 16, speaking homework and transcript review.**
+**In progress — Step 17, messaging and notifications.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -128,16 +128,21 @@ Merged in [PR #29](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 16 — Speaking homework and transcript review
 
-Tracked in [PR #30](https://github.com/nglphucvinh/english-teaching-platform/pull/30). Check off after merge.
+Merged in [PR #30](https://github.com/nglphucvinh/english-teaching-platform/pull/30) on 21 December 2026.
 
-- [ ] Let teachers assign speaking homework and students record or upload audio, preview it and submit corrections.
-- [ ] Provide private playback for the student and course teacher.
-- [ ] Generate optional draft transcripts for teacher review and share only teacher-approved text with feedback.
-- [ ] Verify privacy, retry behavior, provider failures and manual review without an API key.
+- [x] Let teachers assign speaking homework and students record or upload audio, preview it and submit corrections.
+- [x] Provide private playback for the student and course teacher.
+- [x] Generate optional draft transcripts for teacher review and share only teacher-approved text with feedback.
+- [x] Verify privacy, retry behavior, provider failures and manual review without an API key.
 
-### Upcoming steps
+### Step 17 — Messaging and notifications
 
-- [ ] **Step 17 — Communication.** Add notifications and messaging for teachers and students.
+Tracked in [PR #32](https://github.com/nglphucvinh/english-teaching-platform/pull/32). Check off after merge.
+
+- [ ] Support private teacher–student conversations and assignment comments, class announcements and published lesson discussions.
+- [ ] Show in-app notifications, unread counts, read controls and notification preferences.
+- [ ] Let participants block senders and report messages for administrator review.
+- [ ] Verify recipient privacy, enrollment removal, course lifecycle, retry behavior and notification visibility.
 
 ### Step 18 — Production deployment
 
