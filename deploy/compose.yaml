@@ -58,8 +58,8 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?required}
     ports:
-      - "80:80"
-      - "443:443"
+      - "${WEB_HTTP_BIND:-80}:80"
+      - "${WEB_HTTPS_BIND:-443}:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./dist:/srv:ro
