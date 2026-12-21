@@ -24,7 +24,7 @@ impl Class {
             serde_json::from_slice(&to_bytes(response.into_body(), 200).await.unwrap()).unwrap();
         format!("{}/{id}", self.assessments())
     }
-    async fn publish(&self, paper: Value) -> String {
+    pub(super) async fn publish(&self, paper: Value) -> String {
         let path = self.draft(paper, 201).await;
         self.client
             .call(

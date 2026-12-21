@@ -205,6 +205,10 @@ fn CourseCard(
                                 on:click=move |_| toggle("assessments")>
                                 {move || if panel.get() == "assessments" { "Close assessments" } else { "Assessments" }}
                             </button>
+                            <button class="secondary-button" disabled=move || pending.get() aria-expanded=move || (panel.get() == "progress").to_string()
+                                on:click=move |_| toggle("progress")>
+                                {move || if panel.get() == "progress" { "Close progress" } else { "Progress" }}
+                            </button>
                         })}
                         <button class="link-button archive" disabled=move || pending.get() on:click=move |_| {
                             error.set(""); confirming.set(true);
@@ -219,6 +223,9 @@ fn CourseCard(
                 </Show>
                 <Show when=move || panel.get() == "assessments" && !confirming.get() && !editing.get()>
                     <assessments::Assessments api=api course=id teacher=true active=editable />
+                </Show>
+                <Show when=move || panel.get() == "progress" && !confirming.get() && !editing.get()>
+                    <progress::Progress api=api course=id teacher=true active=editable />
                 </Show>
                 <Show when=move || panel.get() == "roster" && !confirming.get() && !editing.get()>
                     <enrollments::Roster api=api course=id />

@@ -286,6 +286,12 @@ Step 14 merged in [PR #28](https://github.com/nglphucvinh/english-teaching-platf
 
 All 45 tests and GitHub CI passed. Sourcery skipped the review after reaching its monthly limit. Chrome checks covered a mixed mock exam, mobile submission, switching between two students, rubric grading and private grade history.
 
+### 7.19 Attendance and progress reports (Step 15 in progress)
+
+[PR #29](https://github.com/nglphucvinh/english-teaching-platform/pull/29) on `codex/attendance-progress` adds [attendance and progress reports](README.md#attendance-and-progress-reports) with migration 0017. Teachers and administrators record attendance by calendar occurrence against the current active roster. Late arrivals count as attended. Excused absences, cancellations and unmarked entries are excluded. Students track lesson completion and private vocabulary. Class and personal reports use the latest homework attempts and points from graded assessments.
+
+All 51 local tests passed. Chrome checks covered teacher attendance, administrator corrections, class reports, two students' separate progress and mobile layouts. Keep Step 15 open until merge. Step 16 covers speaking homework.
+
 ## 8. Verification Completed
 
 The following checks have passed:

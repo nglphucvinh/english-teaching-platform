@@ -117,6 +117,8 @@ Merged in [PR #28](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 15 — Attendance and progress reports
 
+Tracked in [PR #29](https://github.com/nglphucvinh/english-teaching-platform/pull/29). Check off after merge.
+
 - [ ] Let teachers and administrators record and correct attendance for class and individual calendar occurrences.
 - [ ] Show students their own attendance, lesson progress, vocabulary, homework, skill results, feedback and IELTS goals.
 - [ ] Give teachers class summaries, attendance trends, individual reports and areas for follow-up.

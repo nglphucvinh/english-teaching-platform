@@ -10,7 +10,7 @@ const KINDS: &[(&str, &str)] = &[
     ("mid_course", "Mid-course assessment"),
     ("final", "Final assessment"),
 ];
-const SKILLS: &[(&str, &str)] = &[
+pub(super) const SKILLS: &[(&str, &str)] = &[
     ("reading", "Reading"),
     ("listening", "Listening"),
     ("writing", "Writing"),

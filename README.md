@@ -24,7 +24,7 @@ Set a long, randomly generated `JWT_SECRET` before running outside local develop
 
 Outside development, configure [private lesson storage](#private-lesson-storage) before starting the API.
 
-The current schema includes users, teacher and student profiles, curriculum proposals, approved curricula, courses, lessons, enrollments, assignments, calendar events and assessments.
+The current schema includes users, teacher and student profiles, curriculum proposals, approved curricula, courses, lessons, enrollments, assignments, calendar events, assessments, attendance and lesson progress.
 
 ## Run the backend
 
@@ -337,6 +337,35 @@ Deploy the API with migration `0016_assessments.sql` after `0015_calendar.sql`, 
 ```
 
 A paper has 1–100 questions worth 1–100 points each. Supported kinds are `quiz`, `exam`, `mock_exam`, `mid_course` and `final`. Reading, listening, grammar and vocabulary allow `choice` (2–8 unique options), `short` (one correct answer) or `manual` (visible rubric). Writing, speaking, participation and homework completion (`homework`) require manual grading.
+
+## Attendance and progress reports
+
+In **Weekly calendar**, the course teacher or an administrator can complete or cancel a lesson, exam, mock exam or activity in an active course. Open **Attendance** on that occurrence. A class register lists currently active students. An individual session lists only its recipient. Check the roster before recording past sessions.
+
+- For a completed event, choose **Present**, **Late**, **Absent**, **Excused absence** or **Cancelled by student**.
+- For a cancelled event, choose **Cancelled by teacher** or **Cancelled by student**.
+- Choose **Save attendance** to save changed rows together. To correct an entry, change its status or choose **Unmarked** to clear it. Each week of a series has its own register. Reload after a conflicting change.
+
+Teachers open **Course library → Progress** for an overview of active students and individual reports. Students open a course to see **My progress**. Under **Lesson progress and vocabulary**, students can mark each published lesson complete and save private vocabulary notes. Teachers see completion, assessment bands and the course target. Personal profile bands and vocabulary notes stay private. Use **Refresh progress** to see work saved in another panel or session. Save edits before refreshing.
+
+### How to read the report
+
+- Attendance is (present + late) divided by (present + late + absent). Unmarked, excused and cancelled entries are excluded. The recent trend shows up to six occurrences with counted attendance, newest first.
+- Lesson completion uses student check-offs for published lessons. Homework uses the latest attempt per assigned student. A correction request reopens the task until resubmission. Missing or reopened work past its deadline counts as overdue.
+- Assessment and skill percentages divide earned points by possible points across graded submissions. Zero scores count. A dash indicates no eligible records. Class rates pool the underlying counts and points. Skills appear lowest first.
+- Follow-up flags show recorded absences and overdue homework. Common mistakes show up to five objective questions missed by at least two students. These are prompts for teacher review.
+- Reports require active enrollment. Removal revokes access and re-enrollment restores recorded history. Completed courses are read-only. Draft and archived courses have no progress report.
+
+### Progress API and rollout
+
+Deploy the backend with SQLx migration `0017_progress.sql` after `0016_assessments.sql`, then deploy the frontend. The new tables are in PostgreSQL. Earlier calendar entries have no attendance marks until a teacher or administrator records them. No credentials or object storage changes are required.
+
+| Authenticated endpoint | Behavior |
+| --- | --- |
+| `GET /api/calendar/{event_id}/attendance` | Returns the occurrence version, cancellation state and eligible roster with enrollment versions and existing marks. |
+| `PATCH /api/calendar/{event_id}/attendance` | Send changed entries such as `{"version":1,"entries":[{"student_id":42,"enrollment_version":0,"status":"late"}]}`. A successful save returns the next event version. Stale versions or ineligible students reject the entire batch with 409. |
+| `GET /api/courses/{course_id}/progress` | Returns one record per active student for the course teacher, or only the enrolled caller's record for a student. The report excludes answer keys and submitted answers. |
+| `PATCH /api/courses/{course_id}/progress/lessons/{lesson_id}` | Students send `{"version":0,"completed":true,"vocabulary":"cohesion"}` using the report version for that lesson. Vocabulary is limited to 2,000 characters. The response is the new version. |
 
 ## Run the frontend
 

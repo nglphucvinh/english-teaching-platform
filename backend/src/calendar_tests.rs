@@ -4,13 +4,19 @@ use axum::body::{Body, to_bytes};
 const WINDOW: &str = "/api/calendar?from=1804000000&to=1806000000";
 const MEET: &str = "https://meet.google.com/abc-defg-hij";
 
-fn lesson(c: &Class) -> Value {
+pub(super) fn lesson(c: &Class) -> Value {
     json!({"course_id":c.course,"title":"Speaking clinic","kind":"lesson",
         "starts_at":1804431600,"duration_minutes":60,"time_zone":"America/New_York",
         "occurrences":1,"location":"Room 1","notes":"Bring your workbook","reminder_minutes":30})
 }
 
-async fn create(c: &Class, token: &str, key: &str, data: &Value, expected: u16) -> Value {
+pub(super) async fn create(
+    c: &Class,
+    token: &str,
+    key: &str,
+    data: &Value,
+    expected: u16,
+) -> Value {
     let r = c
         .client
         .raw(
@@ -28,7 +34,7 @@ async fn create(c: &Class, token: &str, key: &str, data: &Value, expected: u16) 
     serde_json::from_slice(&to_bytes(r.into_body(), 100).await.unwrap()).unwrap()
 }
 
-async fn events(c: &Class, token: &str) -> Value {
+pub(super) async fn events(c: &Class, token: &str) -> Value {
     c.client.call("GET", WINDOW, token, Value::Null, 200).await["events"].take()
 }
 
