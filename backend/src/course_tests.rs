@@ -668,3 +668,6 @@ mod progress_tests;
 
 #[path = "speaking_tests.rs"]
 mod speaking_tests;
+
+#[path = "communication_tests.rs"]
+mod communication_tests;

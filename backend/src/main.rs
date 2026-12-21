@@ -5,6 +5,7 @@ mod assessments;
 mod assignments;
 mod attendance;
 mod calendar;
+mod communication;
 #[cfg(test)]
 mod course_tests;
 mod courses;
@@ -545,6 +546,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn router(app_state: AppState) -> Router {
     let protected_routes = Router::new()
         .route("/api/auth/me", get(current_user))
+        .route(
+            "/api/inbox",
+            get(communication::inbox).patch(communication::update),
+        )
+        .route(
+            "/api/courses/{course_id}/messages",
+            get(communication::history).post(communication::send),
+        )
+        .route(
+            "/api/courses/{course_id}/messages/{message_id}",
+            post(communication::safety),
+        )
+        .route("/api/admin/message-reports", get(communication::reports))
+        .route(
+            "/api/admin/message-reports/{id}",
+            axum::routing::patch(communication::resolve),
+        )
         .route("/api/student/dashboard", get(student_dashboard))
         .route("/api/student/courses", get(list_student_courses))
         .route("/api/student/courses/{course_id}", get(get_student_course))

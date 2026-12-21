@@ -394,6 +394,39 @@ Deploy the backend with SQLx migration `0017_progress.sql` after `0016_assessmen
 | `GET /api/courses/{course_id}/progress` | Returns one record per active student for the course teacher, or only the enrolled caller's record for a student. The report excludes answer keys and submitted answers. |
 | `PATCH /api/courses/{course_id}/progress/lessons/{lesson_id}` | Students send `{"version":0,"completed":true,"vocabulary":"cohesion"}` using the report version for that lesson. Vocabulary is limited to 2,000 characters. The response is the new version. |
 
+## Messaging and notifications
+
+Teachers and students can open **Inbox → Messages**, choose a course and select a conversation. The audience is shown above the message box.
+
+| Conversation | Who can read it | Who can post |
+| --- | --- | --- |
+| Class announcements | The course teacher and enrolled students | Teacher |
+| Published lesson discussion | The course teacher and enrolled students | Everyone in the course |
+| Private conversation | The course teacher and one enrolled student | Both participants |
+| Assignment comments | The course teacher and one eligible student, even for class assignments | Both participants |
+
+Enrolling gives access to earlier class posts. Removing enrollment revokes access. Unpublishing a lesson hides its discussion. Completed courses retain read-only history and safety controls. Draft and archived courses have no inbox access.
+
+**Notifications** shows up to 40 items, unread first. Opening a conversation marks the displayed messages as read. Use **Mark visible as read** for the listed alerts. The unread count covers all eligible alerts. In **Settings**, users can independently hide message notifications and course activity. Both start enabled. Turning a category back on restores eligible alerts and their saved read status.
+
+Course activity covers the last 30 days, including new assignments, deadlines within 24 hours for outstanding work, submissions, feedback, published assessments, grades, upcoming events within their configured reminder window and schedule changes. Reminders follow the current submission and calendar state. Message alerts remain available while the posts are visible. The inbox refreshes every minute while collapsed or showing notifications. Use **Refresh inbox** for an open conversation. Delivery is in-app only.
+
+**Block sender** hides each participant's posts from the other in that course, including announcements, and prevents private sends. The person who blocked can undo it in **Settings**. **Report** sends the selected message, reason, course and both email addresses to the administrator queue. Administrators can dismiss an individual report or hide a message for everyone and close all its reports. They cannot browse conversations. Hidden messages and decisions remain in PostgreSQL.
+
+### Messaging API and rollout
+
+Apply `0019_communication.sql` after migration 0018 on the backend before deploying the frontend. No new secrets, worker processes or object storage settings are required. Serve the frontend over HTTPS in production for browser-generated send keys.
+
+| Authenticated endpoint | Behavior |
+| --- | --- |
+| `GET /api/inbox` | Returns courses, alerts, unread count, blocked senders and preferences for the signed-in student or teacher. |
+| `PATCH /api/inbox` | Send `{"action":"read","items":["message-42"]}` for up to 50 visible IDs, `{"action":"preferences","messages":true,"activity":false}` or `{"action":"unblock","course_id":1,"blocked_id":2}`. |
+| `GET /api/courses/{course_id}/messages` | Lists available topics and up to 50 messages. Defaults to announcements. Pass a returned `thread` and optionally `before` with the oldest message ID for earlier posts. |
+| `POST /api/courses/{course_id}/messages` | Send `thread` and plain text `body` of up to 4,000 characters. Reuse the same `Idempotency-Key` header only when retrying that send. |
+| `POST /api/courses/{course_id}/messages/{message_id}` | Send `{"action":"block"}` or `{"action":"report","reason":"Spam"}` with up to 1,000 characters of explanation. |
+| `GET /api/admin/message-reports` | Lists up to 50 open reports, oldest first. |
+| `PATCH /api/admin/message-reports/{id}` | Send `{"hide":true}` to hide or `{"hide":false}` to dismiss. A stale decision returns 409. |
+
 ## Run the frontend
 
 Install Trunk once if it is not already available:

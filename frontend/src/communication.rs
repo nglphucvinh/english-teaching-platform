@@ -1,0 +1,603 @@
+use super::*;
+use accounts::Api;
+use assignments::local_time;
+use serde_json::{Value, json};
+
+const INBOX: &str = "/api/inbox";
+const REPORTS: &str = "/api/admin/message-reports";
+
+#[derive(Clone, Deserialize)]
+struct Course {
+    id: i64,
+    title: String,
+    active: bool,
+}
+#[derive(Clone, Deserialize)]
+struct Alert {
+    course_id: i64,
+    item: String,
+    label: String,
+    occurred: i64,
+    thread: Option<String>,
+    unread: bool,
+}
+#[derive(Clone, Deserialize)]
+struct Block {
+    course_id: i64,
+    blocked_id: i64,
+    name: String,
+}
+#[derive(Clone, Deserialize, Default)]
+struct Inbox {
+    courses: Vec<Course>,
+    alerts: Vec<Alert>,
+    unread: i64,
+    blocks: Vec<Block>,
+    messages: bool,
+    activity: bool,
+}
+#[derive(Clone, Deserialize)]
+struct Topic {
+    thread: String,
+    label: String,
+    can_post: bool,
+    blocked: bool,
+}
+#[derive(Clone, Deserialize)]
+struct Message {
+    id: i64,
+    author: String,
+    mine: bool,
+    body: String,
+    sent_at: i64,
+    reported: bool,
+}
+#[derive(Clone, Deserialize)]
+struct Conversation {
+    topics: Vec<Topic>,
+    thread: String,
+    posts: Vec<Message>,
+    older: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Alerts,
+    Messages,
+    Settings,
+}
+
+enum Action {
+    Refresh,
+    Update(Value),
+    Open(i64, String, Option<i64>),
+    Send(String, String),
+    Safety(i64, Value),
+}
+
+#[derive(Clone, Copy)]
+struct Panel {
+    api: Api,
+    tab: RwSignal<Tab>,
+    data: RwSignal<Inbox>,
+    conversation: RwSignal<Option<Conversation>>,
+    course: RwSignal<i64>,
+    busy: RwSignal<bool>,
+    error: RwSignal<&'static str>,
+    notice: RwSignal<&'static str>,
+    draft: RwSignal<String>,
+    key: RwSignal<Option<String>>,
+}
+
+fn messages(course: i64) -> String {
+    format!("{API_BASE_URL}/api/courses/{course}/messages")
+}
+
+impl Panel {
+    fn run(self, action: Action) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        self.notice.set("");
+        self.error.set("");
+        spawn_local(async move {
+            let result = self.request(action).await;
+            if self.busy.is_disposed() {
+                return;
+            }
+            if let Err(message) = result {
+                self.error.set(message)
+            }
+            self.busy.set(false);
+        });
+    }
+
+    fn open(self, course: i64, thread: String, before: Option<i64>) {
+        let changed = self.course.get_untracked() != course
+            || self
+                .conversation
+                .with_untracked(|v| v.as_ref().is_none_or(|v| v.thread != thread));
+        if changed
+            && !self.draft.with_untracked(String::is_empty)
+            && !window()
+                .confirm_with_message("Discard this unsent message and switch conversations?")
+                .unwrap_or(false)
+        {
+            // Restore the selected option after cancelling the switch.
+            self.conversation.update(|_| {});
+            return;
+        }
+        if changed {
+            self.draft.set(String::new());
+            self.key.set(None);
+        }
+        self.run(Action::Open(course, thread, before));
+    }
+
+    async fn request(self, action: Action) -> Result<(), &'static str> {
+        let mut course = self.course.get_untracked();
+        let mut thread = self
+            .conversation
+            .with_untracked(|v| v.as_ref().map(|v| v.thread.clone()));
+        let mut before = None;
+        let mut load = false;
+        let inbox = format!("{API_BASE_URL}{INBOX}");
+        match action {
+            Action::Refresh => {}
+            Action::Update(data) => {
+                self.api
+                    .send::<bool>(Request::patch(&inbox), Some(data))
+                    .await?;
+                if self.busy.is_disposed() {
+                    return Ok(());
+                }
+                self.notice.set("Inbox updated.");
+            }
+            Action::Open(id, topic, cursor) => {
+                course = id;
+                thread = Some(topic);
+                before = cursor;
+                load = true;
+            }
+            Action::Send(body, key) => {
+                let data = json!({"thread":thread,"body":body});
+                self.api
+                    .send::<i64>(
+                        Request::post(&messages(course)).header("Idempotency-Key", &key),
+                        Some(data),
+                    )
+                    .await?;
+                if self.busy.is_disposed() {
+                    return Ok(());
+                }
+                self.draft.set(String::new());
+                self.key.set(None);
+                self.notice.set("Message sent.");
+                load = true;
+            }
+            Action::Safety(id, data) => {
+                let report = data["action"] == "report";
+                self.api
+                    .send::<bool>(
+                        Request::post(&format!("{}/{id}", messages(course))),
+                        Some(data),
+                    )
+                    .await?;
+                if self.busy.is_disposed() {
+                    return Ok(());
+                }
+                self.notice.set(if report {
+                    "Report sent to administrators."
+                } else {
+                    "Sender blocked in this course."
+                });
+                load = true;
+            }
+        }
+        if load && let Some(topic) = thread {
+            let mut request = Request::get(&messages(course)).query([("thread", topic)]);
+            if let Some(id) = before {
+                request = request.query([("before", id.to_string())]);
+            }
+            let response = self.api.send::<Conversation>(request, None).await;
+            if self.busy.is_disposed() {
+                return Ok(());
+            }
+            let conversation = match response {
+                Ok(v) => v,
+                Err(e) => {
+                    self.conversation.set(None);
+                    return Err(e);
+                }
+            };
+            let items = conversation
+                .posts
+                .iter()
+                .filter(|p| !p.mine)
+                .map(|p| format!("message-{}", p.id))
+                .collect::<Vec<_>>();
+            self.course.set(course);
+            self.conversation.set(Some(conversation));
+            self.tab.set(Tab::Messages);
+            if !items.is_empty() {
+                self.api
+                    .send::<bool>(
+                        Request::patch(&inbox),
+                        Some(json!({"action":"read","items":items})),
+                    )
+                    .await?;
+                if self.busy.is_disposed() {
+                    return Ok(());
+                }
+            }
+        }
+        let data = self.api.send::<Inbox>(Request::get(&inbox), None).await?;
+        if self.busy.is_disposed() {
+            return Ok(());
+        }
+        if !data.courses.iter().any(|c| c.id == course) {
+            self.conversation.set(None);
+        }
+        self.data.set(data);
+        Ok(())
+    }
+}
+
+#[component]
+pub(super) fn InboxPanel(api: Api) -> impl IntoView {
+    let panel = Panel {
+        api: api.with_conflict("This message changed. Refresh the conversation and try again."),
+        data: RwSignal::new(Inbox::default()),
+        conversation: RwSignal::new(None),
+        course: RwSignal::new(0),
+        tab: RwSignal::new(Tab::Alerts),
+        busy: RwSignal::new(false),
+        error: RwSignal::new(""),
+        notice: RwSignal::new(""),
+        draft: RwSignal::new(String::new()),
+        key: RwSignal::new(None),
+    };
+    let expanded = RwSignal::new(false);
+    let busy = move || panel.busy.get();
+    panel.run(Action::Refresh);
+    if let Ok(interval) = set_interval_with_handle(
+        move || {
+            if !expanded.get_untracked() || panel.tab.get_untracked() == Tab::Alerts {
+                panel.run(Action::Refresh);
+            }
+        },
+        std::time::Duration::from_secs(60),
+    ) {
+        on_cleanup(move || interval.clear());
+    }
+    let select = move |tab: Tab| {
+        panel.tab.set(tab);
+        panel.notice.set("");
+        panel.error.set("");
+        if tab == Tab::Messages {
+            let id = panel.course.get_untracked();
+            if let Some(course) = panel.data.with_untracked(|d| {
+                d.courses
+                    .iter()
+                    .find(|c| c.id == id)
+                    .or_else(|| d.courses.first())
+                    .map(|c| c.id)
+            }) {
+                let topic = panel.conversation.with_untracked(|c| {
+                    c.as_ref()
+                        .map_or_else(|| "announcements".into(), |v| v.thread.clone())
+                });
+                panel.open(course, topic, None);
+            }
+        } else {
+            panel.run(Action::Refresh)
+        }
+    };
+    view! {
+        <section class="card inbox">
+            <div class="section-heading">
+                <div><p class="eyebrow">"Communication"</p><h2>"Inbox"
+                    <span class="inbox-count" aria-live="polite">{move||panel.data.with(|d|format!("{} unread",d.unread))}</span>
+                </h2></div>
+                <button class="secondary-button" aria-expanded=move||expanded.get().to_string() disabled=busy
+                    on:click=move|_|{
+                        expanded.update(|v|*v = !*v);
+                        if expanded.get_untracked(){select(Tab::Alerts);}
+                    }>{move||if expanded.get(){"Close inbox"}else{"Open inbox"}}</button>
+            </div>
+            <Show when=move||expanded.get()>
+                <div class="inbox-tabs">
+                    {[(Tab::Alerts,"Notifications"),(Tab::Messages,"Messages"),(Tab::Settings,"Settings")].into_iter().map(|(tab,label)|view!{
+                        <button class="link-button" aria-pressed=move||(panel.tab.get()==tab).to_string() disabled=busy on:click=move|_|select(tab)>{label}</button>
+                    }).collect_view()}
+                    <button class="link-button" disabled=busy on:click=move|_|select(panel.tab.get_untracked())>"Refresh inbox"</button>
+                </div>
+                <Show when=move||!panel.notice.get().is_empty()><p class="success-message" role="status">{move||panel.notice.get()}</p></Show>
+                <Show when=move||panel.tab.get()==Tab::Alerts>{move||view!{<Alerts panel=panel data=panel.data.get() />}}</Show>
+                <Show when=move||panel.tab.get()==Tab::Settings>{move||view!{<Settings panel=panel data=panel.data.get() />}}</Show>
+                <Show when=move||panel.tab.get()==Tab::Messages>
+                    {move||panel.conversation.get().map(|v|view!{<ConversationView panel=panel conversation=v />})}
+                    <Show when=move||panel.data.with(|v|v.courses.is_empty())><p>"No courses available for messaging."</p></Show>
+                </Show>
+                <Show when=busy><p role="status">"Updating inbox…"</p></Show>
+            </Show>
+            <Show when=move||!panel.error.get().is_empty()><p role="alert" class="error-message">{move||panel.error.get()}</p></Show>
+        </section>
+    }
+}
+
+fn course_name(courses: &[Course], id: i64) -> String {
+    courses
+        .iter()
+        .find(|c| c.id == id)
+        .map(|c| c.title.clone())
+        .unwrap_or_default()
+}
+
+#[component]
+fn Alerts(panel: Panel, data: Inbox) -> impl IntoView {
+    let items = data
+        .alerts
+        .iter()
+        .filter(|a| a.unread)
+        .map(|a| a.item.clone())
+        .collect::<Vec<_>>();
+    let busy = move || panel.busy.get();
+    view! {
+        {data.alerts.is_empty().then(||view!{<p class="empty-state">"No notifications."</p>})}
+        {(!items.is_empty()).then(||view!{
+            <button class="link-button" disabled=busy on:click=move|_|panel.run(Action::Update(json!({"action":"read","items":items})))>"Mark visible as read"</button>
+        })}
+        <div class="inbox-list">
+            {data.alerts.into_iter().map(|alert|{
+                let title=course_name(&data.courses,alert.course_id);
+                view!{
+                    <article class="alert-row" class:unread=alert.unread>
+                        <div><strong>{alert.label}</strong><small>{format!("{title} · {}",local_time(alert.occurred))}</small></div>
+                        <div class="course-actions">
+                            {alert.thread.map(|thread|view!{
+                                <button class="link-button" disabled=busy on:click=move|_|panel.open(alert.course_id,thread.clone(),None)>"Open thread"</button>
+                            })}
+                            {alert.unread.then(||view!{
+                                <button class="link-button" disabled=busy on:click=move|_|panel.run(Action::Update(json!({"action":"read","items":[alert.item]})))>"Mark read"</button>
+                            })}
+                        </div>
+                    </article>
+                }
+            }).collect_view()}
+        </div>
+    }
+}
+
+#[component]
+fn Settings(panel: Panel, data: Inbox) -> impl IntoView {
+    let messages = RwSignal::new(data.messages);
+    let activity = RwSignal::new(data.activity);
+    let busy = move || panel.busy.get();
+    view! {
+        <div class="account-form">
+            <h3>"In-app notifications"</h3>
+            <label class="toggle"><input type="checkbox" prop:checked=data.messages on:change=move|e|messages.set(event_target_checked(&e)) />"Messages and discussions"</label>
+            <label class="toggle"><input type="checkbox" prop:checked=data.activity on:change=move|e|activity.set(event_target_checked(&e)) />"Assignments, grades and calendar reminders"</label>
+            <small>"Turning off a category hides its alerts and unread count. You can still open conversations."</small>
+            <button class="secondary-button" disabled=busy on:click=move|_|panel.run(Action::Update(json!({"action":"preferences","messages":messages.get_untracked(),"activity":activity.get_untracked()})))>"Save preferences"</button>
+            <h3>"Blocked senders"</h3>
+            {data.blocks.is_empty().then(||view!{<small>"No blocked senders."</small>})}
+            {data.blocks.into_iter().map(|block|view!{
+                <div class="alert-row">
+                    <span>{format!("{} · {}",block.name,course_name(&data.courses,block.course_id))}</span>
+                    <button class="link-button" disabled=busy on:click=move|_|panel.run(Action::Update(json!({"action":"unblock","course_id":block.course_id,"blocked_id":block.blocked_id})))>"Unblock"</button>
+                </div>
+            }).collect_view()}
+        </div>
+    }
+}
+
+#[component]
+fn ConversationView(panel: Panel, conversation: Conversation) -> impl IntoView {
+    let course = panel.course.get_untracked();
+    let busy = move || panel.busy.get();
+    let active = panel.data.with_untracked(|d| {
+        d.courses
+            .iter()
+            .any(|item| item.id == course && item.active)
+    });
+    let topic = conversation
+        .topics
+        .iter()
+        .find(|t| t.thread == conversation.thread);
+    let blocked = topic.is_some_and(|t| t.blocked);
+    let writable = topic.is_some_and(|t| t.can_post) && !blocked;
+    let shared =
+        conversation.thread == "announcements" || conversation.thread.starts_with("lesson-");
+    let earliest = conversation.posts.first().map(|p| p.id);
+    let thread = conversation.thread;
+    let latest = thread.clone();
+    let submit = move |e: SubmitEvent| {
+        e.prevent_default();
+        let body = panel.draft.get_untracked();
+        if body.trim().is_empty() {
+            panel.error.set("Enter a message.");
+            return;
+        }
+        let Some(key) = panel
+            .key
+            .get_untracked()
+            .or_else(|| window().crypto().ok().map(|c| c.random_uuid()))
+        else {
+            panel.error.set("Use a secure connection to send messages.");
+            return;
+        };
+        panel.key.set(Some(key.clone()));
+        panel.run(Action::Send(body, key));
+    };
+    view! {
+        <div class="thread-options account-form">
+            <label>"Course"<select disabled=busy on:change=move|e|{
+                if let Ok(id)=event_target_value(&e).parse(){panel.open(id,"announcements".into(),None)}
+            }>
+                {panel.data.with_untracked(|data|data.courses.iter().map(|c|view!{
+                    <option value=c.id prop:selected=c.id==course>{c.title.clone()}</option>
+                }).collect_view())}
+            </select></label>
+            <label>"Conversation"<select disabled=busy on:change=move|e|panel.open(course,event_target_value(&e),None)>
+                {conversation.topics.into_iter().map(|t|view!{
+                    <option prop:selected=t.thread==thread value=t.thread>{t.label}</option>
+                }).collect_view()}
+            </select></label>
+        </div>
+        <p class="thread-audience">{if !active{"Completed course · Read only"}else if blocked{"Private messages are blocked in this course."}else if shared{"Visible to the whole class"}else{"Private to the student and course teacher"}}</p>
+        {writable.then(||view!{
+            <form class="account-form" on:submit=submit>
+                <label>"Message"<textarea rows="3" required maxlength="4000" disabled=busy
+                    prop:value=panel.draft.get_untracked() on:input=move|e|{
+                        panel.draft.set(event_target_value(&e));panel.key.set(None);panel.notice.set("");panel.error.set("");
+                    } /></label>
+                <button class="primary-button" disabled=busy>{if thread=="announcements"{"Post announcement"}else{"Send message"}}</button>
+            </form>
+        })}
+        {conversation.posts.is_empty().then(||view!{<p class="empty-state">"No messages here yet."</p>})}
+        <div class="inbox-list">
+            {conversation.posts.into_iter().rev().map(|post|view!{<PostCard panel=panel post=post />}).collect_view()}
+        </div>
+        <div class="course-actions">
+            {conversation.older.then(||view!{
+                <button class="link-button" disabled=busy on:click=move|_|panel.open(course,thread.clone(),earliest)>"Older messages"</button>
+            })}
+            <button class="link-button" disabled=busy on:click=move|_|panel.open(course,latest.clone(),None)>"Latest messages"</button>
+        </div>
+    }
+}
+
+#[component]
+fn PostCard(panel: Panel, post: Message) -> impl IntoView {
+    let reporting = RwSignal::new(false);
+    let reason = RwSignal::new(String::new());
+    let busy = move || panel.busy.get();
+    let id = post.id;
+    let report = move |e: SubmitEvent| {
+        e.prevent_default();
+        if reason.with_untracked(|s| s.trim().is_empty()) {
+            panel.error.set("Explain the reason for reporting.");
+            return;
+        }
+        panel.run(Action::Safety(
+            id,
+            json!({"action":"report","reason":reason.get_untracked()}),
+        ));
+    };
+    view! {
+        <article class="message-row" class:mine=post.mine>
+            <div class="section-heading">
+                <strong>{if post.mine{"You".into()}else{post.author}}</strong>
+                <small>{local_time(post.sent_at)}</small>
+            </div>
+            <p class="message-body">{post.body}</p>
+            {(!post.mine).then(||view!{
+                <div class="course-actions">
+                    {if post.reported{view!{<small>"Reported"</small>}.into_any()}else{view!{
+                        <button class="link-button" disabled=busy on:click=move|_|reporting.update(|v|*v = !*v)>
+                            {move||if reporting.get(){"Cancel report"}else{"Report"}}
+                        </button>
+                    }.into_any()}}
+                    <button class="link-button" disabled=busy on:click=move|_|{
+                        if window().confirm_with_message("Block this sender in this course? This hides each other’s posts, including announcements, and stops private messages. You can unblock in Settings.").unwrap_or(false){
+                            panel.run(Action::Safety(id,json!({"action":"block"})));
+                        }
+                    }>"Block sender"</button>
+                </div>
+                <Show when=move||reporting.get()>
+                    <form class="account-form" on:submit=report>
+                        <small>"Administrators will see this message, your email, the sender’s email and your reason."</small>
+                        <label>"Reason for reporting"<textarea required rows="2" maxlength="1000" prop:value=reason.get_untracked() on:input=move|e|reason.set(event_target_value(&e)) /></label>
+                        <button class="secondary-button" disabled=busy>"Send report"</button>
+                    </form>
+                </Show>
+            })}
+        </article>
+    }
+}
+
+#[derive(Clone, Deserialize)]
+struct Report {
+    id: i64,
+    course: String,
+    author: String,
+    reporter: String,
+    reason: String,
+    body: String,
+    reported_at: i64,
+}
+
+#[component]
+pub(super) fn Moderation(api: Api) -> impl IntoView {
+    let api = api.with_conflict("This report has already been resolved. Refresh the queue.");
+    let data = RwSignal::new(None::<Vec<Report>>);
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new("");
+    let load = Callback::new(move |decision: Option<(i64, bool)>| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        error.set("");
+        spawn_local(async move {
+            let url = format!("{API_BASE_URL}{REPORTS}");
+            if let Some((id, hide)) = decision {
+                let saved = api
+                    .send::<bool>(
+                        Request::patch(&format!("{url}/{id}")),
+                        Some(json!({"hide":hide})),
+                    )
+                    .await;
+                if busy.is_disposed() {
+                    return;
+                }
+                if let Err(e) = saved {
+                    error.set(e);
+                    busy.set(false);
+                    return;
+                }
+            }
+            let result = api.send::<Vec<Report>>(Request::get(&url), None).await;
+            if busy.is_disposed() {
+                return;
+            }
+            match result {
+                Ok(items) => data.set(Some(items)),
+                Err(e) => error.set(e),
+            }
+            busy.set(false);
+        });
+    });
+    view! {
+        <section class="card inbox">
+            <div class="section-heading">
+                <h2>"Reported messages"</h2>
+                <button class="secondary-button" disabled=move||busy.get() on:click=move|_|load.run(None)>"Review reports"</button>
+            </div>
+            <Show when=move||!error.get().is_empty()><p class="error-message" role="alert">{move||error.get()}</p></Show>
+            {move||data.get().map(|items|view!{
+                {items.is_empty().then(||view!{<p>"No open reports."</p>})}
+                {items.into_iter().map(|report|view!{
+                    <article class="message-row">
+                        <strong>{report.course}</strong>
+                        <small>{format!("Reported by {} · {}",report.reporter,local_time(report.reported_at))}</small>
+                        <p class="message-body">{report.reason}</p>
+                        <strong>{format!("Message from {}",report.author)}</strong>
+                        <p class="message-body">{report.body}</p>
+                        <div class="course-actions">
+                            <button class="confirm-button" disabled=move||busy.get() on:click=move|_|{
+                                if window().confirm_with_message("Hide this message from the conversation and resolve all reports about it?").unwrap_or(false){
+                                    load.run(Some((report.id,true)))
+                                }
+                            }>"Hide message"</button>
+                            <button class="link-button" disabled=move||busy.get() on:click=move|_|load.run(Some((report.id,false)))>"Dismiss report"</button>
+                        </div>
+                    </article>
+                }).collect_view()}
+            })}
+        </section>
+    }
+}

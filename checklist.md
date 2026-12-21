@@ -137,6 +137,8 @@ Merged in [PR #30](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 17 — Messaging and notifications
 
+Tracked in [PR #32](https://github.com/nglphucvinh/english-teaching-platform/pull/32). Check off after merge.
+
 - [ ] Support private teacher–student conversations and assignment comments, class announcements and published lesson discussions.
 - [ ] Show in-app notifications, unread counts, read controls and notification preferences.
 - [ ] Let participants block senders and report messages for administrator review.

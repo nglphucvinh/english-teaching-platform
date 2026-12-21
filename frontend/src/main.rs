@@ -3,6 +3,7 @@ mod assessments;
 mod assignments;
 mod attendance;
 mod calendar;
+mod communication;
 mod courses;
 mod curricula;
 mod enrollments;
@@ -308,6 +309,7 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
     view! { <main class="page-shell">
         <header class="page-header"><div><p class="eyebrow">"Student workspace"</p><h1>"Your learning journey"</h1><p class="subtitle">"Pick up where you left off and work through your published lessons."</p><p class="user-summary">{format!("Signed in as {}", session.user.email)}</p></div><div><span class="status-pill">"IELTS"</span><button class="secondary-button" on:click=move |_| { clear_token(); on_logout.run(()); } >"Sign out"</button></div></header>
         <profile::ProfilePanel session=profile on_logout=on_logout />
+        <communication::InboxPanel api=files />
         <calendar::CalendarPanel api=files manager=false />
         <div class="student-grid">
             <section class="card"><div class="section-heading"><div><p class="eyebrow">"My courses"</p><h2>"Course library"</h2></div><span class="count-label">{move || courses.get().len()}</span></div>
@@ -364,7 +366,7 @@ fn App() -> impl IntoView {
     }
     let on_login = Callback::new(move |new_session: Session| session.set(Some(new_session)));
     let on_logout = Callback::new(move |_: ()| session.set(None));
-    view! { <style>{STYLES}</style><style>{include_str!("accounts.css")}</style><style>{include_str!("courses.css")}</style><style>{include_str!("curricula.css")}</style><style>{include_str!("lessons.css")}</style><style>{include_str!("assignments.css")}</style><style>{include_str!("assessments.css")}</style><style>{include_str!("calendar.css")}</style><style>{include_str!("progress.css")}</style>{move || if checking_session.get() { view! { <main class="auth-shell"><p>"Checking your session..."</p></main> }.into_any() } else if let Some(current) = session.get() { if current.user.role == "teacher" { view! { <TeacherCourseManagement session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "student" { view! { <StudentWorkspace session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "admin" { view! { <accounts::AdminWorkspace session=current on_logout=on_logout /> }.into_any() } else { view! { <UnsupportedRole session=current on_logout=on_logout /> }.into_any() } } else { view! { <LoginScreen on_login=on_login /> }.into_any() }} }
+    view! { <style>{STYLES}</style><style>{include_str!("accounts.css")}</style><style>{include_str!("courses.css")}</style><style>{include_str!("curricula.css")}</style><style>{include_str!("lessons.css")}</style><style>{include_str!("assignments.css")}</style><style>{include_str!("assessments.css")}</style><style>{include_str!("calendar.css")}</style><style>{include_str!("progress.css")}</style><style>{include_str!("communication.css")}</style>{move || if checking_session.get() { view! { <main class="auth-shell"><p>"Checking your session..."</p></main> }.into_any() } else if let Some(current) = session.get() { if current.user.role == "teacher" { view! { <TeacherCourseManagement session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "student" { view! { <StudentWorkspace session=current on_logout=on_logout /> }.into_any() } else if current.user.role == "admin" { view! { <accounts::AdminWorkspace session=current on_logout=on_logout /> }.into_any() } else { view! { <UnsupportedRole session=current on_logout=on_logout /> }.into_any() } } else { view! { <LoginScreen on_login=on_login /> }.into_any() }} }
 }
 
 fn main() {
