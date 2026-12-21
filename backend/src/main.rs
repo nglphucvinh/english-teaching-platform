@@ -499,10 +499,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return accounts::recover_admin(&args).await;
     }
-    let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://english_platform:english_platform_dev@localhost:5432/english_platform"
-            .to_owned()
-    });
+    let development = std::env::var("APP_ENV").as_deref() == Ok("development");
+    let database_url = if development {
+        std::env::var("DATABASE_URL").unwrap_or_else(|_| {
+            "postgres://english_platform:english_platform_dev@localhost:5432/english_platform"
+                .to_owned()
+        })
+    } else {
+        std::env::var("DATABASE_URL")?
+    };
     let jwt_keys = if args.is_empty() {
         Some(JwtKeys::from_secret(&server_secret()?)?)
     } else {
@@ -533,7 +538,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .clone()
             .cleanup_loop(app_state.database.clone()),
     );
-    let app = router(app_state);
+    let mut app = router(app_state);
+    if development {
+        app = app.layer(CorsLayer::permissive());
+    }
     let address: SocketAddr = "0.0.0.0:3000".parse()?;
     let listener = tokio::net::TcpListener::bind(address).await?;
 
@@ -660,6 +668,14 @@ fn router(app_state: AppState) -> Router {
             "/api/teacher/courses/{course}/lessons/{lesson}/materials/{id}",
             axum::routing::delete(materials::remove),
         )
+        .route(
+            "/api/teacher/courses/{course}/lessons/{lesson}/uploads",
+            post(materials::direct::start),
+        )
+        .route(
+            "/api/teacher/courses/{course}/lessons/{lesson}/uploads/complete",
+            post(materials::direct::complete),
+        )
         .route("/api/materials/{id}", get(materials::download))
         .route("/api/admin/courses", get(enrollments::admin_courses))
         .route(
@@ -684,7 +700,6 @@ fn router(app_state: AppState) -> Router {
         .route("/api/auth/login", post(login))
         .merge(protected_routes)
         .with_state(app_state)
-        .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
 }
 
@@ -705,6 +720,14 @@ fn server_secret() -> std::io::Result<String> {
             ));
         }
     };
+    if app_environment != "development"
+        && (jwt_secret.trim().len() < 32 || jwt_secret == "replace-this-with-a-long-random-secret")
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Use a new random JWT_SECRET of at least 32 bytes",
+        ));
+    }
     Ok(jwt_secret)
 }
 

@@ -1,3 +1,4 @@
+pub(super) mod direct;
 use super::*;
 use accounts::database_error;
 use axum::{extract::Query, http::header};
@@ -27,17 +28,29 @@ const INVALID: StatusCode = StatusCode::UNSUPPORTED_MEDIA_TYPE;
 pub(super) struct Storage {
     objects: Arc<dyn ObjectStore>,
     slots: Arc<Semaphore>,
+    direct: Option<Arc<object_store::aws::AmazonS3>>,
 }
 
 impl Storage {
     pub(super) fn new(objects: Arc<dyn ObjectStore>) -> Self {
         Self {
+            direct: None,
             objects,
             slots: Arc::new(Semaphore::new(2)),
         }
     }
 
+    pub(super) fn with_direct(s3: object_store::aws::AmazonS3) -> Self {
+        let s3 = Arc::new(s3);
+        let mut storage = Self::new(s3.clone());
+        storage.direct = Some(s3);
+        storage
+    }
+
     pub(super) fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
+        let direct = std::env::var("MATERIALS_DIRECT_UPLOADS")
+            .unwrap_or_else(|_| "false".into())
+            .parse::<bool>()?;
         let root = std::env::var_os("MATERIALS_DIR");
         if let Ok(bucket) = std::env::var("MATERIALS_BUCKET") {
             if bucket.trim().is_empty() || root.is_some() {
@@ -46,7 +59,14 @@ impl Storage {
             let s3 = object_store::aws::AmazonS3Builder::from_env()
                 .with_bucket_name(bucket)
                 .build()?;
-            return Ok(Self::new(Arc::new(s3)));
+            return Ok(if direct {
+                Self::with_direct(s3)
+            } else {
+                Self::new(Arc::new(s3))
+            });
+        }
+        if direct {
+            return Err("direct uploads require MATERIALS_BUCKET".into());
         }
         let directory = match root {
             Some(dir) if !dir.is_empty() => dir,
@@ -142,6 +162,30 @@ impl Storage {
         .await
         .map_err(database_error)?;
         let Some(key) = key else { return Ok(false) };
+        if let Some(s3) = &self.direct {
+            use object_store::multipart::MultipartStore;
+            let upload: Option<String> =
+                sqlx::query_scalar("SELECT upload_id FROM lesson_uploads WHERE object_key=$1")
+                    .bind(&key)
+                    .fetch_optional(pool)
+                    .await
+                    .map_err(database_error)?;
+            if let Some(id) = upload {
+                // An already completed upload has no outstanding parts. Bucket
+                // lifecycle expiry covers crashes before the session was saved.
+                let result = timeout(
+                    Duration::from_secs(30),
+                    s3.abort_multipart(&Key::from(key.as_str()), &id),
+                )
+                .await;
+                if !matches!(
+                    result,
+                    Ok(Ok(())) | Ok(Err(object_store::Error::NotFound { .. }))
+                ) {
+                    tracing::warn!(%key,"could not abort upload, check bucket lifecycle expiry");
+                }
+            }
+        }
         match timeout(
             Duration::from_secs(30),
             self.objects.delete(&Key::from(key.as_str())),
@@ -439,12 +483,36 @@ pub(super) async fn upload(
     // the object. Only a committed attachment can cancel cleanup.
     tokio::spawn(async move {
         let _slot = slot;
-        state.materials.store(&mut file, &key,size).await?;
-        let mut tx = lessons::begin(&state.database, &user, course, true).await?;
-        draft(&mut tx, course, lesson, input.version).await?;
-        let linked=sqlx::query(
+        state.materials.store(&mut file, &key, size).await?;
+        link(
+            &state.database,
+            &user,
+            (course, lesson),
+            input.version,
+            &key,
+            filename,
+            size,
+        )
+        .await
+    })
+    .await
+    .map_err(storage_error)?
+}
+
+async fn link(
+    pool: &PgPool,
+    user: &AuthenticatedUser,
+    (course, lesson): (i64, i64),
+    version: i64,
+    key: &Key,
+    filename: String,
+    size: i64,
+) -> Result<Json<Vec<Lesson>>, StatusCode> {
+    let mut tx = lessons::begin(pool, user, course, true).await?;
+    draft(&mut tx, course, lesson, version).await?;
+    let linked = sqlx::query(
             "WITH reserved AS (
-                DELETE FROM material_cleanup WHERE object_key=$1 AND NOT claimed RETURNING object_key
+                DELETE FROM material_cleanup WHERE object_key=$1 AND NOT claimed AND delete_after>NOW() AND size_bytes=$4 RETURNING object_key
              )
              INSERT INTO lesson_materials (lesson_id, object_key, filename, size_bytes)
              SELECT $2, object_key, $3, $4 FROM reserved",
@@ -456,12 +524,11 @@ pub(super) async fn upload(
         .execute(&mut *tx)
         .await
         .map_err(database_error)?;
-        if linked.rows_affected()==0 {return Err(StatusCode::CONFLICT);}
-        bump(&mut tx, lesson).await?;
-        lessons::finish(tx,course).await
-    })
-    .await
-    .map_err(storage_error)?
+    if linked.rows_affected() == 0 {
+        return Err(StatusCode::CONFLICT);
+    }
+    bump(&mut tx, lesson).await?;
+    lessons::finish(tx, course).await
 }
 
 #[derive(Deserialize)]

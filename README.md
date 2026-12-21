@@ -12,6 +12,10 @@ Full Rust web platform for an IELTS tutor and adult students.
 - [Implementation checklist](checklist.md) — milestones, current work and acceptance tests.
 - `PROJECT_STATUS.md` — current project decisions, implementation status, and working context.
 
+## Production deployment
+
+See the [deployment and recovery guide](deploy/README.md) for the Linux host, protected GitHub environment, private Cloudflare R2 bucket, HTTPS, backups and launch checks. Deployment is disabled by default. Local development still uses Trunk, the API on port 3000 and local material storage.
+
 ## Run PostgreSQL
 
 ```bash
@@ -20,7 +24,7 @@ docker compose up -d postgres
 
 The backend applies SQLx migrations automatically when it starts. Migrations are stored in `backend/migrations/`.
 
-Set a long, randomly generated `JWT_SECRET` before running outside local development. The backend refuses to start without it unless `APP_ENV=development`; in development mode it generates a temporary secret for the current process.
+Outside development, supply `DATABASE_URL` and a new random `JWT_SECRET` of at least 32 bytes. Only `APP_ENV=development` enables cross-origin development requests, the default database URL and a temporary secret when unset.
 
 Outside development, configure [private lesson storage](#private-lesson-storage) before starting the API.
 
@@ -223,6 +227,8 @@ GET    /api/materials/{id}
 All requests require bearer authentication. To create a draft, send a unique `Idempotency-Key` header (1–128 letters, digits or hyphens) and reuse it on retries. An example body is `{"title":"Reading","objectives":"Find the main idea","instructions":"Open the slides."}`. PATCH accepts `{"action":"edit","version":0,"fields":{"title":"Reading practice","objectives":"","instructions":""}}`, `{"action":"move","version":1,"neighbor":42}` or `{"action":"publish","version":2}`. Use `unpublish` to return to draft. Upload raw file bytes and pass the percent-encoded UTF-8 filename in the `X-Material-Name` request header. Use the latest lesson version returned in the teacher list after each change. Stale edits, invalid transitions and duplicate attachment names return 409. Oversized files return 413 and unsupported files return 415.
 
 ### Private lesson storage
+
+With migration 0020 and `MATERIALS_DIRECT_UPLOADS=true`, teachers can [upload lesson files directly to R2](deploy/README.md#direct-lesson-upload). The frontend calls `POST /api/teacher/courses/{course}/lessons/{lesson}/uploads` with `filename`, `size` and `version`. A null result selects the original authenticated upload route. Otherwise PUT each part to its signed URL and POST the returned `key` and ordered `etags` to `/uploads/complete` under that lesson. The local filesystem remains the default in development. To exercise direct uploads locally, run `bash deploy/test-storage.sh` with Docker, curl and the test `DATABASE_URL` configured.
 
 Migration 0011 adds lesson instructions, versions and attachment metadata. Migration 0012 adds creation keys and a persistent cleanup queue. PostgreSQL stores the lesson reference, original filename, byte count, creation time and an opaque object key. The API streams downloads from private storage. The browser uses a temporary local blob URL and needs enough space for the full download.
 

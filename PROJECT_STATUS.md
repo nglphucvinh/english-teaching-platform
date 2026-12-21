@@ -2,7 +2,7 @@
 
 ## English Teaching Platform
 
-**Last updated:** 21 December 2026<br>
+**Last updated:** 22 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
 **Current phase:** Step 17 is merged. Step 18 covers production deployment.
@@ -68,7 +68,7 @@ The project will use a Full Rust implementation:
 - Docker Compose through OrbStack for local PostgreSQL development.
 - Optional OpenAI API for teacher-requested speaking homework drafts.
 
-The MVP remains web-first. Application hosting and production authentication secret management are still open.
+The MVP remains web-first. Step 18 proposes a single Linux host with secrets kept outside the release. A host, domain and approval settings have yet to be configured.
 
 ### Production lesson storage
 
@@ -76,7 +76,7 @@ Cloudflare R2 Standard was selected on 20 December 2026. Keep original files in 
 
 Configure `MATERIALS_BUCKET`, `AWS_REGION=auto` and `AWS_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com` with bucket-scoped credentials in backend secrets. Leave `MATERIALS_DIR` unset. Monitor storage and request usage against [R2 Standard pricing](https://developers.cloudflare.com/r2/pricing/). The free allowance is shared across courses.
 
-Step 10 streams uploads through the API and uses multipart writes to the object store. Two sample decks exceed the [100 MB Cloudflare Free proxy limit](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/). Before launch, add [presigned uploads](https://developers.cloudflare.com/r2/api/s3/presigned-urls/) directly from the browser to R2. The backend should authorize and finalize multipart uploads, validate each staged object and keep the existing per-download access checks.
+Step 10 streams uploads through the API and uses multipart writes to the object store. Two sample decks exceed the [100 MB Cloudflare Free proxy limit](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/). Step 18 adds direct lesson uploads using [presigned URLs](https://developers.cloudflare.com/r2/api/s3/presigned-urls/). The API authorizes and finalizes uploads, checks the completed file and retains per-download access checks.
 
 ## 6. Repository Structure
 
@@ -306,6 +306,12 @@ The inbox uses PostgreSQL and a one-minute refresh while collapsed or showing no
 
 All 61 local tests passed, including six communication tests. GitHub CI passed. Sourcery skipped the review after reaching its monthly limit. Chrome checks covered the teacher, two students and the administrator on desktop and mobile layouts, including a private reply, class posts, reporting, blocking, unblocking and hiding a reported message.
 
+### 7.22 Production deployment
+
+[PR #33](https://github.com/nglphucvinh/english-teaching-platform/pull/33) on `codex/production-deployment` prepares [deployment and recovery](deploy/README.md). The proposed host runs Caddy, the API and PostgreSQL 19 under Compose. Only approved main releases can deploy over SSH after enabling the workflow. No production environment, credentials, host or bucket were provisioned.
+
+Migration 0020 records pending direct lesson uploads. URL signing uses the existing S3 client. Development retains local storage. Local checks passed for 63 tests including a synthetic 101 MiB PPTX round trip through RustFS. Chrome verified that signed PUTs omitted the platform token. An isolated recovery drill restored a sample row and object. Repeat on staging R2 with approved files and verify HTTPS audio, retention policy, alerts and backups before launch.
+
 ## 8. Verification Completed
 
 The following checks have passed:
@@ -366,7 +372,7 @@ The read-only [CI workflow](.github/workflows/ci.yml) runs on pull requests, pus
 
 The [Rust auto-format workflow](.github/workflows/format.yml) runs on pushes to unprotected feature branches. A read-only job prepares a Rust-only patch. If formatting is needed, a separate job commits it as `chore: auto-format Rust` only while the branch still points to the triggering commit. A separate, retryable job dispatches CI for open PRs on the formatted branch. CI verifies that the proposed merge includes the dispatched head. Opening a PR later triggers normal PR checks. The formatter skips forks, protected branches, deleted branches and `main`.
 
-Continuous deployment is tracked in Step 18.
+Step 18 adds a production job gated by the repository variable `PRODUCTION_ENABLED` and GitHub environment `production`. Configure protections before enabling it.
 
 ## 10. Development Commands
 

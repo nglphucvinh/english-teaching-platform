@@ -146,6 +146,10 @@ Merged in [PR #32](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 18 — Production deployment
 
+[PR #33](https://github.com/nglphucvinh/english-teaching-platform/pull/33) prepares the deployment workflow, direct uploads and recovery tools. See the [deployment guide](deploy/README.md). Live infrastructure and launch checks remain open.
+
+- [ ] Merge the tested Linux deployment package, gated workflow and offline backup and restore scripts.
+
 - [x] Choose Cloudflare R2 Standard for private production lesson materials. Keep file metadata and access rules in PostgreSQL.
 - [ ] Select hosting, configure production secrets and set up continuous deployment with protected GitHub environments.
 - [ ] Create a private R2 bucket, disable public access and scope the API credentials to that bucket. Configure all replicas using the [storage guide](README.md#private-lesson-storage).
