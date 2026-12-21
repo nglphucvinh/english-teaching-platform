@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**In progress — Step 14, assessment and grading.**
+**In progress — Step 15, attendance and progress reports.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -108,16 +108,19 @@ Merged in [PR #27](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 14 — Assessment and grading
 
-Tracked in [PR #28](https://github.com/nglphucvinh/english-teaching-platform/pull/28). Check off after merge.
+Merged in [PR #28](https://github.com/nglphucvinh/english-teaching-platform/pull/28) on 21 December 2026.
 
-- [ ] Let teachers draft and publish IELTS exams, mock exams and quizzes with skill categories, points and rubrics.
-- [ ] Let enrolled students answer questions and submit their work. Keep answer keys private.
-- [ ] Score objective answers on the server and let teachers grade writing and speaking, give feedback and record an indicative IELTS band.
-- [ ] Show students their own results and grade history. Verify grading, enrollment restrictions and conflicting writes.
+- [x] Let teachers draft and publish IELTS exams, mock exams and quizzes with skill categories, points and rubrics.
+- [x] Let enrolled students answer questions and submit their work. Keep answer keys private.
+- [x] Score objective answers on the server and let teachers grade writing and speaking, give feedback and record an indicative IELTS band.
+- [x] Show students their own results and grade history. Verify grading, enrollment restrictions and conflicting writes.
 
-### Upcoming steps
+### Step 15 — Attendance and progress reports
 
-- [ ] **Step 15 — Progress.** Track attendance and show progress reports on teacher and student dashboards.
+- [ ] Let teachers and administrators record and correct attendance for class and individual calendar occurrences.
+- [ ] Show students their own attendance, lesson progress, vocabulary, homework, skill results, feedback and IELTS goals.
+- [ ] Give teachers class summaries, attendance trends, individual reports and areas for follow-up.
+- [ ] Verify privacy, enrollment removal, conflicting edits and report calculations.
 
 ## Medium priority
 
