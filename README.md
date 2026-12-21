@@ -24,7 +24,7 @@ Set a long, randomly generated `JWT_SECRET` before running outside local develop
 
 Outside development, configure [private lesson storage](#private-lesson-storage) before starting the API.
 
-The current schema includes users, teacher and student profiles, curriculum proposals, approved curricula, courses, lessons, and enrollments.
+The current schema includes users, teacher and student profiles, curriculum proposals, approved curricula, courses, lessons, enrollments, assignments, calendar events and assessments.
 
 ## Run the backend
 
@@ -302,6 +302,41 @@ Example of a weekly class schedule
 ```
 
 Omit `student_id` for the class. Set it to an enrolled student ID for a private event. Only a private lesson accepts `meet_url`. Supported kinds are `lesson`, `exam`, `mock_exam`, `homework`, `activity`, `availability` and `break`. Use one occurrence for non-lesson events. Duration is 1–1,440 minutes and an optional reminder is 1–10,080 minutes before the event.
+
+## Assessments and grades
+
+1. Teachers open an active course and choose **Assessments → New assessment**. Choose a quiz, IELTS exam, mock exam, mid-course assessment or final assessment. Add questions, points, answer keys and any rubrics. **Save draft** keeps the paper private. Review it before **Publish assessment**, which locks the paper and shares it with the whole class.
+2. Students open **Assessments and grades** in the course. Answer every question before leaving the page. There is one final submission per student and no autosave. Use classroom audio for listening and add notes after speaking in person. Schedule exam times separately in the [shared calendar](#shared-calendar).
+3. The server awards all or none of each objective question's points. Multiple choice uses an exact option. Short answers ignore case and surrounding whitespace. A paper with any rubric questions stays pending until the course teacher grades it.
+4. Teachers select a submission, award whole points against each rubric, add feedback and optionally enter an indicative IELTS band from 0 to 9 in half steps. **Return grade** is final. Teachers can also return feedback on automatically scored papers. Save before switching students.
+5. Students reopen the course to see their own grades, skill totals and feedback. Answer keys stay private. Removing enrollment blocks access. Completed courses keep read-only results and archived courses are hidden.
+
+### Assessment API and rollout
+
+Deploy the API with migration `0016_assessments.sql` after `0015_calendar.sql`, then deploy the frontend. PostgreSQL holds the papers, answers and grades. Include these private records in the database backup. All routes below use the prefix `/api/courses/{course_id}/assessments` and bearer authentication.
+
+| Method and suffix | Behavior |
+| --- | --- |
+| `GET` | Lists teacher drafts and review counts or a student's published papers and grade history. |
+| `POST` | Create a draft with a unique `Idempotency-Key` and a paper like the example below. Reuse the key for identical retries. |
+| `GET /{id}` | Returns the paper, version, publication state and submissions visible to the caller. |
+| `PATCH /{id}` | Send `{"action":"edit","version":0,"paper":{...}}` or `{"action":"publish","version":1}` with the current version. Stale edits and changes to published papers return 409. |
+| `POST /{id}/submissions` | Send `{"answers":["Paris","My response"]}` in question order. An identical retry returns the saved ID. Changed answers return 409. |
+| `PATCH /{id}/submissions/{submission_id}` | Send `{"marks":[null,4],"feedback":"Good examples.","band":6.5}`. Use null for automatic marks. The server calculates the total. |
+
+```json
+{
+  "title": "Week 4 practice",
+  "kind": "mock_exam",
+  "instructions": "Use the passage from today's lesson.",
+  "questions": [
+    {"skill":"reading","format":"choice","prompt":"Where does the story begin?","points":1,"options":["Paris","Rome"],"correct":"Paris"},
+    {"skill":"writing","format":"manual","prompt":"Summarize the story.","points":5,"rubric":"Up to 3 for accuracy and 2 for cohesion."}
+  ]
+}
+```
+
+A paper has 1–100 questions worth 1–100 points each. Supported kinds are `quiz`, `exam`, `mock_exam`, `mid_course` and `final`. Reading, listening, grammar and vocabulary allow `choice` (2–8 unique options), `short` (one correct answer) or `manual` (visible rubric). Writing, speaking, participation and homework completion (`homework`) require manual grading.
 
 ## Run the frontend
 

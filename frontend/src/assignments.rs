@@ -33,7 +33,7 @@ struct Attempt {
     reviewed_at: Option<i64>,
 }
 
-fn local_time(seconds: i64) -> String {
+pub(super) fn local_time(seconds: i64) -> String {
     Date::new(&((seconds as f64) * 1000.0).into())
         .to_locale_string("en-GB", &leptos::wasm_bindgen::JsValue::UNDEFINED)
         .into()

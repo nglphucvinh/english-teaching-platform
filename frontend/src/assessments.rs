@@ -1,0 +1,592 @@
+use super::*;
+use accounts::Api;
+use gloo_net::http::RequestBuilder;
+use serde_json::{Value, json};
+
+const KINDS: &[(&str, &str)] = &[
+    ("quiz", "Quiz"),
+    ("exam", "IELTS exam"),
+    ("mock_exam", "Mock exam"),
+    ("mid_course", "Mid-course assessment"),
+    ("final", "Final assessment"),
+];
+const SKILLS: &[(&str, &str)] = &[
+    ("reading", "Reading"),
+    ("listening", "Listening"),
+    ("writing", "Writing"),
+    ("speaking", "Speaking"),
+    ("grammar", "Grammar"),
+    ("vocabulary", "Vocabulary"),
+    ("participation", "Participation"),
+    ("homework", "Homework completion"),
+];
+
+fn label<'a>(options: &'a [(&str, &str)], value: &'a str) -> &'a str {
+    options
+        .iter()
+        .find(|(key, _)| *key == value)
+        .map_or(value, |(_, name)| name)
+}
+
+#[derive(Clone, Deserialize)]
+struct Summary {
+    id: i64,
+    title: String,
+    kind: String,
+    published: bool,
+    question_count: i32,
+    max_points: i32,
+    pending: i64,
+    submitted: bool,
+    score: Option<i32>,
+    band: Option<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Paper {
+    title: String,
+    kind: String,
+    instructions: String,
+    questions: Vec<Question>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Question {
+    skill: String,
+    format: String,
+    prompt: String,
+    points: i32,
+    options: Vec<String>,
+    correct: Option<String>,
+    rubric: String,
+}
+impl Default for Question {
+    fn default() -> Self {
+        Self {
+            skill: "reading".into(),
+            format: "choice".into(),
+            prompt: String::new(),
+            points: 1,
+            options: vec![],
+            correct: None,
+            rubric: String::new(),
+        }
+    }
+}
+#[derive(Clone, Deserialize)]
+struct Detail {
+    version: i64,
+    published: bool,
+    paper: Paper,
+    submissions: Vec<Submission>,
+}
+#[derive(Clone, Deserialize)]
+struct Submission {
+    id: i64,
+    student: Option<String>,
+    answers: Vec<String>,
+    marks: Vec<Option<i32>>,
+    score: Option<i32>,
+    submitted_at: i64,
+    feedback: Option<String>,
+    band: Option<String>,
+}
+
+#[derive(Clone)]
+enum Page {
+    List(Vec<Summary>),
+    Paper(i64, Detail),
+    Edit(Option<(i64, i64)>, Paper),
+}
+
+#[derive(Clone, Copy)]
+struct Panel {
+    api: Api,
+    course: i64,
+    teacher: bool,
+    active: bool,
+    page: RwSignal<Option<Page>>,
+    busy: RwSignal<bool>,
+    error: RwSignal<&'static str>,
+    notice: RwSignal<&'static str>,
+}
+
+impl Panel {
+    fn url(self) -> String {
+        format!("{API_BASE_URL}/api/courses/{}/assessments", self.course)
+    }
+    fn item(self, id: i64) -> String {
+        format!("{}/{id}", self.url())
+    }
+    fn open(self, page: Page) {
+        self.notice.set("");
+        self.error.set("");
+        self.page.set(Some(page));
+    }
+    fn load(self, id: Option<i64>) {
+        self.notice.set("");
+        self.fetch(id, None);
+    }
+    fn fetch(self, id: Option<i64>, save: Option<(RequestBuilder, Value, &'static str)>) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        self.error.set("");
+        spawn_local(async move {
+            let mut selected = id;
+            if let Some((request, data, message)) = save {
+                let result = self.api.send::<i64>(request, Some(data)).await;
+                if self.busy.is_disposed() {
+                    return;
+                }
+                match result {
+                    Ok(saved) => {
+                        selected = Some(id.unwrap_or(saved));
+                        self.notice.set(message);
+                        self.page.set(None);
+                    }
+                    Err(e) => {
+                        self.error.set(e);
+                        self.busy.set(false);
+                        return;
+                    }
+                }
+            }
+            let result = if let Some(id) = selected {
+                self.api
+                    .send(Request::get(&self.item(id)), None)
+                    .await
+                    .map(|detail| Page::Paper(id, detail))
+            } else {
+                self.api
+                    .send(Request::get(&self.url()), None)
+                    .await
+                    .map(Page::List)
+            };
+            if self.busy.is_disposed() {
+                return;
+            }
+            match result {
+                Ok(page) => self.page.set(Some(page)),
+                Err(e) => self.error.set(e),
+            }
+            self.busy.set(false);
+        });
+    }
+}
+
+#[component]
+pub(super) fn Assessments(api: Api, course: i64, teacher: bool, active: bool) -> impl IntoView {
+    let panel=Panel{api:api.with_conflict("This assessment changed or the course is closed. Reopen the assessment to see the latest work.")
+        .with_validation("Check the questions, answers and points. Complete every required field."),
+        course,teacher,active,page:RwSignal::new(None),busy:RwSignal::new(false),error:RwSignal::new(""),notice:RwSignal::new("")};
+    panel.load(None);
+    view! {
+        <section class="assessments">
+            <div class="section-heading">
+                <h3>{if teacher{"Assessments"}else{"Assessments and grades"}}</h3>
+                <button class="link-button" disabled=move||panel.busy.get() on:click=move|_|panel.load(None)>
+                    {move||panel.page.with(|page|if matches!(page,Some(Page::Paper(..)|Page::Edit(..))){"Back to assessments"}else{"Refresh assessments"})}
+                </button>
+            </div>
+            <Show when=move||panel.busy.get()><p role="status">"Updating assessments…"</p></Show>
+            <Show when=move||!panel.notice.get().is_empty()><p role="status" class="success-message">{move||panel.notice.get()}</p></Show>
+            {move||panel.page.get().map(|page|match page{
+                Page::List(items)=>view!{<Library panel=panel items=items />}.into_any(),
+                Page::Paper(id,detail)=>view!{<Assessment panel=panel id=id detail=detail />}.into_any(),
+                Page::Edit(draft,paper)=>view!{<Editor panel=panel draft=draft paper=paper />}.into_any(),
+            })}
+            <Show when=move||!panel.error.get().is_empty()><p class="error-message" role="alert">{move||panel.error.get()}</p></Show>
+        </section>
+    }
+}
+
+fn result(score: Option<i32>, total: i32, band: Option<String>) -> String {
+    let Some(points) = score else {
+        return "Awaiting teacher review".into();
+    };
+    let band = band
+        .map(|b| format!(" · Indicative IELTS band {b}"))
+        .unwrap_or_default();
+    format!("{points} / {total} points{band}")
+}
+
+#[component]
+fn Library(panel: Panel, items: Vec<Summary>) -> impl IntoView {
+    view! {
+        {(panel.teacher && panel.active).then(||view!{
+            <button class="secondary-button" disabled=move||panel.busy.get() on:click=move|_|{
+                panel.open(Page::Edit(None,Paper{kind:"quiz".into(),title:String::new(),instructions:String::new(),questions:vec![Question::default()]}));
+            }>"New assessment"</button>
+        })}
+        {items.is_empty().then(||view!{<p class="empty-state">"No assessments yet."</p>})}
+        {items.into_iter().map(|item|{
+            let status=if panel.teacher{
+                if !item.published {"Draft".into()}else if item.pending>0{format!("{} awaiting review",item.pending)}else{"Published".into()}
+            }else if item.submitted{result(item.score,item.max_points,item.band)}else if panel.active{"Open".into()}else{"Closed".into()};
+            view!{
+                <button class="exam-row" disabled=move||panel.busy.get() on:click=move|_|panel.load(Some(item.id))>
+                    <strong>{item.title}</strong>
+                    <span>{format!("{} · {} {} · {} points",label(KINDS,&item.kind),item.question_count,if item.question_count==1{"question"}else{"questions"},item.max_points)}</span>
+                    <b>{status}</b>
+                </button>
+            }
+        }).collect_view()}
+    }
+}
+
+fn manual_only(skill: &str) -> bool {
+    matches!(skill, "writing" | "speaking" | "participation" | "homework")
+}
+
+#[component]
+fn Editor(panel: Panel, draft: Option<(i64, i64)>, paper: Paper) -> impl IntoView {
+    let key = window().crypto().ok().map(|c| c.random_uuid());
+    let title = RwSignal::new(paper.title);
+    let kind = RwSignal::new(paper.kind);
+    let instructions = RwSignal::new(paper.instructions);
+    let rows = RwSignal::new(
+        paper
+            .questions
+            .into_iter()
+            .map(RwSignal::new)
+            .collect::<Vec<_>>(),
+    );
+    let save = move |e: SubmitEvent| {
+        e.prevent_default();
+        let mut questions = Vec::new();
+        for row in rows.get_untracked() {
+            let mut q = row.get_untracked();
+            if q.format == "manual" {
+                q.correct = None;
+            } else {
+                q.rubric.clear();
+                q.correct = q.correct.map(|v| v.trim().to_owned());
+            }
+            if q.format == "choice" {
+                q.options = q
+                    .options
+                    .iter()
+                    .map(|o| o.trim().to_owned())
+                    .filter(|o| !o.is_empty())
+                    .collect();
+                if !(2..=8).contains(&q.options.len())
+                    || !q.correct.as_ref().is_some_and(|k| q.options.contains(k))
+                    || q.options.iter().enumerate().any(|(i, s)| {
+                        s.chars().count() > 500
+                            || q.options[..i]
+                                .iter()
+                                .any(|o| o.to_lowercase() == s.to_lowercase())
+                    })
+                {
+                    panel.error.set("Use 2–8 distinct choices of up to 500 characters each. Copy one choice exactly into Correct answer.");
+                    return;
+                }
+            } else {
+                q.options.clear();
+            }
+            questions.push(q);
+        }
+        let paper = Paper {
+            title: title.get_untracked().trim().to_owned(),
+            kind: kind.get_untracked(),
+            instructions: instructions.get_untracked(),
+            questions,
+        };
+        if let Some((id, version)) = draft {
+            panel.fetch(
+                Some(id),
+                Some((
+                    Request::patch(&panel.item(id)),
+                    json!({"action":"edit","version":version,"paper":paper}),
+                    "Draft updated.",
+                )),
+            );
+        } else if let Some(key) = &key {
+            panel.fetch(
+                None,
+                Some((
+                    Request::post(&panel.url()).header("Idempotency-Key", key),
+                    json!(paper),
+                    "Draft saved.",
+                )),
+            );
+        } else {
+            panel
+                .error
+                .set("Use a secure browser connection to save your draft.");
+        }
+    };
+    view! {
+        <form class="account-form" on:submit=save>
+            <label>"Assessment title"<input required maxlength="200" prop:value=title.get_untracked() on:input=move|e|title.set(event_target_value(&e)) /></label>
+            <label>"Assessment type"<select on:change=move|e|kind.set(event_target_value(&e))>
+                {KINDS.iter().map(|&(value,name)|view!{<option value=value selected=kind.get_untracked()==value>{name}</option>}).collect_view()}
+            </select></label>
+            <label>"Instructions (optional)"<textarea maxlength="4000" prop:value=instructions.get_untracked() on:input=move|e|instructions.set(event_target_value(&e)) /></label>
+            <For each=move||rows.get() key=|q|*q children=move|row|view!{<QuestionEditor row=row rows=rows />} />
+            <div class="course-actions">
+                <button type="button" class="secondary-button" disabled=move||{rows.with(Vec::len)>=100 || panel.busy.get()}
+                    on:click=move|_|rows.update(|v|v.push(RwSignal::new(Question::default())))>"Add question"</button>
+                <button class="primary-button" disabled=move||panel.busy.get()>"Save draft"</button>
+            </div>
+        </form>
+    }
+}
+
+#[component]
+fn QuestionEditor(
+    row: RwSignal<Question>,
+    rows: RwSignal<Vec<RwSignal<Question>>>,
+) -> impl IntoView {
+    let initial = row.get_untracked();
+    let manual = move || row.with(|q| q.format == "manual");
+    let choice = move || row.with(|q| q.format == "choice");
+    view! {
+        <fieldset class="account-form exam-card">
+            <legend>{move||format!("Question {}",1+rows.with(|v|v.iter().position(|r|*r==row).unwrap_or_default()))}</legend>
+            <div class="exam-fields">
+                <label>"Skill"<select on:change=move|e|row.update(|q|{
+                    q.skill=event_target_value(&e);
+                    if manual_only(&q.skill){q.format="manual".into();}
+                })>
+                    {SKILLS.iter().map(|&(value,name)|view!{<option value=value selected=initial.skill==value>{name}</option>}).collect_view()}
+                </select></label>
+                <label>"Points"<input type="number" required min="1" max="100" prop:value=initial.points
+                    on:input=move|e|row.update(|q|q.points=event_target_value(&e).parse().unwrap_or_default()) /></label>
+            </div>
+            <label>"Scoring"<select disabled=move||row.with(|q|manual_only(&q.skill))
+                on:change=move|e|row.update(|q|q.format=event_target_value(&e))>
+                <option value="choice" prop:selected=choice>"Multiple choice"</option>
+                <option value="short" prop:selected=move||row.with(|q|q.format=="short")>"Short answer"</option>
+                <option value="manual" prop:selected=manual>"Teacher rubric"</option>
+            </select></label>
+            <label>"Prompt"<textarea required maxlength="8000" prop:value=initial.prompt on:input=move|e|row.update(|q|q.prompt=event_target_value(&e)) /></label>
+            <Show when=choice>
+                <label>"Choices (one per line)"<textarea required rows="4" prop:value=row.with_untracked(|q|q.options.join("\n"))
+                    on:input=move|e|row.update(|q|q.options=event_target_value(&e).split('\n').map(str::to_owned).collect()) /></label>
+            </Show>
+            <Show when=manual fallback=move||view!{
+                <label>"Correct answer"<input required maxlength="500" prop:value=row.with_untracked(|q|q.correct.clone().unwrap_or_default())
+                    on:input=move|e|row.update(|q|q.correct=Some(event_target_value(&e))) /></label>
+                <small>{move||if choice(){"Copy one of the choices exactly."}else{"Short answers ignore capitalization and spaces at the ends."}}</small>
+            }>
+                <label>"Rubric"<textarea required maxlength="4000" prop:value=row.with_untracked(|q|q.rubric.clone())
+                    on:input=move|e|row.update(|q|q.rubric=event_target_value(&e)) /></label>
+                <small>"Students see this rubric before answering."</small>
+            </Show>
+            <Show when=move||{rows.with(Vec::len)>1}>
+                <button type="button" class="link-button" on:click=move|_|rows.update(|v|v.retain(|r|*r!=row))>"Remove question"</button>
+            </Show>
+        </fieldset>
+    }
+}
+
+#[component]
+fn Assessment(panel: Panel, id: i64, detail: Detail) -> impl IntoView {
+    let Detail {
+        paper,
+        published,
+        version,
+        submissions,
+    } = detail;
+    let total = paper.questions.iter().map(|q| q.points).sum::<i32>();
+    let name = label(KINDS, &paper.kind).to_owned();
+    let questions = paper.questions.clone();
+    let current = RwSignal::new(0usize);
+    view! {
+        <p class="eyebrow">{format!("{name} · {total} points")}</p>
+        <h3>{paper.title.clone()}</h3>
+        <p class="exam-copy">{paper.instructions.clone()}</p>
+        {if panel.teacher || (!panel.active && submissions.is_empty()){
+            view!{
+                <details open=!published || submissions.is_empty()>
+                    <summary>"Questions and scoring"</summary>
+                    {paper.questions.iter().enumerate().map(|(index,q)|view!{
+                        <div class="exam-card">
+                            <Prompt index=index q=q.clone() />
+                            {(!q.options.is_empty()).then(||view!{<p>{q.options.join(" · ")}</p>})}
+                            {q.correct.clone().map(|key|view!{<strong>{format!("Answer key · {key}")}</strong>})}
+                        </div>
+                    }).collect_view()}
+                </details>
+                {(!published && panel.active).then(||view!{
+                    <p>"Publishing shares this assessment with the class and locks the questions and scoring."</p>
+                    <div class="course-actions">
+                        <button class="secondary-button" disabled=move||panel.busy.get()
+                            on:click=move|_|panel.open(Page::Edit(Some((id,version)),paper.clone()))>"Edit draft"</button>
+                        <button class="primary-button" disabled=move||panel.busy.get() on:click=move|_|{
+                            if window().confirm_with_message("Publish to the whole class? You cannot change this paper afterward.").unwrap_or(false){
+                                panel.fetch(Some(id),Some((Request::patch(&panel.item(id)),json!({"action":"publish","version":version}),"Published to the class.")));
+                            }
+                        }>"Publish assessment"</button>
+                    </div>
+                })}
+                {(panel.teacher && published && submissions.is_empty()).then(||view!{<p class="empty-state">"No submissions yet."</p>})}
+            }.into_any()
+        }else if submissions.is_empty(){
+            view!{<AnswerForm panel=panel id=id questions=paper.questions />}.into_any()
+        }else{().into_any()}}
+        {(!submissions.is_empty()).then(||view!{
+            {panel.teacher.then(||view!{
+                <div class="account-form">
+                    <label>"Student submission"<select disabled=move||panel.busy.get() on:change=move|e|current.set(event_target_value(&e).parse().unwrap_or_default())>
+                        {submissions.iter().enumerate().map(|(i,s)|view!{
+                            <option value=i>{format!("{} · {}",s.student.as_deref().unwrap_or_default(),result(s.score,total,s.band.clone()))}</option>
+                        }).collect_view()}
+                    </select></label>
+                    <small>"Save feedback before switching students."</small>
+                </div>
+            })}
+            <For each=move||submissions.get(current.get()).cloned() key=|work|work.id
+                children=move|work|view!{<Review panel=panel id=id questions=questions.clone() work=work total=total />} />
+        })}
+    }
+}
+
+#[component]
+fn Prompt(index: usize, q: Question) -> impl IntoView {
+    view! {
+        <strong>{format!("{}. {} · {} {}",index+1,label(SKILLS,&q.skill),q.points,if q.points==1{"point"}else{"points"})}</strong>
+        <p class="exam-copy">{q.prompt}</p>
+        {(!q.rubric.is_empty()).then(||view!{<div class="rubric"><strong>"Rubric"</strong><p class="exam-copy">{q.rubric}</p></div>})}
+    }
+}
+
+#[component]
+fn AnswerForm(panel: Panel, id: i64, questions: Vec<Question>) -> impl IntoView {
+    let answers = RwSignal::new(vec![String::new(); questions.len()]);
+    let submit = move |e: SubmitEvent| {
+        e.prevent_default();
+        if answers.with_untracked(|v| v.iter().any(|s| s.trim().is_empty())) {
+            panel.error.set("Answer every question before submitting.");
+            return;
+        }
+        if window()
+            .confirm_with_message("Submit these answers? This is your only attempt.")
+            .unwrap_or(false)
+        {
+            panel.fetch(
+                Some(id),
+                Some((
+                    Request::post(&format!("{}/submissions", panel.item(id))),
+                    json!({"answers":answers.get_untracked()}),
+                    "Answers submitted.",
+                )),
+            );
+        }
+    };
+    view! {
+        <form class="account-form" on:submit=submit>
+            <p>"You have one attempt. Answers are saved only when you submit. Keep this page open until then."</p>
+            {questions.into_iter().enumerate().map(|(i,q)|{
+                let update=move|value|answers.update(|v|v[i]=value);
+                view!{
+                    <div class="exam-card">
+                        <Prompt index=i q=q.clone() />
+                        {match q.format.as_str(){
+                            "choice"=>view!{
+                                <label>"Your answer"<select required on:change=move|e|update(event_target_value(&e))>
+                                    <option value="">"Select an answer"</option>
+                                    {q.options.into_iter().map(|o|view!{<option value=o>{o.clone()}</option>}).collect_view()}
+                                </select></label>
+                            }.into_any(),
+                            "short"=>view!{<label>"Your answer"<input required maxlength="500" on:input=move|e|update(event_target_value(&e)) /></label>}.into_any(),
+                            _=>view!{
+                                {(q.skill=="speaking").then(||view!{<p>"Speak to your teacher in class and add notes about your response here."</p>})}
+                                <label>"Your response"<textarea rows="6" required maxlength="20000" on:input=move|e|update(event_target_value(&e)) /></label>
+                            }.into_any()
+                        }}
+                    </div>
+                }
+            }).collect_view()}
+            <button class="primary-button" disabled=move||panel.busy.get()>"Submit answers"</button>
+        </form>
+    }
+}
+
+fn breakdown(questions: &[Question], marks: &[Option<i32>]) -> String {
+    SKILLS
+        .iter()
+        .filter_map(|(skill, name)| {
+            let mut total = 0;
+            let mut earned = 0;
+            for (q, mark) in questions
+                .iter()
+                .zip(marks)
+                .filter(|(q, _)| q.skill == *skill)
+            {
+                total += q.points;
+                earned += mark.unwrap_or_default();
+            }
+            (total > 0).then(|| format!("{name} {earned}/{total}"))
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+#[component]
+fn Review(
+    panel: Panel,
+    id: i64,
+    questions: Vec<Question>,
+    work: Submission,
+    total: i32,
+) -> impl IntoView {
+    let grading = panel.teacher && panel.active && work.feedback.is_none();
+    let marks = RwSignal::new(vec![None::<i32>; questions.len()]);
+    let feedback = RwSignal::new(String::new());
+    let band = RwSignal::new(String::new());
+    let submit = move |e: SubmitEvent| {
+        e.prevent_default();
+        if !grading {
+            return;
+        }
+        if feedback.with_untracked(|s| s.trim().is_empty()) {
+            panel.error.set("Add feedback before returning this grade.");
+            return;
+        }
+        if window()
+            .confirm_with_message("Share this final grade and feedback with the student?")
+            .unwrap_or(false)
+        {
+            let body = json!({"marks":marks.get_untracked(),"feedback":feedback.get_untracked(),"band":band.get_untracked().parse::<f64>().ok()});
+            let url = format!("{}/submissions/{}", panel.item(id), work.id);
+            panel.fetch(
+                Some(id),
+                Some((Request::patch(&url), body, "Grade and feedback returned.")),
+            );
+        }
+    };
+    view! {
+        <section class="exam-result">
+            <small>{format!("Submitted {}",assignments::local_time(work.submitted_at))}</small>
+            <h4>{result(work.score,total,work.band)}</h4>
+            {work.score.map(|_|view!{<p>{breakdown(&questions,&work.marks)}</p>})}
+            {work.feedback.map(|f|view!{<strong>"Teacher feedback"</strong><p class="exam-copy">{f}</p>})}
+        </section>
+        <form class="account-form" on:submit=submit>
+            {questions.into_iter().enumerate().map(|(i,q)|view!{
+                <div class="exam-card">
+                    <Prompt index=i q=q.clone() />
+                    <strong>"Submitted answer"</strong>
+                    <p class="exam-copy">{work.answers.get(i).cloned()}</p>
+                    {q.correct.map(|key|view!{<p>{format!("Answer key · {key}")}</p>})}
+                    {if let Some(Some(points))=work.marks.get(i){
+                        view!{<strong>{format!("{points} / {} points",q.points)}</strong>}.into_any()
+                    }else if grading{
+                        view!{<label>{format!("Award points (0–{})",q.points)}<input type="number" required min="0" max=q.points
+                            on:input=move|e|marks.update(|v|v[i]=event_target_value(&e).parse().ok()) /></label>}.into_any()
+                    }else{view!{<small>"Awaiting teacher review"</small>}.into_any()}}
+                </div>
+            }).collect_view()}
+            {grading.then(||view!{
+                <label>"Feedback"<textarea required maxlength="4000" on:input=move|e|feedback.set(event_target_value(&e)) /></label>
+                <label>"Indicative IELTS band (optional)"<input type="number" min="0" max="9" step="0.5" on:input=move|e|band.set(event_target_value(&e)) /></label>
+                <small>"Use half steps from 0 to 9. Grades and feedback are final."</small>
+                <button class="primary-button" disabled=move||panel.busy.get()>"Return grade"</button>
+            })}
+        </form>
+    }
+}

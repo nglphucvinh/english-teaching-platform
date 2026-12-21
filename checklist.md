@@ -108,6 +108,8 @@ Merged in [PR #27](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 14 — Assessment and grading
 
+Tracked in [PR #28](https://github.com/nglphucvinh/english-teaching-platform/pull/28). Check off after merge.
+
 - [ ] Let teachers draft and publish IELTS exams, mock exams and quizzes with skill categories, points and rubrics.
 - [ ] Let enrolled students answer questions and submit their work. Keep answer keys private.
 - [ ] Score objective answers on the server and let teachers grade writing and speaking, give feedback and record an indicative IELTS band.

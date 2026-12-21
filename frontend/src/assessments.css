@@ -1,0 +1,19 @@
+.assessments { margin: 22px 0; padding-top: 18px; border-top: 1px solid #dbe3ee; overflow-wrap: anywhere; }
+.assessments .section-heading { align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 6px; }
+.assessments .account-form { margin-top: 14px; }
+.assessments .course-actions, .assessments form .primary-button { margin: 0; }
+.assessments .success-message { color: #166534; margin: 12px 0; }
+.assessments .error-message { color: #991b1b; }
+.assessments h3, .assessments h4 { margin: 8px 0; }
+.assessments summary { cursor: pointer; color: #0f766e; font-weight: 650; margin: 14px 0; }
+.exam-row, .assessments .exam-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px; margin: 10px 0; border-radius: 12px; border: 1px solid #dbe3ee; }
+.exam-row { width: 100%; color: #334155; background: white; text-align: left; cursor: pointer; font-size: 14px; gap: 6px; }
+.exam-row:hover, .exam-row:focus-visible { border-color: #0d9488; background: #f0fdfa; }
+.exam-row strong, .exam-card legend { color: #0f766e; font-size: 16px; font-weight: 700; }
+.assessments .exam-card { background: #f8fafc; min-width: 0; }
+.exam-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(78px, 1fr); gap: 10px; }
+.assessments label, .assessments select, .assessments input, .assessments textarea { min-width: 0; max-width: 100%; }
+.assessments .exam-copy { white-space: pre-wrap; line-height: 1.55; margin: 0 0 8px; color: #334155; }
+.exam-result, .rubric { border-radius: 10px; background: #e5f6f2; color: #115e59; padding: 12px; margin-top: 12px; }
+.rubric { margin: 0; font-size: 14px; }
+.assessments .rubric p { margin: 4px 0 0; }

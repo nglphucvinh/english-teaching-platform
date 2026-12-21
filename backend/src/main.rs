@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod account_tests;
 mod accounts;
+mod assessments;
 mod assignments;
 mod calendar;
 #[cfg(test)]
@@ -542,6 +543,22 @@ fn router(app_state: AppState) -> Router {
         .route("/api/student/dashboard", get(student_dashboard))
         .route("/api/student/courses", get(list_student_courses))
         .route("/api/student/courses/{course_id}", get(get_student_course))
+        .route(
+            "/api/courses/{course_id}/assessments",
+            get(assessments::list).post(assessments::create),
+        )
+        .route(
+            "/api/courses/{course_id}/assessments/{id}",
+            get(assessments::detail).patch(assessments::change),
+        )
+        .route(
+            "/api/courses/{course_id}/assessments/{id}/submissions",
+            post(assessments::submit),
+        )
+        .route(
+            "/api/courses/{course_id}/assessments/{id}/submissions/{submission}",
+            axum::routing::patch(assessments::grade),
+        )
         .route(
             "/api/courses/{course_id}/assignments",
             get(assignments::list).post(assignments::create),

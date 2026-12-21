@@ -280,6 +280,12 @@ Step 13 merged in [PR #27](https://github.com/nglphucvinh/english-teaching-platf
 
 All 41 tests and GitHub CI passed after integrating the Step 12 merge. Chrome checks covered weekly scheduling across daylight-saving changes, private Meet links, homework deadlines and individual occurrence changes. Sourcery skipped the final review after reaching its monthly limit.
 
+### 7.18 Assessments and grading (Step 14 in progress)
+
+[PR #28](https://github.com/nglphucvinh/english-teaching-platform/pull/28) on `codex/assessments` adds [assessment and grading workflows](README.md#assessments-and-grades) with migration 0016. Publication freezes the paper and opens a single attempt to each enrolled student. The server grades objective answers. Teachers grade rubric questions and can enter an indicative IELTS band. Speaking is assessed in person with text notes. Audio and transcription remain in Step 16. The calendar holds exam schedules separately.
+
+All 45 local tests passed. Chrome checks covered a mixed mock exam, mobile submission, switching between two students, rubric grading and private grade history.
+
 ## 8. Verification Completed
 
 The following checks have passed:
