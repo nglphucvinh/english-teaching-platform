@@ -5,7 +5,7 @@
 **Last updated:** 21 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 12 is merged. Step 13 covers the shared calendar.
+**Current phase:** Step 13 is merged. Step 14 covers IELTS assessments and grading.
 
 This document records the project decisions and implementation context established so far.
 
@@ -276,7 +276,9 @@ All 37 tests and CI passed on `f502e8b`. The browser workflow covered private fi
 
 ### 7.17 Shared calendar
 
-Step 13 is in [PR #27](https://github.com/nglphucvinh/english-teaching-platform/pull/27) on `codex/shared-calendar`. The [weekly calendar](README.md#shared-calendar) combines calendar occurrences from migration 0015 and read-only deadlines from Step 12. Teachers manage their own courses, administrators manage course schedules, and students see events through active enrollment. Google Meet links are restricted to individual lessons. Weekly series preserve local time and changes affect one occurrence. Reminders appear in the open calendar. Attendance and progress reporting remain in Step 15 and outbound notifications in Step 17.
+Step 13 merged in [PR #27](https://github.com/nglphucvinh/english-teaching-platform/pull/27) on 21 December 2026 (`98eec41`). The [weekly calendar](README.md#shared-calendar) combines calendar occurrences from migration 0015 and read-only deadlines from Step 12. Teachers manage their own courses, administrators manage course schedules, and students see events through active enrollment. Google Meet links are restricted to individual lessons. Weekly series preserve local time and changes affect one occurrence. Reminders appear in the open calendar. Attendance and progress reporting remain in Step 15 and outbound notifications in Step 17.
+
+All 41 tests and GitHub CI passed after integrating the Step 12 merge. Chrome checks covered weekly scheduling across daylight-saving changes, private Meet links, homework deadlines and individual occurrence changes. Sourcery skipped the final review after reaching its monthly limit.
 
 ## 8. Verification Completed
 
@@ -393,4 +395,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Steps 13–18. After the calendar merges, Step 14 covers assessment.
+Use the [implementation checklist](checklist.md) to track Steps 14–18. After assessment merges, Step 15 covers attendance and progress reporting.
