@@ -581,5 +581,78 @@ mod lesson_tests;
 #[path = "curriculum_tests.rs"]
 mod curriculum_tests;
 
+struct Class {
+    client: Client,
+    admin: String,
+    teacher: String,
+    student: String,
+    student_id: i64,
+    peer: String,
+    course: i64,
+}
+
+async fn class(pool: &PgPool) -> Class {
+    let client = Client::new(pool);
+    let admin = client.admin(pool).await;
+    let teacher = teacher(&client, &admin, "teacher@example.com").await;
+    let first = student(&client).await;
+    let second = client
+        .call(
+            "POST",
+            "/api/auth/register",
+            "",
+            json!({
+                "display_name":"Peer","email":"peer@example.com","password":"example-password"
+            }),
+            201,
+        )
+        .await;
+    let course = client.call("POST", COURSES, &teacher, fields(), 201).await["id"]
+        .as_i64()
+        .unwrap();
+    let url = format!("/api/courses/{course}");
+    for email in ["student@example.com", "peer@example.com"] {
+        client
+            .call(
+                "POST",
+                &format!("{url}/enrollments"),
+                &teacher,
+                json!({"email":email}),
+                200,
+            )
+            .await;
+    }
+    client
+        .call(
+            "GET",
+            &format!("{url}/assignments"),
+            first["token"].as_str().unwrap(),
+            Value::Null,
+            404,
+        )
+        .await;
+    client
+        .call(
+            "PATCH",
+            &format!("{COURSES}/{course}"),
+            &teacher,
+            json!({"action":"activate","version":0}),
+            200,
+        )
+        .await;
+    Class {
+        client,
+        teacher,
+        admin,
+        course,
+        student: first["token"].as_str().unwrap().into(),
+        student_id: first["user"]["id"].as_i64().unwrap(),
+        peer: second["token"].as_str().unwrap().into(),
+    }
+}
+
 #[path = "assignment_tests.rs"]
 mod assignment_tests;
+
+#[path = "calendar_tests.rs"]
+mod calendar_tests;

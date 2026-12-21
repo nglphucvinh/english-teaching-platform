@@ -2,6 +2,7 @@
 mod account_tests;
 mod accounts;
 mod assignments;
+mod calendar;
 #[cfg(test)]
 mod course_tests;
 mod courses;
@@ -561,6 +562,8 @@ fn router(app_state: AppState) -> Router {
             "/api/courses/{course_id}/assignment-files/{file}",
             get(assignments::files::download),
         )
+        .route("/api/calendar", get(calendar::list).post(calendar::create))
+        .route("/api/calendar/{id}", axum::routing::patch(calendar::change))
         .route("/api/curriculum-workspace", get(curricula::workspace))
         .route("/api/teacher/proposals", post(curricula::submit))
         .route(
