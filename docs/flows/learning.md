@@ -1,0 +1,96 @@
+# Learning, feedback and communication
+
+[All flows](README.md) · [Previous · Classroom](classroom.md) · [Next · Staging](staging.md)
+
+## 06 · Submitting and correcting homework
+
+The teacher assigns work to the class or one enrolled student in an active course. The deadline determines when work is late. Students can still submit after it passes.
+
+```mermaid
+flowchart TD
+    A["Teacher sets instructions and deadline"] --> B{"Speaking task?"}
+    B -->|No| C["Student adds text, one file or both"]
+    B -->|Yes| D["Student records or uploads audio"]
+    C --> E["Student submits the attempt"]
+    D --> E
+    E --> F["Teacher writes feedback and may add a score"]
+    F --> G{"Correction requested?"}
+    G -->|Yes| H["Student gets one more attempt"]
+    H --> B
+    G -->|No| I["Student reads the final feedback"]
+```
+
+**Check** Each review is final for that attempt. A correction unlocks one more submission and preserves earlier work. Refresh assignments to see changes from the other session.
+
+**Speaking** The teacher can play audio and return a reviewed transcript manually. Automatic transcription is off on staging. When enabled, it needs consent on each attempt and a teacher request. Students see only the transcript returned with feedback.
+
+[Homework](../../README.md#assignments-and-feedback) · [Speaking](../../README.md#speaking-homework) · [Submission rules](../../backend/src/assignments.rs)
+
+## 07 · Grading an assessment
+
+The teacher prepares a paper in an active course. Publishing locks the paper and shares it with the class. A student can submit only once.
+
+```mermaid
+flowchart TD
+    A["Teacher saves and reviews a draft"] --> B["Publish the assessment"]
+    B --> C["Student answers and submits once"]
+    C --> D["System scores objective questions"]
+    D --> E{"Any rubric items?"}
+    E -->|Yes| F["Grade pending until teacher scores the rubric"]
+    F --> G["Teacher returns the final grade"]
+    E -->|No| H["Automatic score is available"]
+    G --> I["Student sees their result and skill totals"]
+    H --> I
+```
+
+**Check** A teacher may add feedback to an automatically scored paper. Answer keys remain private. Only graded submissions contribute to progress percentages.
+
+**Before submission** Students should finish all answers before leaving the page. There is no autosave. Schedule the exam separately in the shared calendar.
+
+[Grading guide](../../README.md#assessments-and-grades) · [Assessment rules](../../backend/src/assessments.rs)
+
+## 08 · Tracking attendance and progress
+
+A teacher or administrator schedules an event for the class or one active student. Scheduled and rescheduled events stay open. Each occurrence in a series has its own register.
+
+```mermaid
+flowchart TD
+    A["Schedule a lesson, exam or activity"] --> B{"Occurrence status?"}
+    B -->|Open| C["Wait or reschedule this occurrence"]
+    C --> B
+    B -->|Completed| D["Mark each eligible student"]
+    B -->|Cancelled| E["Record who cancelled"]
+    D --> F["Save attendance"]
+    E --> F
+    F --> G["Refresh the progress report"]
+    H["Lesson check-offs, homework and grades"] --> G
+    G --> I["Teacher sees class results. Students see their own"]
+```
+
+**Check** Attendance = (present + late) / (present + late + absent). Excused, cancelled and unmarked entries are excluded. A late student and an absent student give a class rate of 50%.
+
+**Privacy** Teachers see lesson completion and course results. Students keep their personal vocabulary notes private. Assignment deadlines come from the assignments and appear automatically in the teacher and student calendars.
+
+[Calendar](../../README.md#shared-calendar) · [Attendance](../../backend/src/attendance.rs) · [Report calculations](../../backend/src/progress.sql)
+
+## 09 · Reporting a message
+
+A teacher or student can act on a visible message. Blocking changes what the two participants see in that course. Reporting sends the selected message to an administrator.
+
+```mermaid
+flowchart TD
+    A["Participant opens a message"] --> B{"Choose an action"}
+    B -->|Block| C["Hide posts between the pair and stop private sends"]
+    C --> D["Blocker can undo this in Settings"]
+    B -->|Report| E["Participant submits a reason"]
+    E --> F["Admin reviews the reported message"]
+    F --> G{"Hide the message?"}
+    G -->|Yes| H["Hide it for everyone and close its reports"]
+    G -->|No| I["Dismiss this report and leave the message visible"]
+```
+
+**Check** Administrators can review the reported message, reason, course and participant emails. They cannot browse the rest of the conversation. Message and course notifications stay in the app.
+
+**Audience** Teachers post announcements. Enrolled students can join discussions on published lessons. Private conversations and assignment comments have only the teacher and one student as participants.
+
+[Inbox and safety](../../README.md#messaging-and-notifications) · [Moderation rules](../../backend/src/communication.rs)

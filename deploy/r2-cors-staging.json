@@ -1,0 +1,9 @@
+[
+  {
+    "AllowedOrigins": ["https://etp-web-staging.onrender.com"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["Content-Type"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 600
+  }
+]

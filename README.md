@@ -9,12 +9,15 @@ Full Rust web platform for an IELTS tutor and adult students.
 - `docker-compose.yml` — PostgreSQL development service for OrbStack/Docker.
 - `BRD.md` — business requirements.
 - `requirement.md` — machine and development requirements.
+- [Platform flowcharts](docs/flows/README.md) — trace account setup, classroom access, learning, feedback and staging requests.
 - [Implementation checklist](checklist.md) — milestones, current work and acceptance tests.
-- `PROJECT_STATUS.md` — current project decisions, implementation status, and working context.
+- [Project memory](PROJECT_STATUS.md) — current decisions, implementation status and next steps.
 
 ## Production deployment
 
-See the [deployment and recovery guide](deploy/README.md) for the Linux host, protected GitHub environment, private Cloudflare R2 bucket, HTTPS, backups and launch checks. Deployment is disabled by default. Local development still uses Trunk, the API on port 3000 and local material storage.
+Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
+
+**[Open staging](https://etp-web-staging.onrender.com)** to try the teacher and student workspaces. Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. Production remains disabled.
 
 ## Run PostgreSQL
 
@@ -90,7 +93,9 @@ The `account_audit` table records administrator creation and account changes in 
 
 ### Teacher invitation emails
 
-To enable automatic invitations, [verify a sending domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and leave click tracking off for password links. Configure these three values on the **backend only** (the Render web service, the VM environment file or a local `.env`), then restart the API. Deploy the updated frontend alongside the API. Migration 0021 runs at backend startup.
+On [staging](https://etp-web-staging.onrender.com), new teacher invitations use `noreply@mail.ourenglishdesk.fyi`. Resend verified the domain, and a test invitation reached a mailbox other than the Resend account email. The password setup link opens the Render frontend. See the [staging DNS and sender settings](deploy/render.md#teacher-invitation-email).
+
+To enable automatic invitations in another environment, [verify a sending domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and leave click tracking off for password links. Configure these three values on the **backend only** (the Render web service, the VM environment file or a local `.env`), then restart the API. Deploy the updated frontend alongside the API. Migration 0021 runs at backend startup.
 
 | Setting | Value |
 | --- | --- |
@@ -112,7 +117,11 @@ The account is saved before the email request. The creation response includes `i
 
 #### Verify delivery on staging
 
-Use a test mailbox you control. Request a second link, confirm the first link fails, then finish setup with the latest link. Check that signing in works and that the same link cannot be reused. The automated tests use a local email server and never send through Resend.
+1. Invite a new teacher using a mailbox you control that differs from the Resend account email. Confirm the message arrives from `noreply@mail.ourenglishdesk.fyi`.
+2. Choose **Resend link** before setting a password. Open the first link in a signed-out browser and confirm it fails.
+3. Open the newest link on `https://etp-web-staging.onrender.com`, set a password and sign in as the teacher. Sign out and confirm the same link no longer works.
+
+The automated tests use a local email server. Only the mailbox check confirms delivery through Resend.
 
 ### Recover an administrator password
 

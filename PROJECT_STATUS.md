@@ -3,9 +3,10 @@
 ## English Teaching Platform
 
 **Last updated:** 22 December 2026<br>
+**Workflow reference:** [Platform flowcharts](docs/flows/README.md)<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 18 deployment tooling is merged. Oracle Cloud Always Free is selected. ARM64 support and live verification are in progress.
+**Current phase:** Step 18. The staging frontend, Singapore API, Neon and R2 are connected. Staging cache, sign-in, classroom, large upload and synthetic audio checks passed. Teacher invitation delivery to a second mailbox is confirmed. Invitation link checks, quotas, device testing, costs and recovery remain open. Production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -68,17 +69,31 @@ The project will use a Full Rust implementation:
 - Docker Compose through OrbStack for local PostgreSQL development.
 - Optional OpenAI API for teacher-requested speaking homework drafts.
 
-The MVP remains web-first. Keep production secrets on the host outside the release.
+The MVP remains web-first. Keep application secrets in the API service environment and out of Git and frontend builds.
 
 ### Production hosting
 
-On 22 December 2026 the user selected [Oracle Cloud Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) for the application and PostgreSQL. Target a single Ampere A1 Flex ARM64 VM with Ubuntu 24.04. The current free compute allowance is equivalent to 2 OCPUs and 12 GB RAM across A1 instances. Check capacity in the account's home region. Singapore is a candidate for learners in Vietnam. Region and domain remain undecided.
+The [Step 18 setup guide](deploy/render.md) covers the current hosting setup. Use a Render Static Site for the Trunk build, a Render Web Service in Singapore for Axum, Neon PostgreSQL 18 in AWS Singapore and private Cloudflare R2 Standard for files. The [staging project](https://console.neon.tech/) is linked on its default branch named `production`. The [staging API](https://etp-api-staging.onrender.com/api/health) runs in Singapore on Render Free with manual deploys. The [Leptos frontend](https://etp-web-staging.onrender.com) remains on Render. The API runs `324c3db` with the cache fix from [PR #36](https://github.com/nglphucvinh/english-teaching-platform/pull/36) and teacher invitations from [PR #37](https://github.com/nglphucvinh/english-teaching-platform/pull/37).
 
-Oracle can reclaim idle instances and the [free tier has no SLA](https://www.oracle.com/cloud/free/faq/). Keep a verified backup off the VM. No instance has been provisioned and deployment remains disabled.
+The project uses Cloudflare for `ourenglishdesk.fyi` and [Resend in Tokyo](deploy/render.md#teacher-invitation-email) for outbound mail from `mail.ourenglishdesk.fyi`. The production web hostname and hosting budget are still open.
+
+The initial [Render deployment](https://dashboard.render.com/) of `360342f` passed HTTPS and database health checks. Anonymous requests to the current-user, admin user list and material endpoints returned 401. The deployed worker consumed an isolated Neon cleanup job and removed its synthetic R2 object. The API is public and student registration is open. Use test data only.
+
+Verified pooled and direct Neon connections with read-only queries, including a direct SQLx TLS check. All 19 migrations through 0020 and a synthetic admin bootstrap passed on an isolated local PostgreSQL 18 instance. The first 19 migration checksums matched on staging. Migration 0021 brings the staging total to 20. Verified one active administrator and its bootstrap audit entry. Administrator sign-in, session reload and sign-out passed in Chrome. Local development and CI continue to use PostgreSQL 19.
+
+The staging administrator now uses a separate address from the Neon sign-in. The change was audited and previous sessions were revoked. [Preview Teacher and Preview Student](deploy/render.md#test-as-a-teacher-and-student) are synthetic staging accounts retained for manual testing. Same-origin login, profile and role-specific course list requests passed for both. The teacher already had a password, so this check did not exercise email setup. Keep credentials and invitation links out of project files.
+
+The [static site](https://dashboard.render.com/) uses `PLATFORM_SAME_ORIGIN=1` with a Render rewrite from `/api/*` to the staging backend. Chrome loaded the sign-in form. A temporary student registered, signed in and retrieved the matching profile through the rewrite. A subsequent anonymous request returned 401. The temporary student was removed. The initial proxy served `max-age=0`. With the Axum response header in place, both origins returned `Cache-Control: private, no-store` on authenticated and anonymous profile checks. All 67 API requests in the staging workflow passed the header check. [CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/50984186965) passed for the fix. Keep staging limited to synthetic data.
+
+Chrome verified a teacher PDF, 9 MiB and 101 MiB homework submissions and private playback of a recording from a virtual microphone. The 101 MiB upload took about 7 minutes 45 seconds. [Staging results](deploy/render.md#5-validate-staging-and-control-costs) include retry behavior, download hashes, access revocation and retained synthetic files. The cleanup worker queries PostgreSQL every minute while running. Measure Neon compute and Render bandwidth before choosing production plans.
+
+The dual-architecture [Linux deployment](deploy/README.md) and its Compose recovery scripts remain a fallback. The GitHub SSH job does not deploy to Render.
 
 ### Production lesson storage
 
 Cloudflare R2 Standard was selected on 20 December 2026. Keep original files in a private bucket, lesson metadata and permissions in PostgreSQL, and the local filesystem for development. The production bucket has yet to be provisioned. Use the [Step 18 checklist](checklist.md#step-18--production-deployment) for rollout.
+
+The Rust storage client verified a presigned single-part multipart upload to `etp-staging-files`, completion with the returned ETag, an exact 54-byte authenticated readback and deletion followed by a missing-object check. An unsigned S3 GET returned HTTP 400. Cloudflare confirmed disabled public access and a one-day incomplete multipart abort rule. The [staging CORS rule](deploy/r2-cors-staging.json) passed a signed upload check with the site origin, exposed ETag and rejected an unrelated origin. Chrome uploaded a small PDF directly to R2 without the platform bearer token. The enrolled student downloaded identical bytes. A 200 MiB deck also passed after simulated interruptions, a manual restart and an automatic retry. Both the API and Chrome rejected 200 MiB plus one byte. Verify token scope and test course quotas. The web service loads its [R2 credentials](deploy/render.md#3-deploy-the-api) from a Render secret file.
 
 Configure `MATERIALS_BUCKET`, `AWS_REGION=auto` and `AWS_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com` with bucket-scoped credentials in backend secrets. Leave `MATERIALS_DIR` unset. Monitor storage and request usage against [R2 Standard pricing](https://developers.cloudflare.com/r2/pricing/). The free allowance is shared across courses.
 
@@ -248,11 +263,13 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 
 #### Teacher invitation emails ([PR #37](https://github.com/nglphucvinh/english-teaching-platform/pull/37))
 
-On 22 December 2026, the teacher onboarding change opened for review. With [Resend configured on the backend](README.md#teacher-invitation-emails), administrators enter a name and email address. The teacher sets their own password through a single-use link that expires after 24 hours. Leaving the three email settings empty keeps manual password creation. Student signup and recovery for existing accounts are unchanged.
+The teacher onboarding change merged on 22 December 2026 UTC (`324c3db`). With [Resend configured on the backend](README.md#teacher-invitation-emails), administrators enter a name and email address. The teacher sets their own password through a single-use link that expires after 24 hours. Leaving the three email settings empty keeps manual password creation. Student signup and recovery for existing accounts are unchanged.
 
 Migration 0021 stores the token hash and expiry on the pending teacher account. The API commits the account before requesting delivery. Administrators can retry from **Directory → Resend link**. Resending or editing the account invalidates the previous link. Setup consumes the token in the same database update that saves the password.
 
-Local verification passed with 65 workspace tests, including concurrent link use, expiry, delivery failure and retry. The separate storage test was ignored. Browser checks used a mock API. [Live delivery verification](README.md#verify-delivery-on-staging) still needs a verified sending domain and a staging mailbox.
+Local verification passed with 65 workspace tests, including concurrent link use, expiry, delivery failure and retry. The separate storage test was ignored. Browser checks used a mock API. The initial staging mailbox test used `onboarding@resend.dev`.
+
+Resend verified the Cloudflare DNS records. Render redeployed the staging API with `EMAIL_FROM=noreply@mail.ourenglishdesk.fyi` and the [staging frontend](https://etp-web-staging.onrender.com) as `APP_PUBLIC_URL`. Direct and proxied health checks passed. The project owner confirmed that a teacher invitation from `noreply@mail.ourenglishdesk.fyi` reached a mailbox other than the Resend account email.
 
 ### 7.12 Course lifecycle ([PR #19](https://github.com/nglphucvinh/english-teaching-platform/pull/19))
 
@@ -326,9 +343,9 @@ The [deployment and recovery tools](deploy/README.md) merged in [PR #33](https:/
 
 Migration 0020 records pending direct lesson uploads. URL signing uses the existing S3 client. Development retains local storage. Local checks passed for 63 tests including a synthetic 101 MiB PPTX round trip through RustFS. Chrome verified that signed PUTs omitted the platform token. An isolated recovery drill restored a sample row and object. GitHub CI passed the packaged HTTPS check after switching the test to temporary loopback ports. Production still uses ports 80 and 443. Sourcery skipped the review after reaching its monthly limit. Repeat on staging R2 with approved files and verify HTTPS audio, retention policy, alerts and backups before launch.
 
-### 7.23 Oracle ARM64 deployment support
+### 7.23 Linux deployment support for ARM64 and x86-64
 
-[PR #35](https://github.com/nglphucvinh/english-teaching-platform/pull/35) on `codex/arm64-deployment` adds native Linux package tests for ARM64 and x86-64 using the same frontend and source commit. The repository variable `DEPLOY_ARCH` defaults to `arm64` for Oracle A1. An x86-64 host requires `amd64`. The [deployment guide](deploy/README.md#check-the-cpu-before-enabling-deployments) covers verification and rollback. Hosting selection does not provision a VM or enable deployment.
+[PR #35](https://github.com/nglphucvinh/english-teaching-platform/pull/35) merged on 22 December 2026 UTC (`360342f`). [GitHub CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/50937511879) passed the shared Rust and frontend checks and both native Linux package and HTTPS tests. The workflow rejects incompatible binaries. Sourcery skipped the review after reaching its monthly limit. The repository variable `DEPLOY_ARCH` defaults to `arm64`. An x86-64 host requires `amd64`. The [deployment guide](deploy/README.md#check-the-cpu-before-enabling-deployments) covers verification and rollback. Hosting selection does not provision a VM or enable deployment.
 
 ## 8. Verification Completed
 
@@ -359,7 +376,7 @@ The following checks have passed:
 - GitHub Actions CI passed on PR #1, including Clippy, tests, WASM checks, and the Trunk production build.
 - Sourcery review findings on PR #1 were addressed and the review passed.
 - `cargo fmt --all -- --check` and `cargo test -p english-platform-backend` passed after adding basic backend unit coverage (5 tests).
-- CI, tests, WASM checks, and production Trunk builds are defined in GitHub Actions. The latest merged PRs include backend test and local seed data (#2), dependency security and Renovate updates (#3–#9), CI branch auto-formatting (#10), and course target-band/duration validation (#11).
+- CI, tests, WASM checks, and production Trunk builds are defined in GitHub Actions. Early merged PRs include backend test and local seed data (#2), dependency security and Renovate updates (#3–#9), CI branch auto-formatting (#10), and course target-band/duration validation (#11).
 
 Health endpoint:
 
@@ -390,7 +407,7 @@ The read-only [CI workflow](.github/workflows/ci.yml) runs on pull requests, pus
 
 The [Rust auto-format workflow](.github/workflows/format.yml) runs on pushes to unprotected feature branches. A read-only job prepares a Rust-only patch. If formatting is needed, a separate job commits it as `chore: auto-format Rust` only while the branch still points to the triggering commit. A separate, retryable job dispatches CI for open PRs on the formatted branch. CI verifies that the proposed merge includes the dispatched head. Opening a PR later triggers normal PR checks. The formatter skips forks, protected branches, deleted branches and `main`.
 
-Step 18 adds a production job gated by the repository variable `PRODUCTION_ENABLED` and GitHub environment `production`. Configure protections before enabling it.
+Keep the VM job gated by `PRODUCTION_ENABLED` and the GitHub environment `production` disabled for Render. Render has its own deployment settings. Start with manual deploys of commits that passed CI.
 
 ## 10. Development Commands
 
@@ -433,16 +450,9 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
-The student course and lesson implementation was merged through PR #1:
-
-```text
-PR: https://github.com/nglphucvinh/english-teaching-platform/pull/1
-Feature branch: codex/student-course-lesson-screen
-Final feature commit: 3ff921b fix: address student workspace review findings
-```
-
-The student workspace, backend tests and seed data (#2), course validation (#11) and tower-http dependency update ([#13](https://github.com/nglphucvinh/english-teaching-platform/pull/13)) have merged. Start future work from an up-to-date `main` branch.
+As of 22 December 2026 UTC, `main` is at [`324c3db`](https://github.com/nglphucvinh/english-teaching-platform/commit/324c3db368cc53655e3744116ebe0755d9005400) after [PR #37](https://github.com/nglphucvinh/english-teaching-platform/pull/37). [Main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/50995809266) passed Rust and frontend checks plus Linux packaging and HTTPS tests on amd64 and arm64. Production deployment was skipped. Start new work from an up-to-date `main`.
 
 ## 12. Next Recommended Work
 
-Continue [Step 18](checklist.md#step-18--production-deployment) by verifying ARM64 releases and checking Always Free capacity in the selected home region. Test the release on staging with private R2 storage and rehearse recovery before enabling production deployment.
+1. Complete the [staging invitation link checks](README.md#verify-delivery-on-staging). Verify that resending invalidates the previous link, the latest link works once and the teacher can sign in.
+2. Continue [Step 18](checklist.md#step-18--production-deployment) with [quota, device and cost checks](deploy/render.md#5-validate-staging-and-control-costs), then rehearse backup, restore and rollback before approving production.
