@@ -8,6 +8,7 @@
 .person.chosen { background: #f0fdfa; }
 .person > span { text-align: center; }
 .identity { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.resend-link { justify-self: start; padding: 4px 0; font-size: 14px; }
 .identity small, .account-form small, .role-name { font-size: 14px; color: #526379; }
 .role-name { text-transform: capitalize; }
 .account-form { display: grid; gap: 12px; border: 0; padding: 0; margin: 0; min-width: 0; }
