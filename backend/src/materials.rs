@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use tokio::{
     fs::File,
     io::{AsyncReadExt, AsyncWriteExt},
-    sync::Semaphore,
+    sync::{Notify, Semaphore},
     time::{Duration, timeout},
 };
 
@@ -29,6 +29,7 @@ pub(super) struct Storage {
     objects: Arc<dyn ObjectStore>,
     slots: Arc<Semaphore>,
     direct: Option<Arc<object_store::aws::AmazonS3>>,
+    cleanup_changed: Arc<Notify>,
 }
 
 impl Storage {
@@ -37,6 +38,7 @@ impl Storage {
             direct: None,
             objects,
             slots: Arc::new(Semaphore::new(2)),
+            cleanup_changed: Arc::new(Notify::new()),
         }
     }
 
@@ -205,14 +207,53 @@ impl Storage {
         Ok(true)
     }
 
+    // Signal only after commit. notify_one retains a permit if a change races
+    // the worker's query. Multiple writes can share one queue refresh.
+    pub(super) fn reschedule_cleanup(&self) {
+        self.cleanup_changed.notify_one();
+    }
+
+    async fn cleanup_pass(&self, pool: &PgPool) -> Result<Duration, StatusCode> {
+        // Use the database clock for deadlines. A bounded fallback also catches
+        // writes from another replica that stopped before processing its queue.
+        const RECONCILE: Duration = Duration::from_secs(6 * 60 * 60);
+        let seconds: Option<i64> = sqlx::query_scalar(
+            "SELECT ceil(extract(epoch FROM q.delete_after - NOW()))::bigint
+             FROM material_cleanup q WHERE NOT EXISTS
+                 (SELECT 1 FROM lesson_materials m WHERE m.object_key=q.object_key)
+             ORDER BY q.delete_after LIMIT 1",
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(database_error)?;
+        match seconds {
+            None => return Ok(RECONCILE),
+            Some(s) if s > 0 => return Ok(Duration::from_secs(s as u64).min(RECONCILE)),
+            _ => {}
+        }
+        for drained in 0..100 {
+            if !self.cleanup_one(pool).await? {
+                // If even the first due row was locked or claimed elsewhere,
+                // back off. Otherwise read the next deadline immediately.
+                return Ok(if drained == 0 {
+                    Duration::from_secs(60)
+                } else {
+                    Duration::ZERO
+                });
+            }
+        }
+        Ok(Duration::from_secs(1))
+    }
+
     pub(super) async fn cleanup_loop(self, pool: PgPool) {
         loop {
-            for _ in 0..100 {
-                if !matches!(self.cleanup_one(&pool).await, Ok(true)) {
-                    break;
+            match self.cleanup_pass(&pool).await {
+                Ok(Duration::ZERO) => continue,
+                Ok(delay) => {
+                    let _ = timeout(delay, self.cleanup_changed.notified()).await;
                 }
+                Err(_) => tokio::time::sleep(Duration::from_secs(60)).await,
             }
-            tokio::time::sleep(Duration::from_secs(60)).await;
         }
     }
 }
@@ -478,6 +519,7 @@ pub(super) async fn upload(
     draft(&mut tx, course, lesson, input.version).await?;
     let key = reserve(&mut tx, course, size, "lessons").await?;
     tx.commit().await.map_err(database_error)?;
+    state.materials.reschedule_cleanup();
 
     // If anything fails after this point the durable reservation reclaims
     // the object. Only a committed attachment can cancel cleanup.
@@ -485,7 +527,7 @@ pub(super) async fn upload(
         let _slot = slot;
         state.materials.store(&mut file, &key, size).await?;
         link(
-            &state.database,
+            &state,
             &user,
             (course, lesson),
             input.version,
@@ -500,7 +542,7 @@ pub(super) async fn upload(
 }
 
 async fn link(
-    pool: &PgPool,
+    state: &AppState,
     user: &AuthenticatedUser,
     (course, lesson): (i64, i64),
     version: i64,
@@ -508,7 +550,7 @@ async fn link(
     filename: String,
     size: i64,
 ) -> Result<Json<Vec<Lesson>>, StatusCode> {
-    let mut tx = lessons::begin(pool, user, course, true).await?;
+    let mut tx = lessons::begin(&state.database, user, course, true).await?;
     draft(&mut tx, course, lesson, version).await?;
     let linked = sqlx::query(
             "WITH reserved AS (
@@ -528,7 +570,9 @@ async fn link(
         return Err(StatusCode::CONFLICT);
     }
     bump(&mut tx, lesson).await?;
-    lessons::finish(tx, course).await
+    let result = lessons::finish(tx, course).await?;
+    state.materials.reschedule_cleanup();
+    Ok(result)
 }
 
 #[derive(Deserialize)]
@@ -559,7 +603,9 @@ pub(super) async fn remove(
         return Err(StatusCode::NOT_FOUND);
     }
     bump(&mut tx, lesson).await?;
-    lessons::finish(tx, course).await
+    let result = lessons::finish(tx, course).await?;
+    state.materials.reschedule_cleanup();
+    Ok(result)
 }
 
 pub(super) async fn download(
@@ -609,4 +655,67 @@ pub(super) async fn serve(
         .header("X-Content-Type-Options", "nosniff")
         .body(Body::from_stream(object.into_stream()))
         .map_err(storage_error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use object_store::memory::InMemory;
+
+    #[sqlx::test]
+    async fn cleanup_sleeps_until_due_and_recovers_overdue_work_on_restart(pool: PgPool) {
+        let storage = Storage::new(Arc::new(InMemory::new()));
+        let empty = storage.cleanup_pass(&pool).await.unwrap();
+        assert_eq!(empty, Duration::from_secs(6 * 3600));
+        sqlx::query(
+            "INSERT INTO material_cleanup(object_key,course_id,size_bytes,delete_after)
+             VALUES ('lessons/soon',42,10,NOW()+INTERVAL '5 minutes'),
+                    ('assignments/later',42,10,NOW()+INTERVAL '1 hour')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let due = storage.cleanup_pass(&pool).await.unwrap();
+        assert!((290..=300).contains(&due.as_secs()));
+
+        // A newly started process has never seen an in-memory notification.
+        sqlx::query(
+            "UPDATE material_cleanup SET delete_after=NOW() WHERE object_key='lessons/soon'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let restarted = Storage::new(Arc::new(InMemory::new()));
+        restarted.cleanup_pass(&pool).await.unwrap();
+        let remaining: Vec<String> = sqlx::query_scalar("SELECT object_key FROM material_cleanup")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(remaining, ["assignments/later"]);
+
+        // A committed removal must wake a worker sleeping on a later deadline.
+        let worker = tokio::spawn(restarted.clone().cleanup_loop(pool.clone()));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        sqlx::query("UPDATE material_cleanup SET delete_after=NOW()")
+            .execute(&pool)
+            .await
+            .unwrap();
+        restarted.reschedule_cleanup();
+        let result = timeout(Duration::from_secs(5), async {
+            loop {
+                let empty: bool =
+                    sqlx::query_scalar("SELECT NOT EXISTS (SELECT FROM material_cleanup)")
+                        .fetch_one(&pool)
+                        .await
+                        .unwrap();
+                if empty {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+        })
+        .await;
+        worker.abort();
+        result.expect("worker missed queue change");
+    }
 }

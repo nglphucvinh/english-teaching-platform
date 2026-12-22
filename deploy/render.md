@@ -154,6 +154,16 @@ rustup target add wasm32-unknown-unknown && curl -fsSL --retry 3 https://github.
 
 ## 5. Validate staging and control costs
 
+### Check idle usage
+
+Keep the [Render health check](https://render.com/docs/health-checks) on its default TCP setting. If an HTTP probe is needed, `GET /api/live` returns 204 without a database query. Use `/api/health` after deployments and when diagnosing database issues. External pings to either path can keep the web service awake.
+
+1. Record Render workspace bandwidth, build minutes and instance hours, then record Neon compute hours and transfer. Compare equivalent periods and separate synthetic upload tests from classroom usage.
+2. On a fresh frontend load, check the transferred size of the WebAssembly file in the browser network panel. Trunk runs `wasm-opt -Oz` on release builds. Keep direct lesson uploads enabled. Downloading a file still sends its bytes through Render so access can be checked each time.
+3. Open a signed-in workspace and stop interacting. Inbox polling pauses immediately in hidden tabs and after three minutes in an unattended visible tab. Bring the tab back or interact with the page to resume. **Refresh inbox** still works manually.
+4. Close other clients and leave the API idle with an empty cleanup queue. Check the compute state in the Neon console without opening a table or running SQL. Expect [Neon Free to suspend](https://neon.com/docs/introduction/scale-to-zero) after five minutes without database activity. [Render Free](https://render.com/docs/free) can spin down after 15 minutes without inbound traffic. Allow for a cold start on the next request.
+5. Check that overdue files are reclaimed after a restart. The worker checks PostgreSQL at startup and schedules the next deadline using the database clock. Committed local queue changes wake it. A six-hour fallback catches missed notifications and work left by another replica. An offline API processes overdue work when it starts again. The pool releases idle connections after about 90 seconds.
+
 ### Test as a teacher and student
 
 Preview Teacher and Preview Student are separate from the disabled upload test accounts. Both signed in through the site’s API and returned the expected role and an empty course list when created. Use the credentials shared privately for staging.
@@ -194,7 +204,6 @@ done
 - Create a test teacher and two students. Enroll only one. Publish a lesson, download as the enrolled student, then remove enrollment and retry. The other student must never be able to download it. Verify edits and deletes too.
 - Test a synthetic deck over 100 MB, an interrupted part, the 200 MiB boundary and course quotas. Confirm browser PUTs go to R2 without the platform bearer token. Check [upload requirements](../README.md#private-lesson-storage) and verify cleanup after restart.
 - Test homework attachments separately, including a large file. Record, submit and privately play sample audio over HTTPS. Homework, audio and authorized downloads still pass through Render. Check for proxy size limits, timeouts, memory pressure and temporary disk usage. Keep transcription off unless explicitly approved.
-- [Render Free](https://render.com/docs/free) sleeps after 15 minutes without inbound traffic. Expect a cold start. Close all app tabs to stop inbox refreshes. Check Neon activity after Render sleeps. The cleanup worker queries the database every minute while running, and HTTP health checks query it too. Address idle polling before switching to an always-on backend.
 - Review [Render bandwidth](https://render.com/docs/outbound-bandwidth), build minutes, [Neon usage](https://neon.com/pricing) and [R2 storage and requests](https://developers.cloudflare.com/r2/pricing/). Configure alerts and available spending controls. R2 free egress does not cover Render traffic. Free quotas can lead to charges or suspension.
 
 ## 6. Prepare production separately

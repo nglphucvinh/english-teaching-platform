@@ -176,7 +176,7 @@ Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use syntheti
 - [x] Deploy API commit `796f7d5` from [PR #36](https://github.com/nglphucvinh/english-teaching-platform/pull/36) to staging. Verify `private, no-store` on direct and proxied responses, including authenticated and denied requests.
 - [x] Verify administrator, teacher and student sign-in, reload and sign-out in Chrome. Publish a PDF through direct R2 upload and compare the enrolled student’s download byte for byte.
 - [x] Verify course edits, enrollment, homework, grading, progress, calendar and attendance over staging HTTPS. Confirm access is denied before activation, without enrollment and after revocation. Archive the class and disable the test accounts.
-- [ ] Verify cold starts, memory and temporary disk usage, Render bandwidth and Neon compute. Adjust cleanup and health checks so an idle service can let Neon suspend. Verify overdue files are still reclaimed.
+- [ ] Measure cold starts, memory and temporary disk usage, Render bandwidth and Neon compute. [Check idle usage](deploy/render.md#check-idle-usage) with the optimized frontend and API. Verify that Neon suspends and overdue files are still reclaimed.
 - [x] Upload a 200 MiB PowerPoint deck directly to R2 in Chrome. Verify automatic retry, manual restart, the one-byte-over rejection, download integrity and revoked access.
 - [ ] Test course quotas and cleanup after an API restart. Check slow connections against the 15-minute upload window.
 - [x] Verify a teacher PDF and 9 MiB and 101 MiB student attachments through Render. Compare downloads by SHA-256 and verify access revocation.

@@ -133,6 +133,9 @@ pub(super) async fn create(
     .bind(task.due_at as f64).bind(task.resource_id).bind(key).bind(user.id).bind(task.speaking)
     .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
     tx.commit().await.map_err(database_error)?;
+    if task.resource_id.is_some() {
+        state.materials.reschedule_cleanup();
+    }
     Ok((StatusCode::CREATED, Json(id)))
 }
 
@@ -280,6 +283,9 @@ pub(super) async fn submit(
     .await
     .map_err(database_error)?;
     tx.commit().await.map_err(database_error)?;
+    if input.file_id.is_some() {
+        state.materials.reschedule_cleanup();
+    }
     Ok((StatusCode::CREATED, Json(id)))
 }
 

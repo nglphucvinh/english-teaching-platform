@@ -517,6 +517,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let database = PgPoolOptions::new()
         .max_connections(5)
+        // Release idle sockets before a serverless database suspends.
+        .idle_timeout(std::time::Duration::from_secs(90))
         .connect(&database_url)
         .await?;
 
@@ -702,6 +704,8 @@ fn router(app_state: AppState) -> Router {
             auth_middleware,
         ));
     Router::new()
+        // Process-only probe. Keep /api/health as the explicit database check.
+        .route("/api/live", get(|| async { StatusCode::NO_CONTENT }))
         .route("/api/health", get(health))
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))

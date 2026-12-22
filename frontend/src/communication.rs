@@ -1,6 +1,7 @@
 use super::*;
 use accounts::Api;
 use assignments::local_time;
+use leptos::leptos_dom::helpers::window_event_listener_untyped;
 use serde_json::{Value, json};
 
 const INBOX: &str = "/api/inbox";
@@ -67,6 +68,15 @@ enum Tab {
     Settings,
 }
 
+// A tab left open overnight should not keep the API or database awake.
+// Manual refresh remains available regardless of recent activity.
+const REFRESH_MS: f64 = 60_000.0;
+const IDLE_MS: f64 = 3.0 * 60_000.0;
+
+fn refresh_due(now: f64, activity: f64, last_request: f64, hidden: bool, alerts: bool) -> bool {
+    alerts && !hidden && now - activity < IDLE_MS && now - last_request >= REFRESH_MS
+}
+
 enum Action {
     Refresh,
     Update(Value),
@@ -78,6 +88,7 @@ enum Action {
 #[derive(Clone, Copy)]
 struct Panel {
     api: Api,
+    last_request: RwSignal<f64>,
     tab: RwSignal<Tab>,
     data: RwSignal<Inbox>,
     conversation: RwSignal<Option<Conversation>>,
@@ -99,6 +110,7 @@ impl Panel {
             return;
         }
         self.busy.set(true);
+        self.last_request.set(js_sys::Date::now());
         self.notice.set("");
         self.error.set("");
         spawn_local(async move {
@@ -248,6 +260,7 @@ impl Panel {
 pub(super) fn InboxPanel(api: Api) -> impl IntoView {
     let panel = Panel {
         api: api.with_conflict("This message changed. Refresh the conversation and try again."),
+        last_request: RwSignal::new(0.0),
         data: RwSignal::new(Inbox::default()),
         conversation: RwSignal::new(None),
         course: RwSignal::new(0),
@@ -260,15 +273,40 @@ pub(super) fn InboxPanel(api: Api) -> impl IntoView {
     };
     let expanded = RwSignal::new(false);
     let busy = move || panel.busy.get();
-    panel.run(Action::Refresh);
-    if let Ok(interval) = set_interval_with_handle(
-        move || {
-            if !expanded.get_untracked() || panel.tab.get_untracked() == Tab::Alerts {
-                panel.run(Action::Refresh);
+    let activity = RwSignal::new(js_sys::Date::now());
+    let refresh = move || {
+        if refresh_due(
+            js_sys::Date::now(),
+            activity.get_untracked(),
+            panel.last_request.get_untracked(),
+            document().hidden(),
+            !expanded.get_untracked() || panel.tab.get_untracked() == Tab::Alerts,
+        ) {
+            panel.run(Action::Refresh);
+        }
+    };
+    refresh();
+    // Avoid starting requests on pointerdown or keydown. That could disable
+    // an inbox button before the corresponding click reaches it.
+    for event in [
+        "visibilitychange",
+        "focus",
+        "keydown",
+        "pointerdown",
+        "wheel",
+    ] {
+        let listener = window_event_listener_untyped(event, move |_| {
+            if !document().hidden() {
+                activity.set(js_sys::Date::now());
+                if event == "visibilitychange" {
+                    refresh();
+                }
             }
-        },
-        std::time::Duration::from_secs(60),
-    ) {
+        });
+        on_cleanup(move || listener.remove());
+    }
+    // The local timer checks for resumed activity. Requests stay a minute apart.
+    if let Ok(interval) = set_interval_with_handle(refresh, std::time::Duration::from_secs(15)) {
         on_cleanup(move || interval.clear());
     }
     let select = move |tab: Tab| {
@@ -599,5 +637,21 @@ pub(super) fn Moderation(api: Api) -> impl IntoView {
                 }).collect_view()}
             })}
         </section>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_and_abandoned_tabs_stop_refreshing_until_active() {
+        let now = 600_000.0;
+        assert!(refresh_due(now, now, 0.0, false, true));
+        assert!(!refresh_due(now, now, 0.0, true, true));
+        assert!(!refresh_due(now, now - IDLE_MS, 0.0, false, true));
+        assert!(!refresh_due(now, now, 0.0, false, false));
+        assert!(!refresh_due(now, now, now - REFRESH_MS + 1.0, false, true));
+        assert!(refresh_due(now, now, now - REFRESH_MS, false, true));
     }
 }
