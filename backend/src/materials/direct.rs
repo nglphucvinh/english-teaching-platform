@@ -43,6 +43,7 @@ pub(crate) async fn start(
     }
     let key = reserve(&mut tx, course, input.size as i64, "lessons").await?;
     tx.commit().await.map_err(database_error)?;
+    state.materials.reschedule_cleanup();
 
     let upload = timeout(Duration::from_secs(30), s3.create_multipart(&key))
         .await
@@ -152,6 +153,7 @@ pub(crate) async fn complete(
     .await
     .map_err(database_error)?;
     tx.commit().await.map_err(database_error)?;
+    state.materials.reschedule_cleanup();
 
     tokio::spawn(async move {
         let _slot = slot;
@@ -187,7 +189,7 @@ pub(crate) async fn complete(
         .await
         .map_err(|_| StatusCode::REQUEST_TIMEOUT)??;
         link(
-            &state.database,
+            &state,
             &user,
             (course, lesson),
             pending.version,

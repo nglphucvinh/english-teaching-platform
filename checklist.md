@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Step 18 in progress — Staging passed cache, login, classroom, large-file and synthetic audio checks. Teacher invitation delivery to a second mailbox is confirmed. Next, check invitation links, quotas, devices, resource usage and recovery.**
+**Step 18 in progress — Staging passed teacher invitation and idle database checks. Next, test course quotas, slow uploads and cleanup after restarting the API. Production remains disabled.**
 
 Use the [flowcharts](docs/flows/README.md) to trace each workflow and this checklist to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -49,7 +49,7 @@ Teacher invitation follow-up
 - [x] Merge [PR #37](https://github.com/nglphucvinh/english-teaching-platform/pull/37) for optional [teacher invitation emails](README.md#teacher-invitation-emails). Local tests cover delivery failure, resend, expiry and single use.
 - [x] Confirm initial delivery to the Resend account mailbox using `onboarding@resend.dev`.
 - [x] Confirm delivery from `noreply@mail.ourenglishdesk.fyi` to a mailbox other than the Resend account email.
-- [ ] [Test invitation links on staging](README.md#verify-delivery-on-staging). Confirm that a resend invalidates the first link, setup works once and the teacher can sign in.
+- [x] [Test invitation links on staging](README.md#verify-delivery-on-staging). Resending invalidated the original link. The replacement worked once, and teacher sign-in still worked after reuse attempts. See [staging results](deploy/render.md#teacher-invitation-email).
 
 ### Step 8 — Course lifecycle
 
@@ -176,7 +176,8 @@ Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use syntheti
 - [x] Deploy API commit `796f7d5` from [PR #36](https://github.com/nglphucvinh/english-teaching-platform/pull/36) to staging. Verify `private, no-store` on direct and proxied responses, including authenticated and denied requests.
 - [x] Verify administrator, teacher and student sign-in, reload and sign-out in Chrome. Publish a PDF through direct R2 upload and compare the enrolled student’s download byte for byte.
 - [x] Verify course edits, enrollment, homework, grading, progress, calendar and attendance over staging HTTPS. Confirm access is denied before activation, without enrollment and after revocation. Archive the class and disable the test accounts.
-- [ ] Verify cold starts, memory and temporary disk usage, Render bandwidth and Neon compute. Adjust cleanup and health checks so an idle service can let Neon suspend. Verify overdue files are still reclaimed.
+- [x] Verify [PR #40 on staging](deploy/render.md#staging-results-for-pr-40) at `2a1d3d1`. The compressed WebAssembly download shrank by 51%. Neon suspended with the teacher tab open and stayed idle after `/api/live`. Both hosts passed the API checks.
+- [ ] Measure cold starts, memory and temporary disk usage. Compare Render bandwidth and Neon compute over similar periods using the [idle usage procedure](deploy/render.md#check-idle-usage).
 - [x] Upload a 200 MiB PowerPoint deck directly to R2 in Chrome. Verify automatic retry, manual restart, the one-byte-over rejection, download integrity and revoked access.
 - [ ] Test course quotas and cleanup after an API restart. Check slow connections against the 15-minute upload window.
 - [x] Verify a teacher PDF and 9 MiB and 101 MiB student attachments through Render. Compare downloads by SHA-256 and verify access revocation.

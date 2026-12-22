@@ -649,3 +649,18 @@ async fn failed_delivery_can_be_retried_and_old_invitations_are_invalid(pool: Pg
     assert_eq!(result.status(), StatusCode::NO_CONTENT);
     client.login("new@example.com", 200).await;
 }
+
+#[tokio::test]
+async fn liveness_works_without_postgres_but_health_requires_it() {
+    let pool = PgPoolOptions::new()
+        .connect_lazy("postgres://localhost/unavailable")
+        .unwrap();
+    pool.close().await;
+    let client = Client::new(&pool);
+    let live = client.request("GET", "/api/live", "", Value::Null).await;
+    assert_eq!(live.status(), StatusCode::NO_CONTENT);
+    assert_eq!(live.headers()["cache-control"], "private, no-store");
+    client
+        .call("GET", "/api/health", "", Value::Null, 503)
+        .await;
+}

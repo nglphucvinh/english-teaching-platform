@@ -93,4 +93,6 @@ flowchart TD
 
 **Audience** Teachers post announcements. Enrolled students can join discussions on published lessons. Private conversations and assignment comments have only the teacher and one student as participants.
 
+**Inbox refresh** Automatic requests pause in hidden tabs and after three minutes without activity. Return to the tab or interact with the page to resume. Choose **Refresh inbox** for an immediate update.
+
 [Inbox and safety](../../README.md#messaging-and-notifications) · [Moderation rules](../../backend/src/communication.rs)

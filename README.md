@@ -13,11 +13,13 @@ Full Rust web platform for an IELTS tutor and adult students.
 - [Implementation checklist](checklist.md) — milestones, current work and acceptance tests.
 - [Project memory](PROJECT_STATUS.md) — current decisions, implementation status and next steps.
 
-## Production deployment
+## Staging and production deployment
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
 **[Open staging](https://etp-web-staging.onrender.com)** to try the teacher and student workspaces. Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. Production remains disabled.
+
+**Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
 ## Run PostgreSQL
 
@@ -41,7 +43,7 @@ Start the backend from the repository root after PostgreSQL is ready. For local 
 APP_ENV=development cargo run -p english-platform-backend
 ```
 
-Keep this terminal open while using the frontend. The health endpoint is available at `http://localhost:3000/api/health` and verifies both the backend process and its PostgreSQL connection.
+Keep this terminal open while using the frontend. Use `GET /api/live` for a process-only check (204, no database query). Use `GET /api/health` to verify PostgreSQL (200 or 503). On staging, keep the default Render TCP check and avoid external keep-alive requests. See [idle behavior](deploy/render.md#check-idle-usage).
 
 ## Authentication
 
@@ -118,10 +120,10 @@ The account is saved before the email request. The creation response includes `i
 #### Verify delivery on staging
 
 1. Invite a new teacher using a mailbox you control that differs from the Resend account email. Confirm the message arrives from `noreply@mail.ourenglishdesk.fyi`.
-2. Choose **Resend link** before setting a password. Open the first link in a signed-out browser and confirm it fails.
-3. Open the newest link on `https://etp-web-staging.onrender.com`, set a password and sign in as the teacher. Sign out and confirm the same link no longer works.
+2. Choose **Resend link** before setting a password. Open the first link in a signed-out browser. The form may still appear. Confirm that submitting it fails.
+3. Open the newest link on `https://etp-web-staging.onrender.com`, set a password and sign in as the teacher. Sign out and try both links again. Neither should change the password. Confirm that the saved password still works.
 
-The automated tests use a local email server. Only the mailbox check confirms delivery through Resend.
+The [staging results](deploy/render.md#teacher-invitation-email) cover two separate checks. A second mailbox confirmed delivery. A synthetic teacher using a Resend test address verified resend, single use and sign-in. The automated tests use a local email server.
 
 ### Recover an administrator password
 
@@ -274,7 +276,7 @@ Migration 0011 adds lesson instructions, versions and attachment metadata. Migra
 - **Production** requires either `MATERIALS_DIR` or `MATERIALS_BUCKET`. Prefer a private S3 bucket with public access blocked. Set `MATERIALS_BUCKET` to the bucket name and `AWS_REGION` to its region. For compatible providers, set `AWS_ENDPOINT` to the provider’s HTTPS endpoint. Supply credentials to the API only, preferably through a workload role. Grant access to read, write and delete under `lessons/`, including multipart upload and abort permissions. Configure cleanup of incomplete multipart uploads.
 - **Rollout** requires the same storage configuration on every API replica. Copy existing objects with keys intact before switching stores. Deploy the API before the frontend. Verify a test upload, download and removal with the production provider. Back up the database and objects together and test restoring both. Check storage logs and reconcile unreferenced objects after interrupted operations before deleting anything.
 - **Capacity** should allow 200 MiB request bodies and up to 15 minutes to receive them. Each API process accepts two uploads at once, stages them in temporary files and writes large objects in 8 MiB parts. Reserve at least 400 MiB of temporary space per process plus overhead. Allow the two custom headers through the proxy and redact sensitive headers from logs. The API times out idle body reads after 30 seconds. Single-part storage writes time out after 30 seconds and multipart transfers after five minutes.
-- **Quota and cleanup.** Each course can hold up to 200 files totaling 2 GiB, including reserved space and queued deletions. The API returns 507 when the course is full. A worker checks the queue every minute. Removal blocks new access immediately and gives already authorized requests five minutes to open the file. Uncommitted uploads become eligible for cleanup after 15 minutes. The worker retries failed deletions after five minutes. Monitor `material_cleanup` for persistent failures and retain a bucket policy to expire incomplete multipart uploads.
+- **Quota and cleanup.** Each course can hold up to 200 files totaling 2 GiB, including reserved space and queued deletions. The API returns 507 when the course is full. The worker scans on startup, then waits for the next deadline or a local queue change. An empty queue gets a fallback check every six hours while the API runs. Removal blocks new access immediately and gives already authorized requests five minutes to open the file. Uncommitted uploads become eligible for cleanup after 15 minutes. The worker retries failed deletions after five minutes. Monitor `material_cleanup` for persistent failures and retain a bucket policy to expire incomplete multipart uploads.
 - **Validation** checks filenames, size, the PDF header or PowerPoint package entries, and rejects the standard VBA project entry. This is a format check only. Before accepting untrusted uploads, add a malware scanner and quarantine files until they pass. See the [OWASP upload guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html) and [S3 multipart guide](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html).
 
 ## Assignments and feedback
@@ -453,7 +455,7 @@ Enrolling gives access to earlier class posts. Removing enrollment revokes acces
 
 **Notifications** shows up to 40 items, unread first. Opening a conversation marks the displayed messages as read. Use **Mark visible as read** for the listed alerts. The unread count covers all eligible alerts. In **Settings**, users can independently hide message notifications and course activity. Both start enabled. Turning a category back on restores eligible alerts and their saved read status.
 
-Course activity covers the last 30 days, including new assignments, deadlines within 24 hours for outstanding work, submissions, feedback, published assessments, grades, upcoming events within their configured reminder window and schedule changes. Reminders follow the current submission and calendar state. Message alerts remain available while the posts are visible. The inbox refreshes every minute while collapsed or showing notifications. Use **Refresh inbox** for an open conversation. Delivery is in-app only.
+Course activity covers the last 30 days, including new assignments, deadlines within 24 hours for outstanding work, submissions, feedback, published assessments, grades, upcoming events within their configured reminder window and schedule changes. Reminders follow the current submission and calendar state. Message alerts remain available while the posts are visible. The inbox refreshes about once a minute while collapsed or showing notifications. Automatic requests pause when the tab is hidden or after three minutes without activity. They resume on return or interaction. Use **Refresh inbox** for an open conversation. Delivery is in-app only.
 
 **Block sender** hides each participant's posts from the other in that course, including announcements, and prevents private sends. The person who blocked can undo it in **Settings**. **Report** sends the selected message, reason, course and both email addresses to the administrator queue. Administrators can dismiss an individual report or hide a message for everyone and close all its reports. They cannot browse conversations. Hidden messages and decisions remain in PostgreSQL.
 

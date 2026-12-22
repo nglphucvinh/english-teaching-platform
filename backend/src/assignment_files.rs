@@ -115,6 +115,7 @@ pub(crate) async fn upload(
         .await
         .map_err(database_error)?;
     tx.commit().await.map_err(database_error)?;
+    state.materials.reschedule_cleanup();
 
     // Only a completed upload gets a filename. No connection is held during I/O.
     // Finish (or abort) multipart uploads even if the client disconnects.
@@ -123,6 +124,7 @@ pub(crate) async fn upload(
         if let Err(error)=state.materials.store(&mut file,&key,size).await {
             sqlx::query("UPDATE material_cleanup SET upload_key=NULL,delete_after=NOW() WHERE object_key=$1")
                 .bind(key.as_ref()).execute(&state.database).await.map_err(database_error)?;
+            state.materials.reschedule_cleanup();
             return Err(error);
         }
         let (mut tx,_)=check(&state.database,&user,course,assignment,false).await?;
@@ -132,6 +134,7 @@ pub(crate) async fn upload(
         ).bind(key.as_ref()).bind(filename).fetch_optional(&mut *tx)
         .await.map_err(database_error)?.ok_or(StatusCode::CONFLICT)?;
         tx.commit().await.map_err(database_error)?;
+        state.materials.reschedule_cleanup();
         Ok((StatusCode::CREATED,Json(id)))
     }).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?
 }

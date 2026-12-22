@@ -44,8 +44,8 @@ flowchart TD
     H -->|No| J["Sign in if set up or contact the admin"]
 ```
 
-**Check** The link expires after 24 hours. Resending or editing the account invalidates the earlier link. On staging, test the old link, finish setup with the new link, then sign out and try the used link again.
+**Check** Links expire after 24 hours. A superseded link can still display the form. On staging, submission failed after resend, the new link worked once and neither link could change the saved password.
 
-**Retry** Use the new email to restart at the top. Once the password is set, the administrator cannot resend an invitation. The setup page removes the token from the address bar. Keep the original email private.
+**Retry** Editing a pending account also invalidates the earlier link. Use the latest invitation to restart. Once the password is set, the administrator cannot resend an invitation. The setup page removes the token from the address bar. Keep the original email private.
 
-[Staging test](../../README.md#verify-delivery-on-staging) · [Password form](../../frontend/src/password_setup.rs) · [Token checks](../../backend/src/invitations.rs)
+[Staging test](../../README.md#verify-delivery-on-staging) · [Results](../../deploy/render.md#teacher-invitation-email) · [Password form](../../frontend/src/password_setup.rs) · [Token checks](../../backend/src/invitations.rs)

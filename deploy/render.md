@@ -121,7 +121,12 @@ Keep all three settings together under **etp-api-staging → Environment**. Leav
 
 When changing the sender, choose **Save and deploy**, wait for **Live**, then check [API health](https://etp-api-staging.onrender.com/api/health) and [health through the site](https://etp-web-staging.onrender.com/api/health). Both returned HTTP 200 with a healthy database and `Cache-Control: private, no-store` after the sender change on `324c3db`.
 
-The project owner confirmed delivery from `noreply@mail.ourenglishdesk.fyi` to a second mailbox. The remaining [staging checks](../README.md#verify-delivery-on-staging) cover resending, single-use links and teacher sign-in.
+The project owner confirmed delivery from `noreply@mail.ourenglishdesk.fyi` to a second mailbox. A separate [staging test](../README.md#verify-delivery-on-staging) on 22 December 2026 used a labeled [Resend test address](https://resend.com/docs/dashboard/emails/send-test-emails) for simulated delivery.
+
+- The staging admin API created a pending teacher and resent the invitation. Both messages contained distinct links to the staging frontend.
+- In a signed-out browser, the original link showed the password form but rejected submission after resend. The replacement rejected mismatched passwords, then accepted matching passwords once.
+- The teacher signed in, signed out and tried both links again. Neither could change the password. The saved password still opened the teacher workspace.
+- The directory showed setup complete. A further resend returned HTTP 409. The synthetic account was disabled and its inactive status verified.
 
 ## 4. Publish the frontend
 
@@ -154,6 +159,29 @@ rustup target add wasm32-unknown-unknown && curl -fsSL --retry 3 https://github.
 
 ## 5. Validate staging and control costs
 
+### Check idle usage
+
+Keep the [Render health check](https://render.com/docs/health-checks) on its default TCP setting. If an HTTP probe is needed, `GET /api/live` returns 204 without a database query. Use `/api/health` after deployments and when diagnosing database issues. External pings to either path can keep the web service awake.
+
+1. Record Render workspace bandwidth, build minutes and instance hours, then record Neon compute hours and transfer. Compare equivalent periods and separate synthetic upload tests from classroom usage.
+2. On a fresh frontend load, check the transferred size of the WebAssembly file in the browser network panel. Trunk runs `wasm-opt -Oz` on release builds. Keep direct lesson uploads enabled. Downloading a file still sends its bytes through Render so access can be checked each time.
+3. Reload any signed-in tabs left open across a deployment. Older builds can continue polling. Leave the updated workspace open without interacting. Inbox polling pauses immediately in hidden tabs and after three minutes in an unattended visible tab. Bring the tab back or interact with the page to resume. **Refresh inbox** still works manually.
+4. Close other clients and leave the API idle with an empty cleanup queue. Check the compute state in the Neon console without opening a table or running SQL. Expect [Neon Free to suspend](https://neon.com/docs/introduction/scale-to-zero) after five minutes without database activity. [Render Free](https://render.com/docs/free) can spin down after 15 minutes without inbound traffic. Allow for a cold start on the next request.
+5. Check that overdue files are reclaimed after a restart. The worker checks PostgreSQL at startup and schedules the next deadline using the database clock. Committed local queue changes wake it. A six-hour fallback catches missed notifications and work left by another replica. An offline API processes overdue work when it starts again. The pool releases idle connections after about 90 seconds.
+
+### Staging results for PR 40
+
+On 22 December 2026, [CI passed](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51086004065) for [`2a1d3d1`](https://github.com/nglphucvinh/english-teaching-platform/commit/2a1d3d141f1f6ff3b0d5d8f495deebfa75a30d18) from [PR #40](https://github.com/nglphucvinh/english-teaching-platform/pull/40). We manually deployed that commit to the API and then the static site. Both reported **Live**. Render and Neon stayed on their free plans. No migration was required.
+
+| Check | Observed result |
+| --- | --- |
+| First WebAssembly download | With `Accept-Encoding: br`, the response fell from 1,942,154 to 951,668 bytes (51% smaller). Compare the transferred bytes for the same encoding on each release. |
+| Browser | The sign-in screen loaded. Reloading an older teacher tab loaded the new build and preserved the session. |
+| API and site rewrite | Both hosts returned 204 for `/api/live`, 200 with a healthy database for `/api/health` and 401 for anonymous `/api/auth/me`. All six responses used `private, no-store`. |
+| Idle database | With the cleanup queue empty and the updated teacher tab open, Neon reported `idle`. One `/api/live` request returned 204. Neon still reported `idle` on the next check. |
+
+The 51% reduction applies only to the WebAssembly file. Measure total bandwidth and compute over comparable periods. Include homework, audio and private downloads in the traffic estimate. Cold starts, memory, temporary disk usage and cleanup after a staging restart still need testing.
+
 ### Test as a teacher and student
 
 Preview Teacher and Preview Student are separate from the disabled upload test accounts. Both signed in through the site’s API and returned the expected role and an empty course list when created. Use the credentials shared privately for staging.
@@ -179,11 +207,11 @@ All three upload test courses were archived. All eight accounts from those uploa
 
 Chrome used a virtual input device for this check. Test physical microphone permission, denial and recording on the intended devices before launch. Submitted homework and recordings remain in private storage after archiving a course. Use synthetic fixtures until a retention policy is in place.
 
-**Repeat after a deployment.** Expect HTTP 200 for health and 401 for an anonymous profile request. Both responses should include `Cache-Control: private, no-store` on both hosts.
+**Repeat after a deployment.** Expect HTTP 204 for liveness, 200 for database health and 401 for an anonymous profile request. Check for `Cache-Control: private, no-store` on both hosts. Run this before the idle test because the health check queries PostgreSQL.
 
 ```bash
 for host in etp-api-staging.onrender.com etp-web-staging.onrender.com; do
-  for path in health auth/me; do
+  for path in live health auth/me; do
     echo "$host/api/$path"
     curl -sS --max-time 120 -D - -o /dev/null "https://$host/api/$path" |
       grep -Ei '^(HTTP/|cache-control:)'
@@ -194,7 +222,6 @@ done
 - Create a test teacher and two students. Enroll only one. Publish a lesson, download as the enrolled student, then remove enrollment and retry. The other student must never be able to download it. Verify edits and deletes too.
 - Test a synthetic deck over 100 MB, an interrupted part, the 200 MiB boundary and course quotas. Confirm browser PUTs go to R2 without the platform bearer token. Check [upload requirements](../README.md#private-lesson-storage) and verify cleanup after restart.
 - Test homework attachments separately, including a large file. Record, submit and privately play sample audio over HTTPS. Homework, audio and authorized downloads still pass through Render. Check for proxy size limits, timeouts, memory pressure and temporary disk usage. Keep transcription off unless explicitly approved.
-- [Render Free](https://render.com/docs/free) sleeps after 15 minutes without inbound traffic. Expect a cold start. Close all app tabs to stop inbox refreshes. Check Neon activity after Render sleeps. The cleanup worker queries the database every minute while running, and HTTP health checks query it too. Address idle polling before switching to an always-on backend.
 - Review [Render bandwidth](https://render.com/docs/outbound-bandwidth), build minutes, [Neon usage](https://neon.com/pricing) and [R2 storage and requests](https://developers.cloudflare.com/r2/pricing/). Configure alerts and available spending controls. R2 free egress does not cover Render traffic. Free quotas can lead to charges or suspension.
 
 ## 6. Prepare production separately

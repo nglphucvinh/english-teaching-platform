@@ -37,7 +37,7 @@ flowchart TD
 | [07 · Grades](learning.md#07--grading-an-assessment) | Which scores need teacher review? | [Step 14](../../checklist.md#step-14--assessment-and-grading) |
 | [08 · Attendance](learning.md#08--tracking-attendance-and-progress) | What counts toward attendance? | [Steps 13](../../checklist.md#step-13--shared-calendar) and [15](../../checklist.md#step-15--attendance-and-progress-reports) |
 | [09 · Messages](learning.md#09--reporting-a-message) | Who can see a report or hide a message? | [Step 17](../../checklist.md#step-17--messaging-and-notifications) |
-| [10 · Staging services](staging.md#10--tracing-a-staging-request) | Where do files, data and invitations go? | [Step 18](../../checklist.md#step-18--production-deployment) |
+| [10 · Staging services](staging.md#10--tracing-a-staging-request) | Which requests reach Neon, R2 or Resend? | [Step 18](../../checklist.md#step-18--production-deployment) · [Idle checks](../../deploy/render.md#check-idle-usage) |
 
 ## Keep the maps current
 
