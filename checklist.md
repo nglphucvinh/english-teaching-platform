@@ -44,6 +44,11 @@ Verification
 - [x] Verify students and teachers cannot access admin actions or grant themselves elevated roles.
 - [x] Verify deactivated users cannot sign in or use an existing session.
 
+Teacher invitation follow-up
+
+- [ ] Merge [PR #37](https://github.com/nglphucvinh/english-teaching-platform/pull/37) for optional [teacher invitation emails](README.md#teacher-invitation-emails). Local tests cover delivery failure, resend, expiry and single use.
+- [ ] [Verify delivery on staging](README.md#verify-delivery-on-staging) with a test mailbox. Confirm that a resend invalidates the first link, setup works once and the teacher can sign in.
+
 ### Step 8 — Course lifecycle
 
 Merged in [PR #19](https://github.com/nglphucvinh/english-teaching-platform/pull/19) on 20 December 2026.
