@@ -2,6 +2,7 @@
 # Run from an extracted release on the Linux host. No secrets in the archive.
 set -euo pipefail
 cd "$(dirname "$0")"
+bash verify-arch.sh api/english-platform-backend
 root="$HOME/platform"
 env_file="$root/production.env"
 test -s "$env_file"
