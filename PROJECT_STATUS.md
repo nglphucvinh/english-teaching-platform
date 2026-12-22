@@ -318,6 +318,10 @@ The [deployment and recovery tools](deploy/README.md) merged in [PR #33](https:/
 
 Migration 0020 records pending direct lesson uploads. URL signing uses the existing S3 client. Development retains local storage. Local checks passed for 63 tests including a synthetic 101 MiB PPTX round trip through RustFS. Chrome verified that signed PUTs omitted the platform token. An isolated recovery drill restored a sample row and object. GitHub CI passed the packaged HTTPS check after switching the test to temporary loopback ports. Production still uses ports 80 and 443. Sourcery skipped the review after reaching its monthly limit. Repeat on staging R2 with approved files and verify HTTPS audio, retention policy, alerts and backups before launch.
 
+### 7.23 Oracle ARM64 deployment support
+
+[PR #35](https://github.com/nglphucvinh/english-teaching-platform/pull/35) on `codex/arm64-deployment` adds native Linux package tests for ARM64 and x86-64 using the same frontend and source commit. The repository variable `DEPLOY_ARCH` defaults to `arm64` for Oracle A1. An x86-64 host requires `amd64`. The [deployment guide](deploy/README.md#check-the-cpu-before-enabling-deployments) covers verification and rollback. Hosting selection does not provision a VM or enable deployment.
+
 ## 8. Verification Completed
 
 The following checks have passed:

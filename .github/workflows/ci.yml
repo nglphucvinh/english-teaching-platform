@@ -29,6 +29,10 @@ jobs:
     name: Rust and frontend checks
     runs-on: ubuntu-24.04
 
+    outputs:
+      source: ${{ steps.release-inputs.outputs.source }}
+      deploy_arch: ${{ steps.release-inputs.outputs.deploy_arch }}
+
     services:
       postgres:
         image: postgres:19-alpine
@@ -61,6 +65,18 @@ jobs:
             echo "::error::The PR merge does not match the dispatched branch head."
             exit 1
           fi
+
+      - name: Record tested commit and validate deployment target
+        id: release-inputs
+        env:
+          DEPLOY_ARCH: ${{ vars.DEPLOY_ARCH || 'arm64' }}
+        run: |
+          case "$DEPLOY_ARCH" in
+            arm64|amd64) ;;
+            *) echo "::error::DEPLOY_ARCH must be arm64 or amd64"; exit 1 ;;
+          esac
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "deploy_arch=$DEPLOY_ARCH" >> "$GITHUB_OUTPUT"
 
       - name: Set up Rust
         uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
@@ -116,31 +132,66 @@ jobs:
           path: frontend/dist
           if-no-files-found: error
 
-      - name: Package and smoke-test the Linux release
+  release:
+    name: Linux package and HTTPS (${{ matrix.arch }})
+    needs: rust
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    env:
+      PRODUCTION_BUILD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true' && matrix.arch == needs.rust.outputs.deploy_arch }}
+    steps:
+      - name: Check out the exact commit tested by the Rust job
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.rust.outputs.source }}
+
+      - name: Test architecture checks
+        run: bash deploy/test-arch.sh
+
+      - name: Set up native Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2
+        with:
+          toolchain: stable
+
+      - name: Reuse the same-origin WebAssembly build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Package and smoke-test the native Linux release
         env:
-          PRODUCTION_BUILD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true' }}
+          ARCH: ${{ matrix.arch }}
         run: |
           if [[ "$PRODUCTION_BUILD" == true ]]; then
             cargo build --locked --release -p english-platform-backend
-            bash deploy/package.sh target/release/english-platform-backend
+            bash deploy/package.sh target/release/english-platform-backend "$ARCH"
           else
             cargo build --locked -p english-platform-backend
-            bash deploy/package.sh target/debug/english-platform-backend
+            bash deploy/package.sh target/debug/english-platform-backend "$ARCH"
           fi
           bash deploy/smoke.sh
 
-      - name: Store production release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
+      - name: Store selected production release
+        if: env.PRODUCTION_BUILD == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: production-release
+          name: production-release-${{ matrix.arch }}
           path: release.tar.gz
           if-no-files-found: error
           retention-days: 7
 
   deploy:
-    name: Deploy approved release
-    needs: rust
+    name: Deploy approved release (${{ needs.rust.outputs.deploy_arch }})
+    needs: [rust, release]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -155,7 +206,7 @@ jobs:
           sparse-checkout: deploy
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: production-release
+          name: production-release-${{ needs.rust.outputs.deploy_arch }}
       - name: Reject superseded releases
         env:
           GH_TOKEN: ${{ github.token }}

@@ -153,7 +153,7 @@ Deployment tooling merged in [PR #33](https://github.com/nglphucvinh/english-tea
 - [x] Implement signed multipart lesson uploads with ownership, version, quota and file checks. Keep downloads behind the authenticated API.
 - [x] Verify a 101 MiB synthetic deck, part retries, private downloads and revocation against local RustFS. Rehearse a database and object restore locally.
 - [x] Select [Oracle Cloud Always Free](PROJECT_STATUS.md#production-hosting) for the application and database, targeting Ampere A1 Flex.
-- [ ] Build and test ARM64 releases, retain x86-64 support and reject packages for the wrong host architecture.
+- [ ] Build and test ARM64 releases, retain x86-64 support and reject packages for the wrong host architecture ([PR #35](https://github.com/nglphucvinh/english-teaching-platform/pull/35)).
 - [ ] Confirm home region, Always Free capacity and domain. Provision the ARM64 VM, configure networking and verify the staging release on the instance.
 - [ ] Configure production secrets and protect the GitHub production environment. Keep deployment disabled until staging checks pass.
 - [ ] Create a private R2 bucket, disable public access, restrict CORS to the exact site origin and scope the API credentials to that bucket. Configure all replicas using the [storage guide](deploy/README.md#2-configure-private-storage).
