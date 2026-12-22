@@ -159,7 +159,7 @@ pub(super) async fn reset_admin_password(
     tx.commit().await.map_err(database_error)
 }
 
-async fn password_digest(password: String) -> Result<String, StatusCode> {
+pub(super) async fn password_digest(password: String) -> Result<String, StatusCode> {
     tokio::task::spawn_blocking(move || hash_password(&password))
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
@@ -186,18 +186,45 @@ pub(super) async fn create(
     input: RegisterRequest,
     source: Source<'_>,
 ) -> Result<UserRow, StatusCode> {
+    insert(
+        pool,
+        input.email,
+        input.display_name,
+        Credential::Password(input.password),
+        source,
+    )
+    .await
+}
+
+enum Credential<'a> {
+    Password(String),
+    Invitation(&'a str),
+}
+
+async fn insert(
+    pool: &PgPool,
+    email: String,
+    display_name: String,
+    credential: Credential<'_>,
+    source: Source<'_>,
+) -> Result<UserRow, StatusCode> {
     let role = match &source {
         Source::Registration => "student",
         Source::Bootstrap => "admin",
         Source::Admin { role, .. } if matches!(role.as_str(), "student" | "teacher") => role,
         _ => return Err(StatusCode::BAD_REQUEST),
     };
-    let email = input.email.trim().to_lowercase();
-    let name = input.display_name.trim();
-    if !valid_registration(&email, name, &input.password) {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    let hash = password_digest(input.password).await?;
+    let email = email.trim().to_lowercase();
+    let name = display_name.trim();
+    let (hash, invitation) = match credential {
+        Credential::Password(password) if valid_registration(&email, name, &password) => {
+            (Some(password_digest(password).await?), None)
+        }
+        Credential::Invitation(token) if role == "teacher" && valid_identity(&email, name) => {
+            (None, Some(invitations::digest(token)))
+        }
+        _ => return Err(StatusCode::BAD_REQUEST),
+    };
     let mut tx = pool.begin().await.map_err(database_error)?;
     if let Source::Admin { actor, .. } = &source {
         require_role(actor, "admin")?;
@@ -220,14 +247,15 @@ pub(super) async fn create(
         }
     }
     let user = sqlx::query_as::<_, UserRow>(
-        "INSERT INTO app_users (email, display_name, role, password_hash)
-         VALUES ($1, $2, $3, $4)
+        "INSERT INTO app_users (email, display_name, role, password_hash, invitation_hash, invitation_expires_at)
+         VALUES ($1, $2, $3, $4, $5, CASE WHEN $5::bytea IS NOT NULL THEN NOW()+INTERVAL '24 hours' END)
          RETURNING id, email, display_name, role, session_version, is_active, password_hash",
     )
     .bind(email)
     .bind(name)
     .bind(role)
     .bind(hash)
+    .bind(invitation)
     .fetch_one(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -262,6 +290,7 @@ pub(super) struct Account {
     role: String,
     is_active: bool,
     version: i64,
+    needs_password: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -275,6 +304,7 @@ pub(super) struct Search {
 pub(super) struct Page {
     users: Vec<Account>,
     has_more: bool,
+    teacher_invitations: bool,
 }
 
 pub(super) async fn list(
@@ -287,7 +317,8 @@ pub(super) async fn list(
         return Err(StatusCode::BAD_REQUEST);
     }
     let mut users = sqlx::query_as::<_, Account>(
-        "SELECT id, email, display_name, role, is_active, session_version AS version
+        "SELECT id, email, display_name, role, is_active, session_version AS version,
+                (role='teacher' AND password_hash IS NULL) AS needs_password
          FROM app_users WHERE id > $1 AND
            (strpos(lower(display_name), lower($2)) > 0 OR strpos(lower(email), lower($2)) > 0)
          ORDER BY id LIMIT 26",
@@ -299,7 +330,11 @@ pub(super) async fn list(
     .map_err(database_error)?;
     let has_more = users.len() > 25;
     users.truncate(25);
-    Ok(Json(Page { users, has_more }))
+    Ok(Json(Page {
+        users,
+        has_more,
+        teacher_invitations: state.mailer.is_some(),
+    }))
 }
 
 #[derive(Deserialize)]
@@ -307,39 +342,69 @@ pub(super) async fn list(
 pub(super) struct NewAccount {
     email: String,
     display_name: String,
-    password: String,
+    password: Option<String>,
     role: String,
+}
+
+#[derive(Serialize)]
+pub(super) struct CreatedAccount {
+    #[serde(flatten)]
+    account: Account,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    invitation_sent: Option<bool>,
 }
 
 pub(super) async fn add(
     Extension(actor): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
     Json(input): Json<NewAccount>,
-) -> Result<(StatusCode, Json<Account>), StatusCode> {
+) -> Result<(StatusCode, Json<CreatedAccount>), StatusCode> {
     require_role(&actor, "admin")?;
-    let request = RegisterRequest {
-        email: input.email,
-        display_name: input.display_name,
-        password: input.password,
+    let invitation = match (&state.mailer, input.role.as_str()) {
+        (Some(mailer), "teacher") => {
+            if input.password.is_some() {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            Some((
+                mailer,
+                random_hex_token().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+            ))
+        }
+        _ => None,
     };
-    let user = create(
+    let credential = match &invitation {
+        Some((_, token)) => Credential::Invitation(token),
+        None => Credential::Password(input.password.ok_or(StatusCode::BAD_REQUEST)?),
+    };
+    let user = insert(
         &state.database,
-        request,
+        input.email,
+        input.display_name,
+        credential,
         Source::Admin {
             actor: &actor,
             role: input.role,
         },
     )
     .await?;
+    // Deliver only after commit, with no database connection held during the HTTP call.
+    let invitation_sent = match invitation {
+        Some((mailer, token)) => Some(mailer.send(&user.email, &token).await),
+        None => None,
+    };
     Ok((
         StatusCode::CREATED,
-        Json(Account {
-            id: user.id,
-            email: user.email,
-            display_name: user.display_name,
-            role: user.role,
-            is_active: user.is_active,
-            version: user.session_version,
+        Json(CreatedAccount {
+            account: Account {
+                id: user.id,
+                email: user.email,
+                display_name: user.display_name,
+                role: user.role,
+                is_active: user.is_active,
+                version: user.session_version,
+                needs_password: user.password_hash.is_none(),
+            },
+            invitation_sent,
         }),
     ))
 }
@@ -369,7 +434,8 @@ pub(super) async fn edit(
     let mut tx = state.database.begin().await.map_err(database_error)?;
     lock_session(&mut tx, &actor).await?;
     let old = sqlx::query_as::<_, Account>(
-        "SELECT id, email, display_name, role, is_active, session_version AS version
+        "SELECT id, email, display_name, role, is_active, session_version AS version,
+                (role='teacher' AND password_hash IS NULL) AS needs_password
          FROM app_users WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -380,13 +446,18 @@ pub(super) async fn edit(
     if old.role == "admin" {
         return Err(StatusCode::FORBIDDEN);
     }
+    if old.needs_password && input.role != "teacher" {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     if old.version != input.version {
         return Err(StatusCode::CONFLICT);
     }
     let updated = sqlx::query_as::<_, Account>(
         "UPDATE app_users SET email=$2, display_name=$3, role=$4, is_active=$5,
+            invitation_hash=NULL, invitation_expires_at=NULL,
             session_version=session_version+1, updated_at=NOW() WHERE id=$1
-         RETURNING id, email, display_name, role, is_active, session_version AS version",
+         RETURNING id, email, display_name, role, is_active, session_version AS version,
+                (role='teacher' AND password_hash IS NULL) AS needs_password",
     )
     .bind(id)
     .bind(&email)

@@ -73,17 +73,46 @@ unset admin_password
 The command applies migrations, creates the first administrator and exits. It refuses to replace an existing account or create a second administrator. Start the backend and frontend normally, then sign in with this account.
 
 - Administrators can search by name or email, create students and teachers, edit their details, switch between those two roles and toggle access. Administrator accounts are read-only.
+- Enable [teacher invitation emails](#teacher-invitation-emails) to let new teachers choose their own password.
 - Saving an edit invalidates the user's existing sessions. A role switch keeps the previous profile and course history. Only the current role's profile is accessible.
 - Students can register from the sign-in screen. Students and teachers can open **My profile** in their workspace.
 
 | Endpoint | Access |
 | --- | --- |
 | `GET /api/admin/users?q=lee&after=0` | Admin search, up to 25 users per page. Pass the last ID as `after` when `has_more` is true. |
-| `POST /api/admin/users` | Admin creates a user with `email`, `display_name`, `password` and `role`. |
+| `POST /api/admin/users` | Admin supplies `email`, `display_name` and `role`. Omit `password` for teachers when `teacher_invitations` is true in the directory response. All other accounts require it. |
+| `POST /api/admin/users/{id}/invitation` | Admin sends the current `version` to replace an active teacher’s pending link. |
+| `POST /api/auth/set-password` | A new teacher submits `token` and `password`. Success returns 204. Invalid, used and expired links return 400. |
 | `PUT /api/admin/users/{id}` | Admin sends `email`, `display_name`, `role`, `is_active` and the current `version`. A stale version or duplicate email returns 409. |
 | `GET /api/profile`, `PUT /api/profile` | Use the profile’s latest `version` from GET or a successful PUT when saving. A stale edit returns 409 and keeps the newer profile intact. |
 
 The `account_audit` table records administrator creation and account changes in the same transaction as each write. It stores actor and target IDs, role and status changes, name and email change flags, and timestamps.
+
+### Teacher invitation emails
+
+To enable automatic invitations, [verify a sending domain in Resend](https://resend.com/docs/dashboard/domains/introduction) and leave click tracking off for password links. Configure these three values on the **backend only** (the Render web service, the VM environment file or a local `.env`), then restart the API. Deploy the updated frontend alongside the API. Migration 0021 runs at backend startup.
+
+| Setting | Value |
+| --- | --- |
+| `RESEND_API_KEY` | A Resend sending key stored as a secret |
+| `EMAIL_FROM` | A plain address on the verified domain, such as `teachers@example.com` |
+| `APP_PUBLIC_URL` | The frontend origin, such as `https://learn.example.com`. Local development also accepts `http://localhost:8080`. |
+
+Leave all three empty to keep manual password creation. Partial configuration prevents startup. Student registration and existing accounts are unchanged.
+
+#### Invite a teacher
+
+1. In **User accounts → New account**, enter the teacher’s name and email, select **Teacher**, then choose **Create and email teacher**.
+2. The directory shows **Awaiting password setup**. The email contains a **Set your password** button and a plain-text link. The link works once and expires after 24 hours. Keep it out of logs and support messages.
+3. The teacher opens the link, enters and confirms a password, then signs in with the invited email address. Refresh the directory to see the updated account.
+
+#### If the email doesn’t arrive
+
+The account is saved before the email request. The creation response includes `invitation_sent`, which reports whether [Resend accepted the message](https://resend.com/docs/api-reference/emails/send-email). Check the address and spam folder, then use **Directory → Resend link** on the existing account. Each resend or account edit invalidates the previous link. After correcting an address, save the edit and resend. Only active teachers awaiting setup can receive a new link. A pending teacher must finish setup before switching roles.
+
+#### Verify delivery on staging
+
+Use a test mailbox you control. Request a second link, confirm the first link fails, then finish setup with the latest link. Check that signing in works and that the same link cannot be reused. The automated tests use a local email server and never send through Resend.
 
 ### Recover an administrator password
 

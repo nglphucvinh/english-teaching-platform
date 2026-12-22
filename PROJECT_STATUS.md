@@ -246,6 +246,14 @@ psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f backend/seeds/0001_local_demo.sql
 - PR #18 merged on 20 December 2026 at `ce9c74d`. All 11 tests and both CI runs passed. All six Sourcery threads were resolved. Browser checks covered account creation, student signup, status changes and conflicting profile edits across two tabs.
 - Follow the [deployment procedure](README.md#deploy-account-management) to drain old instances. Directory search indexing remains deferred in the checklist.
 
+#### Teacher invitation emails ([PR #37](https://github.com/nglphucvinh/english-teaching-platform/pull/37))
+
+On 22 December 2026, the teacher onboarding change opened for review. With [Resend configured on the backend](README.md#teacher-invitation-emails), administrators enter a name and email address. The teacher sets their own password through a single-use link that expires after 24 hours. Leaving the three email settings empty keeps manual password creation. Student signup and recovery for existing accounts are unchanged.
+
+Migration 0021 stores the token hash and expiry on the pending teacher account. The API commits the account before requesting delivery. Administrators can retry from **Directory → Resend link**. Resending or editing the account invalidates the previous link. Setup consumes the token in the same database update that saves the password.
+
+Local verification passed with 65 workspace tests, including concurrent link use, expiry, delivery failure and retry. The separate storage test was ignored. Browser checks used a mock API. [Live delivery verification](README.md#verify-delivery-on-staging) still needs a verified sending domain and a staging mailbox.
+
 ### 7.12 Course lifecycle ([PR #19](https://github.com/nglphucvinh/english-teaching-platform/pull/19))
 
 - Teachers edit draft and active courses, activate drafts and confirm archiving from the course library. Completed courses can be archived. Archived courses stay read-only in the teacher library and retain lessons and enrollment records.

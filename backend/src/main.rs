@@ -11,6 +11,7 @@ mod course_tests;
 mod courses;
 mod curricula;
 mod enrollments;
+mod invitations;
 mod lessons;
 mod materials;
 mod profiles;
@@ -40,6 +41,7 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 #[derive(Clone)]
 struct AppState {
+    mailer: Option<Arc<invitations::Mailer>>,
     transcriber: Option<transcription::Provider>,
     database: PgPool,
     jwt_keys: Arc<JwtKeys>,
@@ -527,6 +529,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return accounts::bootstrap(&database, &args).await;
     };
     let app_state = AppState {
+        mailer: invitations::Mailer::from_env(development)?.map(Arc::new),
         transcriber: transcription::Provider::from_env()?,
         materials: materials::Storage::from_env()?,
         database,
@@ -689,6 +692,10 @@ fn router(app_state: AppState) -> Router {
         .route("/api/admin/dashboard", get(admin_dashboard))
         .route("/api/admin/users", get(accounts::list).post(accounts::add))
         .route("/api/admin/users/{id}", axum::routing::put(accounts::edit))
+        .route(
+            "/api/admin/users/{id}/invitation",
+            post(invitations::resend),
+        )
         .route("/api/profile", get(profiles::read).put(profiles::save))
         .layer(middleware::from_fn_with_state(
             app_state.clone(),
@@ -698,6 +705,7 @@ fn router(app_state: AppState) -> Router {
         .route("/api/health", get(health))
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))
+        .route("/api/auth/set-password", post(invitations::accept))
         .merge(protected_routes)
         .with_state(app_state)
         // The static host's header rules may not apply to proxied API responses.
@@ -721,7 +729,7 @@ fn server_secret() -> std::io::Result<String> {
             tracing::warn!(
                 "JWT_SECRET is not set; generating a temporary development secret for this process"
             );
-            generate_development_secret()?
+            random_hex_token()?
         }
         _ => {
             return Err(std::io::Error::new(
@@ -741,7 +749,7 @@ fn server_secret() -> std::io::Result<String> {
     Ok(jwt_secret)
 }
 
-fn generate_development_secret() -> std::io::Result<String> {
+fn random_hex_token() -> std::io::Result<String> {
     let mut bytes = [0_u8; 32];
     getrandom::SysRng
         .try_fill_bytes(&mut bytes)
@@ -765,7 +773,7 @@ mod tests {
 
     #[test]
     fn development_secret_encodes_32_random_bytes_as_hex() {
-        let secret = generate_development_secret().unwrap();
+        let secret = random_hex_token().unwrap();
         assert_eq!(secret.len(), 64);
         assert!(secret.bytes().all(|byte| byte.is_ascii_hexdigit()));
     }

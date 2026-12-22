@@ -10,12 +10,17 @@ struct Account {
     role: String,
     is_active: bool,
     version: i64,
+    #[serde(default)]
+    needs_password: bool,
+    invitation_sent: Option<bool>,
 }
 
 #[derive(Deserialize)]
 struct Page {
     users: Vec<Account>,
     has_more: bool,
+    #[serde(default)]
+    teacher_invitations: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -141,11 +146,15 @@ pub(super) fn AdminWorkspace(session: Session, on_logout: Callback<()>) -> impl 
     let role = RwSignal::new("student".to_owned());
     let active = RwSignal::new(true);
     let editing = move || selected.get().is_some();
+    let invitations = RwSignal::new(false);
+    let pending = RwSignal::new(false);
+    let inviting = move || !editing() && invitations.get() && role.get() == "teacher";
 
     let select = Callback::new(move |user: Option<Account>| {
         error.set("");
         notice.set("");
         password.set(String::new());
+        pending.set(user.as_ref().is_some_and(|u| u.needs_password));
         selected.set(user.as_ref().map(|u| (u.id, u.version)));
         name.set(
             user.as_ref()
@@ -182,6 +191,7 @@ pub(super) fn AdminWorkspace(session: Session, on_logout: Callback<()>) -> impl 
                 Ok(page) => {
                     users.update(|rows| rows.extend(page.users));
                     more.set(page.has_more);
+                    invitations.set(page.teacher_invitations);
                 }
                 Err(message) => load_error.set(message),
             }
@@ -202,7 +212,9 @@ pub(super) fn AdminWorkspace(session: Session, on_logout: Callback<()>) -> impl 
             data["is_active"] = json!(active.get());
             Request::put(&format!("{url}/{id}"))
         } else {
-            data["password"] = json!(password.get());
+            if !inviting() {
+                data["password"] = json!(password.get());
+            }
             Request::post(&url)
         };
         saving.set(true);
@@ -217,13 +229,42 @@ pub(super) fn AdminWorkspace(session: Session, on_logout: Callback<()>) -> impl 
             match result {
                 Ok(account) => {
                     select.run(None);
-                    notice.set(if edit.is_some() {
-                        "Account updated."
-                    } else {
-                        "Account created."
-                    });
+                    match account.invitation_sent {
+                        Some(true) => notice.set("Teacher account created. Password setup email sent."),
+                        Some(false) => error.set("Account created, but the email could not be sent. Check the address and choose Resend link in the directory."),
+                        None if edit.is_some() && account.needs_password && account.is_active =>
+                            notice.set("Account updated. Choose Resend link to send a new invitation."),
+                        None if edit.is_some() => notice.set("Account updated."),
+                        None => notice.set("Account created."),
+                    }
                     query.set(account.email);
                     load.run(false);
+                }
+                Err(message) => error.set(message),
+            }
+        });
+    };
+
+    let resend = move |id: i64, version: i64| {
+        if busy() {
+            return;
+        }
+        saving.set(true);
+        error.set("");
+        notice.set("");
+        spawn_local(async move {
+            let request = Request::post(&format!("{API_BASE_URL}/api/admin/users/{id}/invitation"));
+            let result = api
+                .with_conflict("This invitation is no longer current. Refresh the directory.")
+                .send::<bool>(request, Some(json!({"version":version})))
+                .await;
+            if saving.is_disposed() {
+                return;
+            }
+            saving.set(false);
+            match result {
+                Ok(_) => {
+                    notice.set("New password setup email sent. The previous link has expired.")
                 }
                 Err(message) => error.set(message),
             }
@@ -260,9 +301,16 @@ pub(super) fn AdminWorkspace(session: Session, on_logout: Callback<()>) -> impl 
                             let editable = user.role != "admin";
                             let id = user.id;
                             let row = user.clone();
+                            let version = user.version;
+                            let can_resend = user.needs_password && user.is_active;
                             view! {
                                 <div class="person" class:chosen=move || selected.get().is_some_and(|(current,_)| current==id)>
-                                    <div class="identity"><strong>{user.display_name}</strong><small>{user.email}</small></div>
+                                    <div class="identity"><strong>{user.display_name}</strong><small>{user.email}</small>
+                                        {user.needs_password.then(|| view! { <small>"Awaiting password setup"</small> })}
+                                        <Show when=move || can_resend && invitations.get() && !editing()>
+                                            <button class="link-button resend-link" disabled=busy on:click=move |_| resend(id, version)>"Resend link"</button>
+                                        </Show>
+                                    </div>
                                     <span class="role-name">{user.role}</span>
                                     <span class=if user.is_active { "status-pill" } else { "draft-label" }>{if user.is_active {"Active"} else {"Inactive"}}</span>
                                     {editable.then(|| view! {
@@ -293,19 +341,25 @@ pub(super) fn AdminWorkspace(session: Session, on_logout: Callback<()>) -> impl 
                             <label>"Display name"<input required maxlength="100" prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) /></label>
                             <label>"Email"<input type="email" required maxlength="254" autocomplete="off" prop:value=move || email.get() on:input=move |e| email.set(event_target_value(&e)) /></label>
                             <label>"Role"
-                                <select prop:value=move || role.get() on:change=move |e| role.set(event_target_value(&e))>
+                                <select disabled=move || pending.get() prop:value=move || role.get() on:change=move |e| role.set(event_target_value(&e))>
                                     <option value="student">"Student"</option>
                                     <option value="teacher">"Teacher"</option>
                                 </select>
                             </label>
-                            <Show when=move || !editing()>
+                            <Show when=inviting>
+                                <small>"We’ll email the teacher a one-time link to set their password. It expires in 24 hours."</small>
+                            </Show>
+                            <Show when=move || !editing() && !inviting()>
+                                <Show when=move || role.get() == "teacher">
+                                    <small>"Email invitations are off. Set the teacher’s password here."</small>
+                                </Show>
                                 <label>"Password"<input type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters" prop:value=move || password.get() on:input=move |e| password.set(event_target_value(&e)) /></label>
                             </Show>
                             <Show when=editing>
                                 <label class="toggle"><input type="checkbox" prop:checked=move || active.get() on:change=move |e| active.set(event_target_checked(&e)) />"Active account"</label>
-                                <small>"Saving changes signs this user out on all devices."</small>
+                                <small>{move || if pending.get() {"Saving cancels the current link. You can resend it after saving."} else {"Saving changes signs this user out on all devices."}}</small>
                             </Show>
-                            <button class="primary-button" type="submit">{move || if saving.get() {"Saving…"} else if editing() {"Save changes"} else {"Create account"}}</button>
+                            <button class="primary-button" type="submit">{move || if saving.get() {"Saving…"} else if editing() {"Save changes"} else if inviting() {"Create and email teacher"} else {"Create account"}}</button>
                         </fieldset>
                     </form>
                     <Show when=move || !error.get().is_empty()><p class="error-message" role="alert">{move || error.get()}</p></Show>

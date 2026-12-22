@@ -26,8 +26,18 @@ impl Client {
         transcriber: Option<transcription::Provider>,
         materials: materials::Storage,
     ) -> Self {
-        let secret = generate_development_secret().unwrap();
+        Self::configured(pool, transcriber, materials, None)
+    }
+
+    fn configured(
+        pool: &PgPool,
+        transcriber: Option<transcription::Provider>,
+        materials: materials::Storage,
+        mailer: Option<Arc<invitations::Mailer>>,
+    ) -> Self {
+        let secret = random_hex_token().unwrap();
         Self(router(AppState {
+            mailer,
             transcriber,
             materials,
             database: pool.clone(),
@@ -55,7 +65,7 @@ impl Client {
         extra: Option<(&'static str, &str)>,
     ) -> Response {
         let key = (method == "POST" && path.contains("/assignment-files"))
-            .then(|| generate_development_secret().unwrap());
+            .then(|| random_hex_token().unwrap());
         self.with_upload_key(method, path, token, body, extra, key.as_deref())
             .await
     }
@@ -81,7 +91,7 @@ impl Client {
         } else if method == "POST"
             && (path.ends_with("/lessons") || path == "/api/teacher/proposals")
         {
-            request = request.header("Idempotency-Key", generate_development_secret().unwrap());
+            request = request.header("Idempotency-Key", random_hex_token().unwrap());
         }
         if !token.is_empty() {
             request = request.header(AUTHORIZATION, format!("Bearer {token}"));
@@ -458,4 +468,184 @@ async fn concurrent_account_edit_rejects_stale_login(pool: PgPool) {
             200,
         )
         .await;
+}
+
+async fn mail_client(
+    pool: &PgPool,
+    fail_first: bool,
+) -> (Client, tokio::sync::mpsc::UnboundedReceiver<Value>) {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let fail = Arc::new(std::sync::atomic::AtomicBool::new(fail_first));
+    let router = Router::new().route(
+        "/emails",
+        post(
+            move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                assert_eq!(headers[AUTHORIZATION], "Bearer test-key");
+                tx.send(body).unwrap();
+                if fail.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    StatusCode::BAD_GATEWAY
+                } else {
+                    StatusCode::OK
+                }
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mailer = invitations::Mailer::local(listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let client = Client::configured(
+        pool,
+        None,
+        materials::Storage::new(Arc::new(object_store::memory::InMemory::new())),
+        Some(Arc::new(mailer)),
+    );
+    (client, rx)
+}
+
+fn invitation_token(message: Value, email: &str) -> String {
+    assert_eq!(message["from"], "team@example.com");
+    assert_eq!(message["to"], json!([email]));
+    let token = message["text"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix("https://learn.example.com/#set-password="))
+        .unwrap();
+    assert_eq!(token.len(), 64);
+    assert!(message["html"].as_str().unwrap().contains(&format!(
+        r#"href="https://learn.example.com/#set-password={token}""#
+    )));
+    token.into()
+}
+
+const SET_PASSWORD: &str = "/api/auth/set-password";
+
+#[sqlx::test]
+async fn teacher_invitation_is_single_use_and_only_for_new_teachers(pool: PgPool) {
+    let (client, mut inbox) = mail_client(&pool, false).await;
+    let admin = client.admin(&pool).await;
+    let page = client.call("GET", USERS, &admin, Value::Null, 200).await;
+    assert_eq!(page["teacher_invitations"], true);
+    client.call("POST", USERS, &admin, new_teacher(), 400).await;
+    let mut teacher = new_teacher();
+    teacher.as_object_mut().unwrap().remove("password");
+    let account = client
+        .call("POST", USERS, &admin, teacher.clone(), 201)
+        .await;
+    assert_eq!(account["needs_password"], true);
+    assert_eq!(account["invitation_sent"], true);
+    let email = "teacher@example.com";
+    let token = invitation_token(inbox.try_recv().unwrap(), email);
+    assert!(!account.to_string().contains(&token));
+    let stored = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT invitation_hash FROM app_users WHERE email=$1 AND password_hash IS NULL",
+    )
+    .bind(email)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, invitations::digest(&token));
+    client.login(email, 401).await;
+    client.call("POST", USERS, &admin, teacher, 409).await;
+    let student = json!({"role":"student","email":"s@example.com","display_name":"Sam","password":"example-password"});
+    client.call("POST", USERS, &admin, student, 201).await;
+    let login = client.login("s@example.com", 200).await;
+    let resend = format!("{USERS}/{}/invitation", account["id"]);
+    client
+        .call(
+            "POST",
+            &resend,
+            login["token"].as_str().unwrap(),
+            json!({"version":0}),
+            403,
+        )
+        .await;
+    client
+        .call(
+            "POST",
+            SET_PASSWORD,
+            "",
+            json!({"token":token,"password":"short"}),
+            400,
+        )
+        .await;
+    let data = json!({"token":token,"password":"my-own-password"});
+    let (a, b) = tokio::join!(
+        client.request("POST", SET_PASSWORD, "", data.clone()),
+        client.request("POST", SET_PASSWORD, "", data.clone()),
+    );
+    let mut statuses = [a.status().as_u16(), b.status().as_u16()];
+    statuses.sort();
+    assert_eq!(statuses, [204, 400]);
+    client.call("POST", SET_PASSWORD, "", data, 400).await;
+    let signed_in = client
+        .call(
+            "POST",
+            "/api/auth/login",
+            "",
+            json!({"email":email,"password":"my-own-password"}),
+            200,
+        )
+        .await;
+    assert_eq!(signed_in["user"]["role"], "teacher");
+    client
+        .call("POST", &resend, &admin, json!({"version":1}), 409)
+        .await;
+    assert!(inbox.try_recv().is_err());
+}
+
+#[sqlx::test]
+async fn failed_delivery_can_be_retried_and_old_invitations_are_invalid(pool: PgPool) {
+    let (client, mut inbox) = mail_client(&pool, true).await;
+    let admin = client.admin(&pool).await;
+    let teacher = json!({"role":"teacher","email":"t@example.com","display_name":"Lee"});
+    let account = client.call("POST", USERS, &admin, teacher, 201).await;
+    assert_eq!(account["invitation_sent"], false);
+    let path = format!("{USERS}/{}", account["id"]);
+    let resend = format!("{path}/invitation");
+    let attempt = |token: String| json!({"token":token,"password":"example-password"});
+    let old = invitation_token(inbox.try_recv().unwrap(), "t@example.com");
+    client
+        .call("POST", &resend, &admin, json!({"version":0}), 200)
+        .await;
+    let expired = invitation_token(inbox.try_recv().unwrap(), "t@example.com");
+    client
+        .call("POST", SET_PASSWORD, "", attempt(old), 400)
+        .await;
+    sqlx::query(
+        "UPDATE app_users SET invitation_expires_at=NOW() WHERE invitation_hash IS NOT NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    client
+        .call("POST", SET_PASSWORD, "", attempt(expired), 400)
+        .await;
+    client
+        .call("POST", &resend, &admin, json!({"version":0}), 200)
+        .await;
+    let stale = invitation_token(inbox.try_recv().unwrap(), "t@example.com");
+    let mut edit = json!({"role":"teacher","email":"new@example.com","display_name":"Lee","version":0,"is_active":false});
+    client.call("PUT", &path, &admin, edit.clone(), 200).await;
+    client
+        .call("POST", &resend, &admin, json!({"version":1}), 409)
+        .await;
+    edit["is_active"] = json!(true);
+    edit["version"] = json!(1);
+    client.call("PUT", &path, &admin, edit, 200).await;
+    client
+        .call("POST", SET_PASSWORD, "", attempt(stale), 400)
+        .await;
+    client
+        .call("POST", &resend, &admin, json!({"version":0}), 409)
+        .await;
+    client
+        .call("POST", &resend, &admin, json!({"version":2}), 200)
+        .await;
+    let fresh = invitation_token(inbox.try_recv().unwrap(), "new@example.com");
+    let result = client
+        .request("POST", SET_PASSWORD, "", attempt(fresh))
+        .await;
+    assert_eq!(result.status(), StatusCode::NO_CONTENT);
+    client.login("new@example.com", 200).await;
 }
