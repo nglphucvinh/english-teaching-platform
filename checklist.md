@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**In progress — Step 18, production deployment.**
+**In progress — Step 18, Oracle ARM64 support and live deployment checks.**
 
 Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -146,17 +146,21 @@ Merged in [PR #32](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 18 — Production deployment
 
-[PR #33](https://github.com/nglphucvinh/english-teaching-platform/pull/33) prepares the deployment workflow, direct uploads and recovery tools. See the [deployment guide](deploy/README.md). Live infrastructure and launch checks remain open.
-
-- [ ] Merge the tested Linux deployment package, gated workflow and offline backup and restore scripts.
+Deployment tooling merged in [PR #33](https://github.com/nglphucvinh/english-teaching-platform/pull/33) on 21 December 2026 UTC (`61b5c52`). See the [deployment guide](deploy/README.md). Production deployment remains disabled.
 
 - [x] Choose Cloudflare R2 Standard for private production lesson materials. Keep file metadata and access rules in PostgreSQL.
-- [ ] Select hosting, configure production secrets and set up continuous deployment with protected GitHub environments.
-- [ ] Create a private R2 bucket, disable public access and scope the API credentials to that bucket. Configure all replicas using the [storage guide](README.md#private-lesson-storage).
-- [ ] Implement direct multipart uploads with short-lived, server-signed part URLs and CORS limited to the production origin. Enforce ownership, version, quota and file checks before linking each upload. Keep downloads behind the authenticated API.
+- [x] Merge the Linux deployment package, gated workflow and offline backup and restore scripts. Verify the packaged HTTPS stack in CI.
+- [x] Implement signed multipart lesson uploads with ownership, version, quota and file checks. Keep downloads behind the authenticated API.
+- [x] Verify a 101 MiB synthetic deck, part retries, private downloads and revocation against local RustFS. Rehearse a database and object restore locally.
+- [x] Select [Oracle Cloud Always Free](PROJECT_STATUS.md#production-hosting) for the application and database, targeting Ampere A1 Flex.
+- [ ] Build and test ARM64 releases, retain x86-64 support and reject packages for the wrong host architecture.
+- [ ] Confirm home region, Always Free capacity and domain. Provision the ARM64 VM, configure networking and verify the staging release on the instance.
+- [ ] Configure production secrets and protect the GitHub production environment. Keep deployment disabled until staging checks pass.
+- [ ] Create a private R2 bucket, disable public access, restrict CORS to the exact site origin and scope the API credentials to that bucket. Configure all replicas using the [storage guide](deploy/README.md#2-configure-private-storage).
 - [ ] Test a deck larger than 100 MB, interrupted uploads, authorized downloads and access revocation against R2. Verify the 200 MiB upload limit and per-course quotas.
 - [ ] Configure incomplete multipart cleanup, usage and cost alerts, and a coordinated database and object backup. Test a restore before launch.
 - [ ] Decide retention and deletion periods for speaking recordings and transcripts. Verify playback and microphone access over HTTPS, then test approved sample audio with the [optional transcription service](README.md#speaking-api-and-deployment) and usage alerts.
+- [ ] Approve retention for messages, reports and backups. Enable the deployment workflow, approve the release and verify the public hostname, HTTPS, login and rollback.
 
 ## Deferred performance work
 

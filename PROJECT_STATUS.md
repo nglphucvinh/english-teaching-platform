@@ -5,7 +5,7 @@
 **Last updated:** 22 December 2026<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 17 is merged. Step 18 covers production deployment.
+**Current phase:** Step 18 deployment tooling is merged. Oracle Cloud Always Free is selected. ARM64 support and live verification are in progress.
 
 This document records the project decisions and implementation context established so far.
 
@@ -68,7 +68,13 @@ The project will use a Full Rust implementation:
 - Docker Compose through OrbStack for local PostgreSQL development.
 - Optional OpenAI API for teacher-requested speaking homework drafts.
 
-The MVP remains web-first. Step 18 proposes a single Linux host with secrets kept outside the release. A host, domain and approval settings have yet to be configured.
+The MVP remains web-first. Keep production secrets on the host outside the release.
+
+### Production hosting
+
+On 22 December 2026 the user selected [Oracle Cloud Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) for the application and PostgreSQL. Target a single Ampere A1 Flex ARM64 VM with Ubuntu 24.04. The current free compute allowance is equivalent to 2 OCPUs and 12 GB RAM across A1 instances. Check capacity in the account's home region. Singapore is a candidate for learners in Vietnam. Region and domain remain undecided.
+
+Oracle can reclaim idle instances and the [free tier has no SLA](https://www.oracle.com/cloud/free/faq/). Keep a verified backup off the VM. No instance has been provisioned and deployment remains disabled.
 
 ### Production lesson storage
 
@@ -308,9 +314,9 @@ All 61 local tests passed, including six communication tests. GitHub CI passed. 
 
 ### 7.22 Production deployment
 
-[PR #33](https://github.com/nglphucvinh/english-teaching-platform/pull/33) on `codex/production-deployment` prepares [deployment and recovery](deploy/README.md). The proposed host runs Caddy, the API and PostgreSQL 19 under Compose. Only approved main releases can deploy over SSH after enabling the workflow. No production environment, credentials, host or bucket were provisioned.
+The [deployment and recovery tools](deploy/README.md) merged in [PR #33](https://github.com/nglphucvinh/english-teaching-platform/pull/33) on 21 December 2026 UTC (`61b5c52`). The package runs Caddy, the API and PostgreSQL 19 under Compose. Only approved main releases can deploy over SSH after enabling the workflow. No production environment, credentials, host or bucket were provisioned.
 
-Migration 0020 records pending direct lesson uploads. URL signing uses the existing S3 client. Development retains local storage. Local checks passed for 63 tests including a synthetic 101 MiB PPTX round trip through RustFS. Chrome verified that signed PUTs omitted the platform token. An isolated recovery drill restored a sample row and object. Repeat on staging R2 with approved files and verify HTTPS audio, retention policy, alerts and backups before launch.
+Migration 0020 records pending direct lesson uploads. URL signing uses the existing S3 client. Development retains local storage. Local checks passed for 63 tests including a synthetic 101 MiB PPTX round trip through RustFS. Chrome verified that signed PUTs omitted the platform token. An isolated recovery drill restored a sample row and object. GitHub CI passed the packaged HTTPS check after switching the test to temporary loopback ports. Production still uses ports 80 and 443. Sourcery skipped the review after reaching its monthly limit. Repeat on staging R2 with approved files and verify HTTPS audio, retention policy, alerts and backups before launch.
 
 ## 8. Verification Completed
 
@@ -427,4 +433,4 @@ The student workspace, backend tests and seed data (#2), course validation (#11)
 
 ## 12. Next Recommended Work
 
-Use the [implementation checklist](checklist.md) to track Step 18. Prepare the production release, verify private R2 storage and rehearse recovery before launch.
+Continue [Step 18](checklist.md#step-18--production-deployment) by verifying ARM64 releases and checking Always Free capacity in the selected home region. Test the release on staging with private R2 storage and rehearse recovery before enabling production deployment.
