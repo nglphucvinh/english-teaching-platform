@@ -13,11 +13,13 @@ Full Rust web platform for an IELTS tutor and adult students.
 - [Implementation checklist](checklist.md) — milestones, current work and acceptance tests.
 - [Project memory](PROJECT_STATUS.md) — current decisions, implementation status and next steps.
 
-## Production deployment
+## Staging and production deployment
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
 **[Open staging](https://etp-web-staging.onrender.com)** to try the teacher and student workspaces. Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. Production remains disabled.
+
+**Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
 ## Run PostgreSQL
 
@@ -118,10 +120,10 @@ The account is saved before the email request. The creation response includes `i
 #### Verify delivery on staging
 
 1. Invite a new teacher using a mailbox you control that differs from the Resend account email. Confirm the message arrives from `noreply@mail.ourenglishdesk.fyi`.
-2. Choose **Resend link** before setting a password. Open the first link in a signed-out browser and confirm it fails.
-3. Open the newest link on `https://etp-web-staging.onrender.com`, set a password and sign in as the teacher. Sign out and confirm the same link no longer works.
+2. Choose **Resend link** before setting a password. Open the first link in a signed-out browser. The form may still appear. Confirm that submitting it fails.
+3. Open the newest link on `https://etp-web-staging.onrender.com`, set a password and sign in as the teacher. Sign out and try both links again. Neither should change the password. Confirm that the saved password still works.
 
-The automated tests use a local email server. Only the mailbox check confirms delivery through Resend.
+The [staging results](deploy/render.md#teacher-invitation-email) cover two separate checks. A second mailbox confirmed delivery. A synthetic teacher using a Resend test address verified resend, single use and sign-in. The automated tests use a local email server.
 
 ### Recover an administrator password
 

@@ -6,7 +6,7 @@
 **Workflow reference:** [Platform flowcharts](docs/flows/README.md)<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 18. The staging frontend, Singapore API, Neon and R2 are connected. Staging cache, sign-in, classroom, large upload and synthetic audio checks passed. Teacher invitation delivery to a second mailbox is confirmed. Invitation link checks, quotas, device testing, costs and recovery remain open. Production remains disabled.
+**Current phase:** Step 18. Staging passed cache, sign-in, classroom, large upload, synthetic audio and teacher invitation checks. Both Render services run `2a1d3d1`. Neon suspended with an idle teacher tab open. Production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -271,6 +271,8 @@ Local verification passed with 65 workspace tests, including concurrent link use
 
 Resend verified the Cloudflare DNS records. Render redeployed the staging API with `EMAIL_FROM=noreply@mail.ourenglishdesk.fyi` and the [staging frontend](https://etp-web-staging.onrender.com) as `APP_PUBLIC_URL`. Direct and proxied health checks passed. The project owner confirmed that a teacher invitation from `noreply@mail.ourenglishdesk.fyi` reached a mailbox other than the Resend account email.
 
+On 22 December 2026, a [separate staging test](deploy/render.md#teacher-invitation-email) verified resend and one-time password setup with a synthetic teacher. Both the superseded link and the used link failed on submission. Teacher sign-in worked before and after the reuse attempts. The test account was disabled.
+
 ### 7.12 Course lifecycle ([PR #19](https://github.com/nglphucvinh/english-teaching-platform/pull/19))
 
 - Teachers edit draft and active courses, activate drafts and confirm archiving from the course library. Completed courses can be archived. Archived courses stay read-only in the teacher library and retain lessons and enrollment records.
@@ -347,6 +349,14 @@ Migration 0020 records pending direct lesson uploads. URL signing uses the exist
 
 [PR #35](https://github.com/nglphucvinh/english-teaching-platform/pull/35) merged on 22 December 2026 UTC (`360342f`). [GitHub CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/50937511879) passed the shared Rust and frontend checks and both native Linux package and HTTPS tests. The workflow rejects incompatible binaries. Sourcery skipped the review after reaching its monthly limit. The repository variable `DEPLOY_ARCH` defaults to `arm64`. An x86-64 host requires `amd64`. The [deployment guide](deploy/README.md#check-the-cpu-before-enabling-deployments) covers verification and rollback. Hosting selection does not provision a VM or enable deployment.
 
+### 7.24 Staging resource usage ([PR #40](https://github.com/nglphucvinh/english-teaching-platform/pull/40))
+
+Keep staging on the free Render and Neon plans. Keep automatic deployments off and use the default TCP health check. The API checks its cleanup queue at startup, when local changes commit and when work comes due. A six-hour fallback covers missed signals. The inbox pauses automatic requests in hidden tabs and after three minutes without interaction. Reload pre-deployment tabs to apply the change.
+
+On 22 December 2026, [CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51086004065) passed for `2a1d3d1`, including both Linux architectures. Local checks passed for 65 backend and three frontend tests plus a separate 101 MiB storage round trip. The cleanup test covered restart recovery locally. Staging still needs a restart drill.
+
+The [staging measurements](deploy/render.md#staging-results-for-pr-40) showed a 51% reduction in the Brotli-compressed WebAssembly download. Neon reached `idle` and stayed idle after a liveness request. Total monthly savings remain unmeasured. Large homework uploads, audio and authorized downloads still use Render bandwidth.
+
 ## 8. Verification Completed
 
 The following checks have passed:
@@ -362,7 +372,7 @@ The following checks have passed:
 - Database migration application.
 - Trunk frontend bundle build.
 - Trunk server HTTP smoke test at http://127.0.0.1:8080 returning 200 OK.
-- Database-backed health endpoint.
+- Process liveness at `GET /api/live` returns 204 without querying PostgreSQL. Database readiness at `GET /api/health` returns 200 when healthy and 503 if the database check fails.
 - Student registration.
 - Student login.
 - Authenticated current-user request.
@@ -450,9 +460,12 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
-As of 22 December 2026 UTC, `main` is at [`324c3db`](https://github.com/nglphucvinh/english-teaching-platform/commit/324c3db368cc53655e3744116ebe0755d9005400) after [PR #37](https://github.com/nglphucvinh/english-teaching-platform/pull/37). [Main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/50995809266) passed Rust and frontend checks plus Linux packaging and HTTPS tests on amd64 and arm64. Production deployment was skipped. Start new work from an up-to-date `main`.
+On 22 December 2026 UTC, [PR #38](https://github.com/nglphucvinh/english-teaching-platform/pull/38) added the workflow maps and [PR #39](https://github.com/nglphucvinh/english-teaching-platform/pull/39) updated the ignore rules. [PR #40](https://github.com/nglphucvinh/english-teaching-platform/pull/40) branched from `main` at `ca4f584`. Its application commit `2a1d3d1` was deployed to staging before the documentation follow-up. Merging documentation does not trigger a Render deployment. Start new work from an up-to-date `main`.
 
 ## 12. Next Recommended Work
 
-1. Complete the [staging invitation link checks](README.md#verify-delivery-on-staging). Verify that resending invalidates the previous link, the latest link works once and the teacher can sign in.
-2. Continue [Step 18](checklist.md#step-18--production-deployment) with [quota, device and cost checks](deploy/render.md#5-validate-staging-and-control-costs), then rehearse backup, restore and rollback before approving production.
+Continue [Step 18](checklist.md#step-18--production-deployment) with [staging validation](deploy/render.md#5-validate-staging-and-control-costs).
+
+1. Test course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
+2. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
+3. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
