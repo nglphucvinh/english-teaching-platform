@@ -700,6 +700,16 @@ fn router(app_state: AppState) -> Router {
         .route("/api/auth/login", post(login))
         .merge(protected_routes)
         .with_state(app_state)
+        // The static host's header rules may not apply to proxied API responses.
+        .layer(middleware::map_response(
+            |mut response: Response| async move {
+                response.headers_mut().insert(
+                    axum::http::header::CACHE_CONTROL,
+                    axum::http::HeaderValue::from_static("private, no-store"),
+                );
+                response
+            },
+        ))
         .layer(TraceLayer::new_for_http())
 }
 

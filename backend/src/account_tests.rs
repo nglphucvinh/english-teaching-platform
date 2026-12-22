@@ -103,6 +103,11 @@ impl Client {
     ) -> Value {
         let response = self.request(method, path, token, data).await;
         assert_eq!(response.status(), expected, "{method} {path}");
+        assert_eq!(
+            response.headers()["cache-control"],
+            "private, no-store",
+            "{method} {path}"
+        );
         if !response.status().is_success() {
             return Value::Null;
         }
