@@ -1,8 +1,8 @@
 # English Teaching Platform checklist
 
-**In progress — Step 18, Oracle ARM64 support and live deployment checks.**
+**Step 18 in progress — Staging passed cache, login, classroom, large-file and synthetic audio checks. Teacher invitation delivery to a second mailbox is confirmed. Next, check invitation links, quotas, devices, resource usage and recovery.**
 
-Use this file to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
+Use the [flowcharts](docs/flows/README.md) to trace each workflow and this checklist to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
 ## Completed foundation
 
@@ -46,8 +46,10 @@ Verification
 
 Teacher invitation follow-up
 
-- [ ] Merge [PR #37](https://github.com/nglphucvinh/english-teaching-platform/pull/37) for optional [teacher invitation emails](README.md#teacher-invitation-emails). Local tests cover delivery failure, resend, expiry and single use.
-- [ ] [Verify delivery on staging](README.md#verify-delivery-on-staging) with a test mailbox. Confirm that a resend invalidates the first link, setup works once and the teacher can sign in.
+- [x] Merge [PR #37](https://github.com/nglphucvinh/english-teaching-platform/pull/37) for optional [teacher invitation emails](README.md#teacher-invitation-emails). Local tests cover delivery failure, resend, expiry and single use.
+- [x] Confirm initial delivery to the Resend account mailbox using `onboarding@resend.dev`.
+- [x] Confirm delivery from `noreply@mail.ourenglishdesk.fyi` to a mailbox other than the Resend account email.
+- [ ] [Test invitation links on staging](README.md#verify-delivery-on-staging). Confirm that a resend invalidates the first link, setup works once and the teacher can sign in.
 
 ### Step 8 — Course lifecycle
 
@@ -151,21 +153,45 @@ Merged in [PR #32](https://github.com/nglphucvinh/english-teaching-platform/pull
 
 ### Step 18 — Production deployment
 
-Deployment tooling merged in [PR #33](https://github.com/nglphucvinh/english-teaching-platform/pull/33) on 21 December 2026 UTC (`61b5c52`). See the [deployment guide](deploy/README.md). Production deployment remains disabled.
+Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use synthetic data on staging. Production remains disabled.
 
-- [x] Choose Cloudflare R2 Standard for private production lesson materials. Keep file metadata and access rules in PostgreSQL.
-- [x] Merge the Linux deployment package, gated workflow and offline backup and restore scripts. Verify the packaged HTTPS stack in CI.
-- [x] Implement signed multipart lesson uploads with ownership, version, quota and file checks. Keep downloads behind the authenticated API.
-- [x] Verify a 101 MiB synthetic deck, part retries, private downloads and revocation against local RustFS. Rehearse a database and object restore locally.
-- [x] Select [Oracle Cloud Always Free](PROJECT_STATUS.md#production-hosting) for the application and database, targeting Ampere A1 Flex.
-- [ ] Build and test ARM64 releases, retain x86-64 support and reject packages for the wrong host architecture ([PR #35](https://github.com/nglphucvinh/english-teaching-platform/pull/35)).
-- [ ] Confirm home region, Always Free capacity and domain. Provision the ARM64 VM, configure networking and verify the staging release on the instance.
-- [ ] Configure production secrets and protect the GitHub production environment. Keep deployment disabled until staging checks pass.
-- [ ] Create a private R2 bucket, disable public access, restrict CORS to the exact site origin and scope the API credentials to that bucket. Configure all replicas using the [storage guide](deploy/README.md#2-configure-private-storage).
-- [ ] Test a deck larger than 100 MB, interrupted uploads, authorized downloads and access revocation against R2. Verify the 200 MiB upload limit and per-course quotas.
-- [ ] Configure incomplete multipart cleanup, usage and cost alerts, and a coordinated database and object backup. Test a restore before launch.
-- [ ] Decide retention and deletion periods for speaking recordings and transcripts. Verify playback and microphone access over HTTPS, then test approved sample audio with the [optional transcription service](README.md#speaking-api-and-deployment) and usage alerts.
-- [ ] Approve retention for messages, reports and backups. Enable the deployment workflow, approve the release and verify the public hostname, HTTPS, login and rollback.
+#### Decisions and existing tooling
+
+- [x] Select a Render Static Site for Leptos, a Render Web Service for Axum and Neon PostgreSQL 18 for staging. Use Singapore for the API and database. See [hosting decision](PROJECT_STATUS.md#production-hosting).
+- [x] Choose private Cloudflare R2 Standard for lesson files, homework and audio. Keep metadata and permissions in PostgreSQL.
+- [x] Implement signed multipart lesson uploads with ownership, version, quota and file checks. Keep downloads behind the authenticated API. Verify a 101 MiB synthetic deck, retries, revocation and a local restore ([PR #33](https://github.com/nglphucvinh/english-teaching-platform/pull/33)).
+- [x] Retain the gated Linux deployment and backup scripts as a fallback. Verify ARM64 and x86-64 packages in CI ([PR #35](https://github.com/nglphucvinh/english-teaching-platform/pull/35)).
+
+#### Staging
+
+- [x] Link [Neon staging](deploy/render.md#1-use-the-linked-neon-database) and verify direct and pooled connections. Rehearse migrations and administrator setup on local PostgreSQL 18.
+- [ ] Check MFA on the Render, Neon, Cloudflare and Resend accounts. Review spending limits and alerts.
+- [x] Apply all 19 migrations through 0020 and [bootstrap the first staging admin](deploy/render.md#create-the-first-administrator). Verify checksums, the active administrator and the bootstrap audit entry.
+- [x] Configure staging R2 credentials for `etp-staging-files` in the Mac login Keychain. Verify a signed multipart upload, authenticated readback and deletion against Cloudflare R2.
+- [x] Confirm disabled public access and the enabled one-day incomplete multipart cleanup rule in Cloudflare.
+- [ ] Confirm [R2 token scope](deploy/render.md#2-create-private-storage) is limited to the staging bucket.
+- [x] Complete the first deployment of the [Render API](deploy/render.md#3-deploy-the-api) in Singapore at `360342f`. Verify [HTTPS and Neon health](https://etp-api-staging.onrender.com/api/health), rejection of anonymous access and removal of a temporary R2 object by the deployed worker.
+- [x] Deploy the [staging site](https://etp-web-staging.onrender.com) at `360342f`. Verify the Leptos sign-in screen, same-origin API rewrite, student registration, login, authenticated profile and anonymous rejection.
+- [x] Configure [R2 CORS](deploy/r2-cors-staging.json) for the exact staging origin. Verify preflight acceptance and rejection, signed PUT, exposed ETag, readback and cleanup.
+- [x] Deploy API commit `796f7d5` from [PR #36](https://github.com/nglphucvinh/english-teaching-platform/pull/36) to staging. Verify `private, no-store` on direct and proxied responses, including authenticated and denied requests.
+- [x] Verify administrator, teacher and student sign-in, reload and sign-out in Chrome. Publish a PDF through direct R2 upload and compare the enrolled student’s download byte for byte.
+- [x] Verify course edits, enrollment, homework, grading, progress, calendar and attendance over staging HTTPS. Confirm access is denied before activation, without enrollment and after revocation. Archive the class and disable the test accounts.
+- [ ] Verify cold starts, memory and temporary disk usage, Render bandwidth and Neon compute. Adjust cleanup and health checks so an idle service can let Neon suspend. Verify overdue files are still reclaimed.
+- [x] Upload a 200 MiB PowerPoint deck directly to R2 in Chrome. Verify automatic retry, manual restart, the one-byte-over rejection, download integrity and revoked access.
+- [ ] Test course quotas and cleanup after an API restart. Check slow connections against the 15-minute upload window.
+- [x] Verify a teacher PDF and 9 MiB and 101 MiB student attachments through Render. Compare downloads by SHA-256 and verify access revocation.
+- [x] Record synthetic audio with Chrome microphone permission granted on staging HTTPS. Verify preview, submission, private student and teacher playback, and revoked access with transcription off.
+- [ ] Check physical microphone permission and denial on supported devices. Use approved audio and billing alerts for any [optional transcription test](README.md#speaking-api-and-deployment).
+
+- [x] Verify [Cloudflare DNS and Resend](deploy/render.md#teacher-invitation-email) for `mail.ourenglishdesk.fyi`. Redeploy the staging API at `324c3db` ([PR #37](https://github.com/nglphucvinh/english-teaching-platform/pull/37)) with the new sender. Confirm migration 0021 and both health URLs.
+- [x] Verify login, role and course list access for the [teacher and student preview accounts](deploy/render.md#test-as-a-teacher-and-student).
+
+#### Before production
+
+- [ ] Agree on retention and deletion for recordings, transcripts, messages, reports and backups. Add scanning and quarantine before accepting untrusted files.
+- [ ] Rehearse a coordinated Neon and R2 backup and restore into an isolated project and bucket. Test rollback of both Render services and verify user isolation.
+- [ ] Choose the production web hostname and confirm capacity, provider plans and budget. Set up separate production resources, secrets, CORS and monitoring. Document release approval and restrict deployment access.
+- [ ] Approve a tested commit and verify HTTPS, login, storage and rollback on the production hostname. Leave the fallback VM workflow disabled.
 
 ## Deferred performance work
 

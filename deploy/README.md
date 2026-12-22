@@ -1,12 +1,14 @@
-# Production deployment
+# Linux VM deployment fallback
 
-This release targets one **Oracle Cloud Always Free Ampere A1 Linux host** (ARM64) by default. It also supports x86-64 Linux. Both use Docker Compose, PostgreSQL 19 and Caddy. The browser calls the API on the same HTTPS origin. Only Caddy publishes ports. Lesson files, homework and recordings share a private Cloudflare R2 Standard bucket. Expect a short interruption on upgrades. The database and certificate volumes depend on this host.
+**For Step 18, start with the [Render, Neon and R2 guide](render.md).** The Compose, SSH, GitHub production job and snapshot commands below apply only to a self-managed Linux host.
+
+The VM package supports ARM64 Linux by default and also runs on x86-64 Linux. Both use Docker Compose, PostgreSQL 19 and Caddy. The browser calls the API on the same HTTPS origin. Only Caddy publishes ports. Lesson files, homework and recordings share a private Cloudflare R2 Standard bucket. Expect a short interruption on upgrades. The database and certificate volumes depend on this host.
 
 Deployment is off by default. Merging the PR alone does not publish a site or provision paid resources.
 
 ## 1. Prepare an isolated staging instance first
 
-1. Confirm the home region has [Always Free capacity](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) and verify the cost estimate before creating a VM. Choose `VM.Standard.A1.Flex` and an Ubuntu 24.04 ARM64 image. Keep total A1 use within the free allowance. Confirm the DNS name. Install Docker Engine, Compose v2 with `--wait`, Bash, coreutils, curl, tar, flock and shasum. Allow inbound TCP 80 and 443 for Caddy in the Oracle network rules and host firewall. Restrict SSH to trusted deployment sources. Point DNS at the host. Use DNS-only records when testing large proxied assignment uploads.
+1. Choose an Ubuntu 24.04 ARM64 or x86-64 VM. Confirm the region, capacity, costs and DNS name. Install Docker Engine, Compose v2 with `--wait`, Bash, coreutils, curl, tar, flock and shasum. Allow inbound TCP 80 and 443 for Caddy in the provider network rules and host firewall. Restrict SSH to trusted deployment sources. Point DNS at the host. Use DNS-only records when testing large proxied assignment uploads.
 2. Use a dedicated SSH deployment account. Docker access is effectively root access on the host. Create `~/platform/releases` with mode 0700. Place [the environment file](production.env.example) at `~/platform/production.env` with mode 0600, owned by this account. Use bare values without quotes, one per line. Leave application variables unset in the login shell so Compose reads this file.
 3. Set `DOMAIN` to the DNS name without a scheme. Generate independent random 64-character hex strings for `POSTGRES_PASSWORD` and `JWT_SECRET`, for example by running `openssl rand -hex 32` twice. Save them in a secrets manager. Changing the database password in the file alone does not rotate an initialized PostgreSQL password. Rotating the JWT secret signs everyone out.
 4. Set up storage below. Leave `OPENAI_API_KEY` empty until transcription and its billing alerts are approved. Keep the database recovery credential separate from the app. Do not deploy demo seeds.
@@ -18,12 +20,12 @@ On the VM, compare `uname -m` with `docker info --format '{{.Architecture}}'`. B
 
 | Host architecture | DEPLOY_ARCH | Production artifact |
 | --- | --- | --- |
-| Oracle A1 (`aarch64`) | `arm64` (default) | `production-release-arm64` |
+| ARM64 (`aarch64`) | `arm64` (default) | `production-release-arm64` |
 | x86-64 (`x86_64`) | `amd64` | `production-release-amd64` |
 
 CI builds the web frontend once. Two [native Linux runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) build the API from the same tested commit, start the backup tool, and verify PostgreSQL, the API and the homepage over HTTPS. Only the selected architecture produces a deployable archive on an enabled push to main. The host checks the backend executable before changing any containers. If the checks disagree, fix the repository setting and build a new release. Use a previous release for the same CPU when rolling back.
 
-The [free tier has no SLA](https://www.oracle.com/cloud/free/faq/) and idle VMs can be reclaimed. Keep verified backups outside this instance. To move an existing installation between CPU architectures, restore a logical database dump and the matching objects using the recovery drill below.
+Keep verified backups outside this instance. To move an existing installation between CPU architectures, restore a logical database dump and the matching objects using the recovery drill below.
 
 ## 2. Configure private storage
 

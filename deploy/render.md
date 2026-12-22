@@ -1,0 +1,206 @@
+# Step 18 · Render, Neon and Cloudflare R2
+
+Start with **staging**. Use test accounts and synthetic files. Both services use Render HTTPS addresses. The [verified mail subdomain](#teacher-invitation-email) is for sending invitations. The API allows public student registration as soon as it starts. Treat the staging URLs as public.
+
+| Resource | Suggested name | Location |
+| --- | --- | --- |
+| Neon PostgreSQL 18 project | `etp-staging` | AWS Singapore |
+| Private R2 Standard bucket | `etp-staging-files` | Asia-Pacific hint if offered |
+| Render Web Service | `etp-api-staging` | Singapore |
+| Render Static Site | `etp-web-staging` | Global CDN |
+| Resend sending domain | `mail.ourenglishdesk.fyi` | Tokyo (`ap-northeast-1`) |
+
+Use the actual names and URLs assigned to your account. Sign in to [Neon](https://console.neon.tech/), [Cloudflare](https://dash.cloudflare.com/), [Render](https://dashboard.render.com/) and [Resend](https://resend.com/domains) with MFA. Review each plan and its overage settings. R2 requires [subscription checkout](https://developers.cloudflare.com/r2/get-started/) even to use the free allowance. Keep credentials in a password manager and out of chat, screenshots, Git and the frontend.
+
+## 1. Use the linked Neon database
+
+Select `etp-staging` in the [Neon console](https://console.neon.tech/). Its default branch is named `production` inside the **staging project**. Keep the app's eventual production data separate. Neon runs PostgreSQL 18 in AWS Singapore. Local development and CI still default to 19.
+
+- Neon CLI stores the link in `.neon` and the credentials in `.env.local`. Before using the CLI, exclude `/.neon` and `.env.local` from Git. Check both paths with `git check-ignore .neon .env.local`. Run `neon env pull` from the linked repository to refresh the file after rotating credentials.
+- The Rust API reads `DATABASE_URL` from the process or `.env`. It does not load `.env.local` automatically. Keep local development, tests and seeds on local PostgreSQL. Do not rename or source the entire Neon file.
+- For the admin command and Render, use the **direct** URL (`DATABASE_URL_UNPOOLED` in the Neon file) as `DATABASE_URL`. You can also get it under [Connect](https://neon.com/docs/get-started/connect-neon) with pooling off. Keep the original hostname and encoded credentials, set [TLS verification](https://neon.com/docs/connect/connect-securely) to `sslmode=verify-full` and preserve other connection options. The API runs migrations on startup and maintains a pool of up to five connections.
+
+### Create the first administrator
+
+**Staging is initialized.** The database has 20 migrations through 0021. The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
+
+For a fresh database, do this **before** publishing the API so the address is reserved. From the repository root on your Mac, use the same reviewed commit as the deployment. Replace the example email and display name. Paste the staging connection string and a unique administrator password only into the hidden prompts. The command applies migrations and creates the account. The subshell discards the variables on exit.
+
+```zsh
+(
+  set -e
+  read -rs 'DATABASE_URL?Neon staging direct URL: '
+  printf '\n'
+  [[ -n "$DATABASE_URL" ]] || exit 1
+  export DATABASE_URL
+  read -rs 'admin_password?Staging admin password: '
+  printf '\n'
+  printf '%s\n' "$admin_password" | cargo run --locked -p english-platform-backend -- bootstrap-admin admin@example.com "Platform Admin"
+)
+```
+
+Expect `First administrator created.` If an admin already exists, check the project and use the [account recovery procedure](../README.md#recover-an-administrator-password) if needed. Keep recovery credentials off Render. For production, separate operator access from the application's database role and verify migration privileges.
+
+## 2. Create private storage
+
+1. In [Cloudflare](https://dash.cloudflare.com/), open **R2 Object Storage → Overview**. If prompted, review the [R2 subscription](https://developers.cloudflare.com/r2/get-started/) and [pricing](https://developers.cloudflare.com/r2/pricing/) before completing checkout.
+2. Select **Create bucket**, name it `etp-staging-files`, and choose **Standard**. Select **Asia-Pacific** if available. This [location hint](https://developers.cloudflare.com/r2/buckets/data-location/) does not guarantee Singapore. Keep the public development URL (`r2.dev`) disabled and leave custom domains empty.
+3. Under **Settings → Object Lifecycle Rules**, edit the existing multipart rule or add one for the whole bucket. Set [abort incomplete multipart uploads](https://developers.cloudflare.com/r2/buckets/object-lifecycles/) to one day. Leave completed files untouched.
+4. Return to **R2 Overview → Account Details → API Tokens → Manage**. Choose **Create Account API token** if available, or a user token for this staging account. Name it `etp-staging-api`. Grant [Object Read & Write](https://developers.cloudflare.com/r2/api/tokens/) for **only** `etp-staging-files`. Check the scope before creating it.
+5. Save the **Access Key ID** and **Secret Access Key** in a password manager immediately. The secret is shown once. Record the account S3 endpoint without a bucket path. Section 3 maps these to Render's API environment. Do not use the Cloudflare management token as an S3 key.
+6. Verify the bucket is private. Wait for the [static site's HTTPS origin](#4-publish-the-frontend) before setting CORS. Keep the bucket private even after enabling browser uploads.
+
+## 3. Deploy the API
+
+**Existing staging service.** Open [etp-api-staging on Render](https://dashboard.render.com/). The **Events** page shows the commit and build status. Use **Logs** to diagnose failures and [check HTTPS health](https://etp-api-staging.onrender.com/api/health) after each deploy. The root URL has no homepage. The API is publicly reachable and accepts student registrations. Use synthetic data only.
+
+Under **Environment**, `APP_ENV` and `PORT` are ordinary variables. The direct Neon URL, generated JWT secret and six R2 settings are in one service-specific [secret file](https://render.com/docs/configure-environment-variables#secret-files) named `.env`. Render places it in the native service root, where the backend loads it at startup. Preserve the other entries when rotating a credential. Avoid duplicating the file's keys as variables because existing environment values take precedence. Never put this file in Git or the static site.
+
+Store local copies of R2 credentials in a password manager. Keep them out of chat, logs and Neon’s `.env.local`.
+
+### Check a staging deployment
+
+Use this read-only check from a terminal. Expect HTTP 200 and `"database":"ok"`. After idle periods, allow time for [Render Free](https://render.com/docs/free) to restart.
+
+```bash
+curl -fsS --max-time 120 https://etp-api-staging.onrender.com/api/health
+```
+
+The initial deploy of `360342f` also returned 401 for anonymous requests to `/api/auth/me`, `/api/admin/users` and `/api/materials/1`. The API worker processed a temporary cleanup job from Neon. Its R2 object and queue entry were both gone after the test. The later [browser checks](#5-validate-staging-and-control-costs) cover uploads through the deployed site.
+
+### Recreate the service only if needed
+
+In [Render](https://dashboard.render.com/), choose **New → Web Service**. Connect GitHub and grant access to the English Teaching Platform repository. Use [native Rust](https://render.com/docs/native-runtimes). Leave **Root Directory** blank so Cargo can see the workspace and lockfile.
+
+| Setting | Value |
+| --- | --- |
+| Name / region | `etp-api-staging` / Singapore |
+| Branch / Auto-Deploy | `main` after CI passes / **Off** |
+| Instance | Free for staging |
+| Build Command | `cargo build --locked --release -p english-platform-backend` |
+| Start Command | `./target/release/english-platform-backend` |
+| Health Check Path | Leave blank for the default TCP check. Test `/api/health` manually. |
+
+Set the following values on the **web service only** before creating it. For a new service, generate a fresh `JWT_SECRET` with `openssl rand -hex 32` locally and save it securely. Changing it signs users out.
+
+| Variable | Value |
+| --- | --- |
+| `APP_ENV` | `production` even on staging, to use production safeguards |
+| `PORT` | `3000` to match the API's fixed listener on `0.0.0.0:3000` |
+| `DATABASE_URL` | Direct staging Neon URL from section 1 |
+| `JWT_SECRET` | Generated 64-character hex string |
+| `MATERIALS_BUCKET` | Actual staging bucket name |
+| `MATERIALS_DIRECT_UPLOADS` | `true` |
+| `AWS_REGION` | `auto` |
+| `AWS_ENDPOINT` | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` without a bucket path |
+| `AWS_ACCESS_KEY_ID` | R2 Access Key ID |
+| `AWS_SECRET_ACCESS_KEY` | R2 Secret Access Key |
+
+Leave `MATERIALS_DIR`, `ADMIN_RECOVERY_DATABASE_URL` and `OPENAI_API_KEY` unset. Select **Deploy Web Service**. The initial deploy starts on creation. Save the actual API URL. Open `https://<api-host>/api/health` and expect HTTP 200 with `"status":"ok"` and `"database":"ok"`. This checks PostgreSQL. Test R2 separately.
+
+If startup fails, inspect **Logs** for the first error. Check the [listening port](https://render.com/docs/web-services#port-binding), Neon connection and migration permissions. Never paste full URLs containing credentials into support requests.
+
+### Teacher invitation email
+
+Resend verified `mail.ourenglishdesk.fyi` for outbound email. These records are already published in the Cloudflare zone `ourenglishdesk.fyi` with automatic TTL. Keep both CNAMEs **DNS only**. If you recreate the domain, compare the records with [Resend Domains](https://resend.com/domains) before changing DNS.
+
+| Type | Name relative to the zone | Value |
+| --- | --- | --- |
+| TXT | `resend._domainkey.mail` | Current DKIM public key from Resend, starting with `p=` |
+| CNAME | `rsend.mail` | `rsend-apne1.forge.rmta.net` |
+| CNAME | `send.mail` | `send.forge.rmta.net` |
+| TXT | `_dmarc` | `v=DMARC1; p=none;` (monitoring only) |
+
+Keep all three settings together under **etp-api-staging → Environment**. Leave them off the static site. For a fresh deployment, wait until you know the frontend origin before enabling invitations. Setting only some of the variables prevents API startup.
+
+| Variable | Staging value |
+| --- | --- |
+| `RESEND_API_KEY` | Private Resend sending key |
+| `EMAIL_FROM` | `noreply@mail.ourenglishdesk.fyi` |
+| `APP_PUBLIC_URL` | `https://etp-web-staging.onrender.com` |
+
+When changing the sender, choose **Save and deploy**, wait for **Live**, then check [API health](https://etp-api-staging.onrender.com/api/health) and [health through the site](https://etp-web-staging.onrender.com/api/health). Both returned HTTP 200 with a healthy database and `Cache-Control: private, no-store` after the sender change on `324c3db`.
+
+The project owner confirmed delivery from `noreply@mail.ourenglishdesk.fyi` to a second mailbox. The remaining [staging checks](../README.md#verify-delivery-on-staging) cover resending, single-use links and teacher sign-in.
+
+## 4. Publish the frontend
+
+**Staging is live.** Open [the Leptos site](https://etp-web-staging.onrender.com) or select `etp-web-staging` in the [Render dashboard](https://dashboard.render.com/). Both services have automatic deploys disabled. Deploy compatible frontend and API builds from a commit that passed CI. Use the website for sign-in and the [same-origin health URL](https://etp-web-staging.onrender.com/api/health) to check the backend. The staging administrator now has a separate login from Neon. Use the staging administrator credentials saved in your password manager.
+
+**Use synthetic data only.** Registration, login and authenticated profile retrieval passed with a temporary student, followed by a 401 without a token. The temporary account was removed. The static site header rule alone left proxied responses at `max-age=0`. The new Axum middleware sets `Cache-Control: private, no-store`. Both origins passed the health, authenticated profile and anonymous denial checks.
+
+The staging bucket has public access disabled and a one-day multipart abort rule. Its [CORS policy](r2-cors-staging.json) allows PUT from the exact site origin. A signed test confirmed preflight 204 for staging, 403 for an unrelated origin, an exposed ETag, matching readback and deletion. Repeat with the new site origin if it changes. Keep production and staging policies separate.
+
+### Recreate the static site only if needed
+
+Choose **New → Static Site** with the same GitHub repository and tested commit. Leave **Root Directory** blank. Name it `etp-web-staging`, use `main`, set **Auto-Deploy** to **Off** and **Publish Directory** to `frontend/dist`. Set `SKIP_INSTALL_DEPS=true` for manual dependency installation. No API secrets belong here.
+
+Use this single line as **Build Command**. It installs the WebAssembly target and verifies the Linux Trunk download against the [CI checksum](../.github/workflows/ci.yml). Update the version and checksum together when CI changes. The same-origin flag makes the browser call `/api` instead of localhost.
+
+```bash
+rustup target add wasm32-unknown-unknown && curl -fsSL --retry 3 https://github.com/trunk-rs/trunk/releases/download/v0.22.3/trunk-x86_64-unknown-linux-gnu.tar.gz -o trunk.tar.gz && echo '755255661b7742c87dcf7f966d71c5b0b36cc45ab937305f3a5d297c46f5e797  trunk.tar.gz' | sha256sum -c - && tar -xzf trunk.tar.gz trunk && cd frontend && PLATFORM_SAME_ORIGIN=1 ../trunk build --release
+```
+
+1. Select **Deploy Static Site**. Copy the actual site origin, for example `https://etp-web-staging.onrender.com`. Verify that the WebAssembly file loads in the browser.
+2. Under **Redirects/Rewrites**, add the following [rewrite](https://render.com/docs/redirects-rewrites) first. Use the staging API hostname below and keep both wildcards. A redirect would send the browser to a separate origin.
+
+   | Source | Destination | Action |
+   | --- | --- | --- |
+   | `/api/*` | `https://etp-api-staging.onrender.com/api/*` | Rewrite |
+
+3. Under [Headers](https://render.com/docs/static-site-headers), set `Cache-Control` to `private, no-store` for `/api/*`. Check actual responses in the browser before using sensitive data. Keep API edge caching disabled.
+4. In the R2 bucket's **Settings → CORS Policy**, use [the staging policy](r2-cors-staging.json) for this site or [the template](r2-cors.json) for a new bucket. Preserve any other required rules. Set the **static site** origin, including `https://` and no trailing slash. Keep `PUT`, `Content-Type` and exposed `ETag` for [presigned uploads](https://developers.cloudflare.com/r2/buckets/cors/). Update this rule when the site hostname changes.
+5. Visit `https://<site-host>/api/health`. Expect the same JSON as the API URL. HTML indicates a routing problem. Sign in as the staging administrator and verify that login POST and authenticated GET both succeed. Check that the response is private and an unauthenticated request to `/api/auth/me` fails. If methods, authorization or cache headers are lost, stop at staging and fix routing. Keep development CORS disabled.
+
+## 5. Validate staging and control costs
+
+### Test as a teacher and student
+
+Preview Teacher and Preview Student are separate from the disabled upload test accounts. Both signed in through the site’s API and returned the expected role and an empty course list when created. Use the credentials shared privately for staging.
+
+1. Open [staging](https://etp-web-staging.onrender.com) in a normal window for the teacher and a private window for the student.
+2. As the teacher, create a draft course. In **Course library → Students**, enter the preview student’s exact email and choose **Enroll student**.
+3. Publish a lesson with synthetic content. Confirm the draft course is hidden from the student, then activate the course and refresh the student library.
+4. Open the lesson as the student. When finished, archive the test course to hide it from the student.
+
+### Previous staging checks
+
+**22 December 2026 staging results.** Chrome verified sign-in, session reload and sign-out for an administrator, teacher and student. The teacher attached a synthetic PDF directly to R2 and published the lesson. The upload carried no platform authorization header. The enrolled student downloaded identical bytes. An unenrolled student could not open the file. Removing enrollment immediately blocked the original student.
+
+The same-origin API checks covered user administration, role restrictions, course creation and edits, enrollment, activation, homework submission, grading, progress, calendar visibility and attendance. The test lesson was unpublished, the PDF removed and the course archived. The three synthetic accounts were disabled and their sessions rejected. Audit history was retained. A read-only Neon check confirmed no active enrollment or file attachment for the course. The worker cleared the file deletion job after the five-minute delay.
+
+**PowerPoint and interruption checks.** Both Chrome and the API rejected a file one byte above 200 MiB. At exactly 200 MiB, three simulated connection resets on part two produced a retry message without attaching a partial file. Choosing the file again started a fresh upload. One more simulated reset on part two recovered automatically. Chrome sent 25 successful 8 MiB parts to R2 in the restarted upload without the platform bearer token. The new upload took about 12 minutes on the test connection. The lesson contained one deck. The enrolled student downloaded all 209,715,200 bytes with a matching SHA-256 digest. Anonymous, unenrolled and revoked requests were denied.
+
+**Attachment and recording checks.** In a separate class, the teacher attached a PDF and the student submitted a 9 MiB PowerPoint file. Both downloads matched the originals by SHA-256. The student also recorded 3.54 seconds of generated tones in Chrome through a virtual microphone with permission granted for the staging origin. Preview, submission, student replay and teacher playback all passed. Both roles retrieved identical recording bytes. Anonymous, unenrolled and revoked sessions could not retrieve the files. No transcription was requested.
+
+The first 101 MiB homework test stopped after the test runner waited 260 seconds. It left no submission. In a separate class with a longer wait, the same file took about 7 minutes 45 seconds to upload through Render. Chrome submitted it once. The teacher’s download matched by SHA-256. Anonymous access and access after enrollment removal both failed as expected. Transfer times reflect the test connection.
+
+All three upload test courses were archived. All eight accounts from those upload tests were disabled and their sessions rejected. Neon showed no active enrollments, attached lesson materials or outstanding cleanup jobs for these courses after the worker processed both interrupted uploads and the removed deck. The teacher PDF, two homework decks and recording remain linked to archived work in private storage (about 110 MiB).
+
+Chrome used a virtual input device for this check. Test physical microphone permission, denial and recording on the intended devices before launch. Submitted homework and recordings remain in private storage after archiving a course. Use synthetic fixtures until a retention policy is in place.
+
+**Repeat after a deployment.** Expect HTTP 200 for health and 401 for an anonymous profile request. Both responses should include `Cache-Control: private, no-store` on both hosts.
+
+```bash
+for host in etp-api-staging.onrender.com etp-web-staging.onrender.com; do
+  for path in health auth/me; do
+    echo "$host/api/$path"
+    curl -sS --max-time 120 -D - -o /dev/null "https://$host/api/$path" |
+      grep -Ei '^(HTTP/|cache-control:)'
+  done
+done
+```
+
+- Create a test teacher and two students. Enroll only one. Publish a lesson, download as the enrolled student, then remove enrollment and retry. The other student must never be able to download it. Verify edits and deletes too.
+- Test a synthetic deck over 100 MB, an interrupted part, the 200 MiB boundary and course quotas. Confirm browser PUTs go to R2 without the platform bearer token. Check [upload requirements](../README.md#private-lesson-storage) and verify cleanup after restart.
+- Test homework attachments separately, including a large file. Record, submit and privately play sample audio over HTTPS. Homework, audio and authorized downloads still pass through Render. Check for proxy size limits, timeouts, memory pressure and temporary disk usage. Keep transcription off unless explicitly approved.
+- [Render Free](https://render.com/docs/free) sleeps after 15 minutes without inbound traffic. Expect a cold start. Close all app tabs to stop inbox refreshes. Check Neon activity after Render sleeps. The cleanup worker queries the database every minute while running, and HTTP health checks query it too. Address idle polling before switching to an always-on backend.
+- Review [Render bandwidth](https://render.com/docs/outbound-bandwidth), build minutes, [Neon usage](https://neon.com/pricing) and [R2 storage and requests](https://developers.cloudflare.com/r2/pricing/). Configure alerts and available spending controls. R2 free egress does not cover Render traffic. Free quotas can lead to charges or suspension.
+
+## 6. Prepare production separately
+
+Keep production disabled until the [launch checklist](../checklist.md#step-18--production-deployment) passes. Render recommends paid compute for production. Confirm budget, retention, upload scanning and the production domain. Repeat setup with separate production resources, credentials, admin, CORS and HTTPS checks.
+
+- **Recovery drill.** Pause all writers including cleanup. Take a logical PostgreSQL dump over a direct connection and copy the matching private R2 objects with their keys intact. Store encrypted copies off-provider with a checksum manifest and the commit ID. Restore into a fresh isolated Neon project and bucket. Verify row counts, file contents, accounts and denied access. The [VM snapshot script](snapshot.sh) assumes Compose and a local database. A managed-service recovery procedure still needs to be tested.
+- **Release.** Limit deploy access, require approval of a CI-tested commit and use [manual deploys](https://render.com/docs/deploys) for the API first, then the frontend. Verify each service's commit ID. Keep the GitHub VM variable `PRODUCTION_ENABLED` unset or false. GitHub's VM approval does not gate Render deploys.
+- **Rollback.** Record the previous working commits. Revert both services to compatible releases if needed. Redeploying code leaves PostgreSQL and R2 unchanged. For incompatible data changes, stop writes and use the rehearsed restore before switching traffic.
