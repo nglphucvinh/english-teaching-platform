@@ -2,10 +2,10 @@
 
 ## English Teaching Platform
 
-**Document status:** Initial draft  
-**Version:** 0.1  
-**Prepared for:** Product discovery and MVP planning  
-**Date:** 19 December 2026
+**Document status:** Product roadmap agreed, Step 18 in progress<br>
+**Version:** 0.2<br>
+**Updated:** 23 December 2026<br>
+**Planning references:** [Roadmap](#14-ielts-learning-roadmap) · [Acceptance checklist](checklist.md#ielts-learning-roadmap) · [Project memory](PROJECT_STATUS.md#roadmap-decisions)
 
 ## Confirmed Product Direction
 
@@ -13,13 +13,13 @@ The initial product is intended for one English tutor and their adult students. 
 
 The tutor may propose course content and lesson plans. The platform administrator can review successful proposals and convert them into approved curricula for future students. AI will initially be limited to helping transcribe student speaking homework.
 
-**Technology direction:** The platform will use a full-Rust implementation. The web interface and backend services should be built with Rust-based technologies, with PostgreSQL as the primary database. A Rust web framework such as Leptos may be used for the frontend and Axum for backend APIs, subject to technical validation during implementation.
+**Technology direction:** The platform uses Leptos for the Rust web interface, Axum for the Rust API and PostgreSQL for relational data.
 
 ## 1. Executive Summary
 
-The English Teaching Platform will provide a shared digital workspace for English teachers, students, administrators, and optionally parents. It will support lesson delivery, course management, assignments, communication, assessment, and progress tracking in one system.
+IELTS Classroom supports one independent tutor, adult students and an administrator. Courses, lessons, homework, assessments, messages, attendance and progress reports are available on staging. [Step 18](checklist.md#step-18--production-deployment) covers the remaining launch checks.
 
-The first release should prioritize teacher-led learning workflows and measurable student progress. Advanced capabilities such as AI tutoring, pronunciation analysis, and a teacher marketplace should be considered for later phases.
+The next release should help students decide what to practice between lessons, recover unfinished work and turn feedback into measurable improvement. The tutor should be able to reuse materials, review work across classes and spend less time on repetitive marking. Sections 4–7 describe the target experience. Section 14 distinguishes planned work from the existing product.
 
 ## 2. Business Objectives
 
@@ -31,7 +31,7 @@ The platform should:
 4. Track learning activity, assessment results, and English-skill progress.
 5. Reduce manual administration for teachers and school administrators.
 6. Support individual tutoring, group classes, online learning, and blended learning.
-7. Establish a scalable foundation for paid courses, subscriptions, and tutoring services.
+7. Keep future exam formats and business models open for evaluation while prioritizing IELTS.
 
 ## 3. Product Vision
 
@@ -49,7 +49,7 @@ Students are adults preparing for IELTS. They may be studying for a specific tar
 
 Their main needs are to:
 
-- Find an appropriate course or teacher.
+- Find the right course and understand its learning goals.
 - Understand what to study next.
 - Attend lessons and access materials.
 - Submit homework and receive feedback.
@@ -72,11 +72,11 @@ Their main needs are to:
 
 ### 4.3 Administrators
 
-Administrators manage platform operations, users, courses, content, payments, support, and reporting.
+Administrators manage platform operations, users, courses, content, support and reporting. Payment administration depends on a future business decision.
 
 ### 4.4 Parents or Guardians
 
-For children’s learning, parents or guardians may monitor attendance, assignments, results, teacher feedback, and overall progress.
+The current audience is adults. Reconsider guardian access only if the audience changes and the privacy model is reviewed.
 
 ## 5. Problems to Solve
 
@@ -103,7 +103,7 @@ For children’s learning, parents or guardians may monitor attendance, assignme
 - Multiple classes, teachers, and enrollments are difficult to manage.
 - Student engagement and retention are not visible in one place.
 - Operational reporting is mostly manual.
-- Enrollment, scheduling, and payment processes are disconnected.
+- Repeating course setup and marking across classes takes time away from teaching.
 
 ## 6. Product Scope
 
@@ -111,8 +111,8 @@ For children’s learning, parents or guardians may monitor attendance, assignme
 
 The platform shall allow users to:
 
-- Register and log in using email, phone, or supported social login.
-- Select or receive a role: student, teacher, parent, or administrator.
+- Register as a student and sign in by email. Phone and social sign-in remain possible future options.
+- Receive teacher or administrator access only through authorized account management.
 - Create and edit a personal profile.
 - Manage password, account security, and notification preferences.
 - Upload a profile photo.
@@ -125,7 +125,7 @@ Teacher profiles should support teaching experience, certifications, specializat
 
 Students should be able to complete an initial assessment covering IELTS-related reading, listening, writing, and speaking skills. The system should produce an indicative result and recommend a suitable course, learning path, or target band progression.
 
-The first version should use IELTS band scores and IELTS skill categories. Support for CEFR, TOEIC, or other standards may be added in the future if the platform expands beyond IELTS.
+Preserve a dated baseline for each skill, including any skills still awaiting teacher assessment. Combine the baseline, target band, optional test date and available study time into an editable weekly plan. Show the reason for each recommendation and let the tutor adjust it. A student without an exam date can still follow weekly milestones. Use IELTS skill categories first.
 
 ### 6.3 Course and class management
 
@@ -135,10 +135,10 @@ Teachers and administrators shall be able to:
 - Define level, objectives, duration, schedule, and class size.
 - Support one-to-one and group classes.
 - Enroll or remove students.
-- Manage class status: upcoming, active, completed, cancelled, or archived.
+- Manage draft, active, completed and archived courses.
 - Duplicate course and lesson structures.
 
-Each course should include a description, learning objectives, lesson count, required materials, assessment criteria, and optional pricing.
+Each course should include a description, learning objectives, lesson count, required materials and assessment criteria.
 
 ### 6.4 Lesson and content management
 
@@ -187,11 +187,13 @@ The platform should support practice for:
 
 Practice types may include flashcards, quizzes, dictation, matching exercises, reading comprehension, dialogue practice, writing prompts, and review tests.
 
+Students should be able to revisit released mistakes, see explanations and try related questions. A private notebook should show the original response, the released correction, teacher feedback, retry history and next review date. Schedule vocabulary and mistake reviews based on prior attempts. Keep practice results separate from formal grades.
+
 ### 6.8 Speaking homework and transcription assistance
 
 Students should be able to record or upload speaking homework, listen to their own recordings, and submit audio files to the teacher. Teachers should be able to listen to submissions, add comments, and review an automatically generated transcript.
 
-The MVP may use AI to generate a draft transcript of a student’s speaking submission. Teachers must be able to correct the transcript and should remain responsible for the final feedback and evaluation. Pronunciation scoring, fluency analysis, automated band scoring, and AI conversation practice are future features.
+The MVP may use AI to generate a draft transcript with the student's consent. The teacher reviews and corrects it before release and remains responsible for final feedback and evaluation. See [AI scope](#ai-scope) for later proposals.
 
 ### 6.9 Assessment and grading
 
@@ -199,30 +201,36 @@ The platform shall support quizzes, mid-course assessments, final assessments, t
 
 Teachers should be able to use rubrics and configure assessment categories such as grammar, vocabulary, listening, reading, speaking, writing, participation, and homework completion.
 
-Students should be able to view results, feedback, grade history, and certificates of completion where applicable.
+Students should see released results, feedback and grade history. Show practice estimates separately from raw scores and course percentages. The tutor approves all Writing and Speaking grades. The platform cannot issue official IELTS results.
+
+#### Assessment modes
+
+| Mode | Timing and attempts | Feedback and review |
+| --- | --- | --- |
+| Practice | Optional timer, pause and resume, repeat attempts | Configurable hints, explanations and retries on released material |
+| Mock exam | Timed sections, restricted pauses, configurable retakes, automatic submission on expiry | Review after completion according to the release policy |
+| Formal assessment | Teacher sets timing, accommodations and attempt limits | Teacher controls release of results, explanations and answers |
+
+Save answers in every mode. Reconnecting must preserve time limits, attempt counts and submitted answers. A saved draft is never a final submission. Keep restricted questions and answers out of practice, search, feedback and exports until authorized for release.
+
+#### IELTS tasks and marking
+
+| Skill | Target experience |
+| --- | --- |
+| Reading | Passage beside questions, highlights, notes, flags and navigation by answer status. Support matching, multiple choice, True/False/Not Given, Yes/No/Not Given and completion tasks. |
+| Listening | Integrated audio, controlled playback during exams and replay or speed controls during practice. Support maps, diagrams and completion tasks. Release transcripts according to the review policy. |
+| Writing | Academic and General Training Tasks 1 and 2, word count, timer, recoverable drafts, inline comments, version comparison and teacher-provided models. |
+| Speaking | Part 1 interview, timed Part 2 cue card preparation and Part 3 discussion. Support recording, playback, timestamped feedback, approved transcripts and comparison with earlier attempts. |
+
+For Writing, record task achievement or task response, coherence and cohesion, lexical resource, and grammatical range and accuracy. Weight Task 2 more heavily than Task 1. For Speaking, record fluency and coherence, lexical resource, grammatical range and accuracy, and pronunciation. Use the [IELTS scoring guidance](https://ielts.org/take-a-test/your-results/ielts-scoring-in-detail) when designing rubrics. A generic quiz percentage cannot establish an IELTS band.
 
 ### 6.10 Progress tracking and dashboards
 
-The student dashboard should display:
+The student home page should show today's plan, the next activity, deadlines, exam countdown when available and recent feedback. **Practice** groups revision, vocabulary and mock tests. **Progress** shows course completion, attendance, homework, score history and skill gaps against personal goals.
 
-- Course and lesson progress.
-- Assignment status and scores.
-- Attendance.
-- Quiz results.
-- Skill performance.
-- Vocabulary learned.
-- Teacher feedback.
-- Current and target English levels.
+The teacher home page should show today's schedule, submissions awaiting review and students needing follow-up. **Grading** combines authorized submissions across courses. Teachers can filter the queue, open the next item, reuse comments, compare attempts and request corrections. **Teaching resources** groups curricula, reusable questions and materials. Keep detailed class and individual reports one step away from the overview.
 
-The teacher dashboard should display:
-
-- Individual student progress.
-- Class performance and averages.
-- Attendance trends.
-- Assignment completion.
-- Common mistakes.
-- Weak skills.
-- Students who may be falling behind.
+Both roles retain access to courses, calendar, inbox and profile. Link each reminder to the relevant work and avoid duplicate alerts.
 
 Administrators should have reports for enrollment, activity, attendance, course completion, teacher workload, and revenue when payments are enabled.
 
@@ -285,15 +293,12 @@ The initial course model should support long-form courses, including courses las
 ### 7.1 Student journey
 
 1. Register an account.
-2. Complete a placement test or enter an existing level.
-3. Receive a recommended course or learning path.
-4. Enroll in a course or join a class.
-5. Attend lessons and access materials.
-6. Complete practice and homework.
-7. Receive teacher feedback.
-8. Review progress and weak areas.
-9. Complete assessments.
-10. Receive a certificate or recommendation for the next course.
+2. Join a course through enrollment and record goals and available study time.
+3. Establish a starting level with a diagnostic or an existing assessment.
+4. Follow the weekly plan, attend lessons and resume unfinished work.
+5. Complete practice, homework and timed assessments under the applicable rules.
+6. Review released feedback, revisit mistakes and retry related exercises.
+7. Compare later results with the baseline and agree on next steps with the tutor.
 
 ### 7.2 Teacher journey
 
@@ -303,9 +308,9 @@ The initial course model should support long-form courses, including courses las
 4. Schedule classes and enroll students.
 5. Prepare and deliver lessons.
 6. Assign homework and practice.
-7. Review submissions and provide feedback.
-8. Track student and class performance.
-9. Send progress updates or reports.
+7. Review the grading queue, annotate work and return rubric feedback or request a correction.
+8. Use recurring mistakes and skill trends to adjust lessons and individual plans.
+9. Share progress reports with authorized recipients.
 
 ### 7.3 Administrator journey
 
@@ -321,8 +326,8 @@ The initial course model should support long-form courses, including courses las
 1. The teacher proposes a course structure and teaching plan.
 2. The administrator reviews the proposal and student response where available.
 3. The administrator requests revisions or approves the curriculum.
-4. The approved curriculum is published for enrollment or reuse.
-5. The teacher delivers the curriculum and updates lessons based on student needs.
+4. The administrator publishes the approved curriculum for reuse.
+5. The teacher creates an independent course from the template and enrolls students separately.
 
 ## 8. MVP Requirements
 
@@ -346,19 +351,9 @@ The first release should include:
 
 ## 9. Out-of-Scope for the Initial MVP
 
-The following features should be considered later unless business validation requires them immediately:
+**Deferred until there is a demonstrated need.** Keep Google Meet links for one-to-one lessons. Revisit native apps, built-in video, offline course packs, parent access, marketplaces, corporate portals, payments and additional exam types only through a separate scope decision. AI experiments have their own [limits](#ai-scope).
 
-- Built-in video-conferencing infrastructure.
-- AI conversation tutor.
-- AI pronunciation scoring, automated writing evaluation, and automated IELTS band scoring.
-- Teacher marketplace.
-- Advanced subscriptions and payout management.
-- Mobile applications.
-- Parent portal.
-- Gamification and leaderboards.
-- Corporate learning portals.
-- Offline content downloads.
-- Advanced certificates and certificate verification.
+**Exclude from the product direction.** Avoid public student rankings, virtual currencies, social feeds, intrusive webcam proctoring, official-looking IELTS certificates, blockchain credentials, unlimited AI access and automated final grading of essays or speaking. Prioritize private progress and teacher feedback.
 
 ## 10. Non-Functional Requirements
 
@@ -380,7 +375,7 @@ The following features should be considered later unless business validation req
 ### Privacy and safety
 
 - Clear privacy policy and consent management.
-- Additional controls for children’s accounts.
+- If guardian access is ever introduced, restrict it to linked children and review consent and safety controls first.
 - User control over recordings and personal information.
 - Appropriate retention and deletion policies.
 
@@ -389,13 +384,15 @@ The following features should be considered later unless business validation req
 - Responsive design for desktop, tablet, and mobile browsers.
 - Simple navigation for users with different technical abilities.
 - Clear error messages and system feedback.
-- Support for accessible text, color contrast, labels, and keyboard navigation.
+- Support for adjustable text size, color contrast, visible keyboard focus, accessible labels and audio controls.
+- Individual exam accommodations should apply consistently when a learner starts or resumes an attempt.
 
 ### Reliability and scalability
 
 - Regular data backups.
 - Error logging and service monitoring.
 - Recovery procedures for failed uploads or interrupted submissions.
+- Automatically save unfinished answers, essays, homework and grading comments. Show when work was last saved, warn when changes are pending and detect conflicting edits. Recover saved work only after confirming the user's identity and continued access.
 - Architecture that can scale from individual tutors to schools or a marketplace.
 
 ## 11. Business Rules
@@ -406,7 +403,9 @@ The following features should be considered later unless business validation req
 - Only authorized users may view recordings and student performance data.
 - Assessment results should follow the configured grading rules and rubric.
 - Deleted users, courses, and classes should be archived where practical instead of permanently removed.
-- Parents may only access information for children linked to their accounts.
+- Keep student data out of copied materials. Only original, teacher-created or appropriately licensed content may enter the question and resource libraries.
+- Keep private tutor notes separate from student-visible feedback and reports. Enforce permissions when opening, recovering or exporting work.
+- Scored submissions retain the question, rubric and answer versions used at the time of the attempt.
 
 ## 12. Success Metrics
 
@@ -426,6 +425,8 @@ The platform should track:
 - Student and teacher satisfaction.
 - Paid conversion and recurring revenue when monetization is enabled.
 
+For the next release, compare draft recovery after interruptions, median time from submission to returned feedback, weekly plan completion and repeat mistakes on comparable tasks. Record a baseline before setting targets. Track practice and graded work separately.
+
 ## 13. Risks and Mitigations
 
 | Risk | Potential impact | Mitigation |
@@ -438,82 +439,65 @@ The platform should track:
 | Children use the platform | Higher safety and privacy obligations | Add guardian controls, consent, moderation, and restricted communication |
 | Payments introduce operational complexity | Refund and support burden | Defer payments or launch with a limited payment model |
 
-## 14. Recommended Delivery Phases
+## 14. IELTS learning roadmap
 
-### Phase 1: Core learning management MVP
+The [current launch work](checklist.md#step-18--production-deployment) remains active. The following steps guide future development alongside it. They do not change production readiness or set release dates. Feature IDs refer to the agreed recommendations. See the [acceptance checklist](checklist.md#ielts-learning-roadmap) for verification.
 
-- Accounts and role-based access.
-- Profiles.
-- Courses, classes, and enrollment.
-- Lessons and content.
-- Assignments and feedback.
-- Basic quizzes, grading, attendance, and dashboards.
-- IELTS exams and mock exams.
-- Calendar and scheduling.
-- Google Meet links for current one-to-one online lessons.
-- AI-assisted transcription for speaking homework.
-- Teacher curriculum proposals and administrator approval.
+### Next release priorities
 
-### Phase 2: Engagement and operational growth
+| Rank | Student or teacher outcome | Feature | Step |
+| --- | --- | --- | --- |
+| 1 | Recover unfinished work after an interruption | F01 Autosave and recovery | 19 |
+| 2 | Review submissions across courses in one place | F10 Grading workspace | 20 |
+| 3 | See the next useful action at sign-in | F02 Personalized dashboards | 20 |
+| 4 | Understand Writing and Speaking feedback by criterion | F08 IELTS rubrics | 21 |
+| 5 | Reuse questions without changing published assessments | F05 Question bank | 22 |
+| 6 | Rehearse all four skills under timed conditions | F06 IELTS simulator | 23 |
+| 7 | Retry exercises with explanations | F07 Practice mode | 23 |
+| 8 | Revisit errors and track corrections | F09 Mistake notebook | 25 |
+| 9 | Follow a weekly plan suited to goals and available time | F04 Individual study plans | 24 |
+| 10 | Recall vocabulary through scheduled review | F11 Flashcards and F12 Spaced repetition | 25 |
 
-- Built-in or deeper live-class integration, if required.
-- Advanced scheduling improvements.
-- Notifications and reminders.
-- Progress reports.
-- Content library.
-- Payments and subscriptions research and implementation.
-- Parent dashboard where relevant.
+### Delivery sequence
 
-### Phase 3: Personalization and intelligence
+Ranking expresses user value. The sequence groups related work and dependencies. For example, the diagnostic informs the study plan, and the question bank supplies practice and revision.
 
-- AI conversation practice.
-- Pronunciation and writing assistance.
-- Personalized learning paths.
-- Advanced analytics.
-- Gamification.
-- Mobile applications.
-- Teacher marketplace and corporate learning features.
+| Step | Priority | Planned scope |
+| --- | --- | --- |
+| 19 | Critical | F01 Recoverable drafts and F24 accessible controls, text, audio and exam accommodations |
+| 20 | High | F02 Role-specific home pages and F10 grading across courses with saved comments |
+| 21 | High | F08 Criterion-based rubrics and F15 inline writing corrections, revised drafts and reusable feedback |
+| 22 | High | F05 Versioned question bank and F14 searchable teaching resources |
+| 23 | High | F06 Four-skill exam simulator and F07 repeatable practice with controlled explanations |
+| 24 | High | F03 Diagnostic assessment, F04 weekly plans, F23 exam countdown and F31 rule-based recommendations |
+| 25 | High | F09 Mistake notebook, F11 flashcards, F12 spaced repetition and F13 focused grammar practice |
+| 26 | Medium | F16 Skill trends and target gaps, F21 PDF and CSV reports, F22 student portfolios |
+| 27 | Medium | F17 Private tutor notes, F18 lesson preparation, F19 bulk actions, F20 configurable reminders and F25 selective course copying |
+| 28 | Medium | F26–F30 Optional teacher-controlled AI assistance, subject to the limits below |
+| 29 | Future decision | Evaluate demand for TOEIC, TOEFL, other professional exams and commercial features before committing to any build |
+
+### AI scope
+
+- **Existing and planned enhancements.** F26 keeps optional speaking transcription and teacher review. F27 drafts feedback for the teacher. F28 offers grammar and spelling suggestions during practice. F29 explains vocabulary with examples. F30 drafts questions from authorized materials for teacher approval.
+- **Controls.** Label generated suggestions, obtain consent where applicable, set usage and spending limits and keep core workflows usable with AI disabled. Teachers approve feedback and questions before release. Disable AI writing assistance during formal assessments and timed simulations.
+- **Personalization.** F31 starts with transparent rules based on skill gaps and recent attempts in Step 24. A teacher can override a suggestion. No AI service is required.
+- **Deferred.** F32 conversation practice, F33 pronunciation analysis and F34 AI band estimates require a separate decision. Validate accuracy before considering pronunciation analysis or band estimates. Require independent validation for F34.
+- **Excluded.** F35 automated final grading of Writing or Speaking. Objective answers can still use defined answer keys.
+
+### Design references
+
+[IELTS sample tasks](https://ielts.org/take-a-test/preparation-resources/sample-test-questions/academic-test) guide question formats. [IELTS Ready](https://takeielts.britishcouncil.org/prepare/ielts-ready), [TOEFL TestReady](https://www.ets.org/news/press-releases/introducing-toefl-testready-new-era-test-preparation.html) and the [TOEIC Test app](https://www.etsglobal.org/nc/en/content/toeic-test-application) inform diagnostics, targeted feedback and timed practice. [Moodle](https://docs.moodle.org/501/en/mod/quiz/attempt), [Canvas](https://community.instructure.com/en/instructure/kb/articles/664291) and [Microsoft Learn](https://learn.microsoft.com/en-us/training/support/plans) provide examples of recovery, reusable comments and milestones.
 
 ## 15. Confirmed Decisions and Remaining Questions
 
-The following decisions are confirmed for the current product direction:
+The product remains free, web-first and IELTS-focused for one tutor and adult learners. Support in-person teaching, optional Google Meet links and administrator-approved curriculum templates. Teachers may also create a blank course directly. The MVP limits AI to optional transcription. Additional exams and commercial services require separate decisions.
 
-1. **Target audience:** One independent tutor and their students initially.
-2. **Learners:** Adults preparing for IELTS through structured courses, exams, and mock exams.
-3. **Platform:** Web-only for the MVP; mobile support may be added later.
-4. **Teaching mode:** Offline/in-person teaching support first. Built-in live classes are deferred. Google Meet links may be attached to current one-to-one lessons.
-5. **Business model:** Free for the first version. Paid and subscription models will be researched later.
-6. **Curriculum:** Teacher proposals can be reviewed and approved by an administrator as reusable curricula.
-7. **AI:** Limited MVP use for transcribing student speaking homework.
-8. **Parents:** No parent access in the first release; possible future feature.
-9. **Measurement framework:** IELTS band scores and IELTS skill categories initially; other standards may be supported later.
-
-Remaining product decisions concern implementation details, including the specific calendar experience, exam question formats, transcript provider, data retention policy for audio, and the approval workflow for curriculum versions.
+Before building the relevant steps, decide draft retention and conflict handling, timed exam recovery and accommodations, content licensing, diagnostic calibration, notification defaults, recording retention and AI spending limits.
 
 ## 16. Approval Criteria
 
-This BRD can be considered ready for detailed product planning when stakeholders agree on:
-
-- Primary user segment and learner type.
-- IELTS assessment and mock-exam approach.
-- MVP scope and web-first delivery.
-- Calendar and offline-teaching workflow.
-- Speaking-homework transcription approach.
-- Curriculum proposal and approval workflow.
-- First-release success metrics.
+The roadmap is agreed for planning. Verify each step against its [acceptance checks](checklist.md#ielts-learning-roadmap), record the merged PR and distinguish simulated testing from live staging results. Production approval follows [Step 18](checklist.md#before-production). Step 29 requires a separate scope decision.
 
 ## 17. Technology Decision
 
-The selected implementation direction is **Full Rust**.
-
-### Initial technology expectations
-
-- Rust for frontend and backend application code.
-- Leptos or another suitable Rust web framework for the web interface.
-- Axum or another suitable Rust HTTP framework for backend APIs and services.
-- PostgreSQL for relational application data.
-- Rust-compatible authentication and file-storage integrations.
-- OpenAI API integration for speaking-homework transcription.
-- Web-first delivery for the MVP.
-
-The exact Rust framework and deployment approach should be confirmed during technical design and proof-of-concept work. The product requirements remain independent of specific framework choices.
+Retain the existing Rust stack, responsive web client and private storage controls described in [project memory](PROJECT_STATUS.md#5-selected-technology). Reuse course permissions, version checks and assessment history across the new workflows. Keep exam-specific rules separate so future formats can be evaluated independently.
