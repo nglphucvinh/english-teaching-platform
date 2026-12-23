@@ -17,7 +17,7 @@ Full Rust web platform for an IELTS tutor and adult students.
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open staging](https://etp-web-staging.onrender.com)** to try the teacher and student workspaces. Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [staging record](deploy/render.md#staging-results-for-pr-41) for deployed versions and test coverage. Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -159,12 +159,20 @@ DATABASE_URL=postgres://english_platform:english_platform_dev@localhost:5432/eng
 
 ## Teacher and student workspaces
 
-**Courses** opens the library. When there are multiple courses, search by title or filter by status. Select a course title to see lessons, or use the shortcuts on its card. Select your initials to edit your profile.
+After sign-in, **Courses** shows **Course library** for teachers and **My courses** for students. Search by title or filter by status when you have multiple courses. Select a title to open **Lessons**, or use a shortcut on the course card. **All courses** returns to the library. Select your initials to edit your profile.
+
+| To do this | Choose |
+| --- | --- |
+| Start a class as a teacher | **Courses → New course** for a blank draft or **Curricula → Published curricula** for a template |
+| Enroll a student as a teacher | Open a draft or active course and choose **Students → Enroll student** |
+| Find homework, assessments or progress | Open an active course and choose **Assignments**, **Assessments** or **Progress** |
+| Read messages or check the schedule | **Inbox → Messages** or **Calendar** in the main navigation |
 
 - **Up next** shows up to three events over the next seven calendar days, including ongoing sessions. Students see assignment deadlines here until they submit, or again when a correction is requested. Choose an event to open that day in **Calendar**.
 - **Recent activity** previews the first three notifications from **Inbox**, with unread items first.
 - **Assignments** prioritizes unsubmitted work and corrections for students, and pending submissions for teachers. The badge counts outstanding tasks for students and submissions awaiting review for teachers.
-- Switching sections in the same course keeps forms open in memory. Submit or save before switching to another course, reloading or signing out. Leaving the Assignments section stops an active speaking recording.
+
+**Protect unfinished work.** Switching sections in the same course keeps forms open in memory. Editing the course title or description also preserves an unfinished assignment. Save or submit before changing courses, changing course status, reloading or signing out. Leaving **Assignments** stops an active speaking recording.
 
 ## Teacher course API
 
@@ -241,7 +249,7 @@ Each proposal needs 1–200 lessons. Titles are limited to 200 characters, overv
 
 ## Student enrollment
 
-Teachers open **Course library → Students** on their own courses. Administrators open **Student enrollment → Manage courses** and choose a course by title and teacher email. Enter the exact email address of an active student account and select **Enroll student**. Select **Remove** and confirm to revoke access. Use **Refresh roster** to see changes made by someone else.
+Teachers choose **Students** on a course card or inside the course. Administrators open **Student enrollment → Manage courses** and choose a course by title and teacher email. Enter the exact email address of an active student account and select **Enroll student**. Select **Remove** and confirm to revoke access. Use **Refresh roster** to see changes made by someone else.
 
 You can enroll students in drafts and active courses. Drafts become visible to enrolled students on activation. Completed courses allow removals only. Archived courses are excluded from roster management. Removing a student cancels the enrollment and blocks further course and lesson requests, including requests within an existing session. Refresh an open student workspace to update the library.
 
@@ -260,7 +268,7 @@ Migration 0010 runs at API startup. Each change records the actor, action, enrol
 
 ## Lessons and materials
 
-In **Course library → Lessons**, the owning teacher can create drafts with a title, objectives and instructions, reorder adjacent lessons, and attach PPTX or PDF files up to 200 MiB each. Check each attachment before choosing **Publish lesson**. The student receives the complete original, including any slide notes and embedded media. Keep teacher notes and answer keys separate or share a student-safe PDF. Use **Return to draft** to hide a lesson before editing or removing files. Completed and archived courses are read-only.
+Teachers select the course title to open **Lessons**. Choose **New lesson**, enter a title, objectives and instructions, then select **Create draft lesson**. Teachers can reorder adjacent lessons and attach PPTX or PDF files up to 200 MiB each. Check each attachment before choosing **Publish lesson**. The student receives the complete original, including any slide notes and embedded media. Keep teacher notes and answer keys separate or share a student-safe PDF. Use **Return to draft** to hide a lesson before editing or removing files. Completed and archived courses are read-only.
 
 Enrolled students open a course to see its published lessons in order. Selecting a filename downloads the original for use in a compatible viewer. The API checks authorization on every download. Removing enrollment, returning a lesson to draft or archiving the course blocks new student requests. Downloads already authorized can finish and students can retain local copies.
 
@@ -291,7 +299,7 @@ Migration 0011 adds lesson instructions, versions and attachment metadata. Migra
 ## Assignments and feedback
 
 1. In **Course library**, open an active course and choose **Assignments → New assignment**. Select the whole class or one enrolled student. Add instructions, a future deadline and an optional resource. **Assign work** shares it immediately.
-2. Students open the course and expand an assignment. Times display in the browser’s local time zone. The course shows reminders within 24 hours of a deadline and flags overdue work. Late submissions remain open and receive a late label.
+2. Students choose **Assignments** on the course card and expand an assignment. Times display in the browser’s local time zone. The course shows reminders within 24 hours of a deadline and flags overdue work. Late submissions remain open and receive a late label.
 3. Submit text, one file, or both. Use **Refresh assignments** to see work from another session. Wait for confirmation before leaving the course. Unsaved answers do not persist across sign-out or page reload.
 4. Teachers open the assignment to read pending submissions, add written feedback and optionally give a whole-number score from 0 to 100. Select **Request correction** before returning feedback to unlock one additional attempt. Each review is final for that attempt. Earlier work and scores stay visible.
 
@@ -348,6 +356,8 @@ Submitted audio follows assignment retention in private storage. Drafts and appr
 
 Choose **Calendar** in the teacher or student navigation, or open **Weekly calendar** in the administrator workspace. Use **Today**, the week arrows or the date picker to navigate. Select a day to filter the agenda and **Show full week** to restore it. Dates and times use the browser's local time zone. Use **Refresh calendar** after changes in another workspace.
 
+After a teacher activates a course, edits an active course or archives a course, the calendar refreshes the course list when it can do so safely. If you see **Your courses changed**, save any event or attendance edits before choosing **Refresh calendar**.
+
 1. Teachers and administrators choose **New event**, an active course, and either the whole class or one active student. Teachers can only schedule their own courses.
 2. Choose a lesson, exam, mock exam, homework deadline, activity, availability window or break. Enter the local start, duration, location, participant notes and optional reminder. A private lesson can include a Google Meet link in the form `https://meet.google.com/abc-defg-hij`.
 3. Set the weekly lesson count to 1 for a single lesson or up to 104 for a series. Lessons keep the original local time through daylight-saving changes. A series containing a nonexistent local time must be adjusted before saving.
@@ -388,10 +398,10 @@ Omit `student_id` for the class. Set it to an enrolled student ID for a private 
 ## Assessments and grades
 
 1. Teachers open an active course and choose **Assessments → New assessment**. Choose a quiz, IELTS exam, mock exam, mid-course assessment or final assessment. Add questions, points, answer keys and any rubrics. **Save draft** keeps the paper private. Review it before **Publish assessment**, which locks the paper and shares it with the whole class.
-2. Students open **Assessments and grades** in the course. Answer every question before leaving the page. There is one final submission per student and no autosave. Use classroom audio for listening and add notes after speaking in person. Schedule exam times separately in the [shared calendar](#shared-calendar).
+2. Students choose **Assessments** in the course to see **Assessments and grades**. Answer every question before leaving the page. There is one final submission per student and no autosave. Use classroom audio for listening and add notes after speaking in person. Schedule exam times separately in the [shared calendar](#shared-calendar).
 3. The server awards all or none of each objective question's points. Multiple choice uses an exact option. Short answers ignore case and surrounding whitespace. A paper with any rubric questions stays pending until the course teacher grades it.
 4. Teachers select a submission, award whole points against each rubric, add feedback and optionally enter an indicative IELTS band from 0 to 9 in half steps. **Return grade** is final. Teachers can also return feedback on automatically scored papers. Save before switching students.
-5. Students reopen the course to see their own grades, skill totals and feedback. Answer keys stay private. Removing enrollment blocks access. Completed courses keep read-only results and archived courses are hidden.
+5. After submitting, students can choose **Back to assessments** from an open paper or **Refresh assessments** from the list. Open the graded paper to see skill totals and feedback. Answer keys stay private. Removing enrollment blocks access. Completed courses keep read-only results and archived courses are hidden.
 
 ### Assessment API and rollout
 
@@ -428,7 +438,7 @@ In **Weekly calendar**, the course teacher or an administrator can complete or c
 - For a cancelled event, choose **Cancelled by teacher** or **Cancelled by student**.
 - Choose **Save attendance** to save changed rows together. To correct an entry, change its status or choose **Unmarked** to clear it. Each week of a series has its own register. Reload after a conflicting change.
 
-Teachers open **Course library → Progress** for an overview of active students and individual reports. Students open a course to see **My progress**. Under **Lesson progress and vocabulary**, students can mark each published lesson complete and save private vocabulary notes. Teachers see completion, assessment bands and the course target. Personal profile bands and vocabulary notes stay private. Use **Refresh progress** to see work saved in another panel or session. Save edits before refreshing.
+Choose **Progress** on the course card or inside the course. Teachers see **Class progress** with an overview of active students and individual reports. Students see **My progress**. Under **Lesson progress and vocabulary**, students can mark each published lesson complete and save private vocabulary notes. Teachers see completion, assessment bands and the course target. Personal profile bands and vocabulary notes stay private. Use **Refresh progress** to see work saved in another panel or session. Save edits before refreshing.
 
 ### How to read the report
 
@@ -496,7 +506,7 @@ cd frontend
 trunk serve --open
 ```
 
-Keep this terminal open too. The browser application is served at http://127.0.0.1:8080 and calls the backend on port 3000. Log in with a user from the authentication API. Teacher accounts are routed to course management and student accounts are routed to the learning workspace. Stop either server with `Ctrl+C` in its terminal.
+Keep this terminal open too. The browser application is served at http://127.0.0.1:8080 and calls the backend on port 3000. Log in with a user from the authentication API. Teachers and students start on [Courses](#teacher-and-student-workspaces). Stop either server with `Ctrl+C` in its terminal.
 
 ## Check the frontend
 

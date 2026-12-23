@@ -169,6 +169,19 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 4. Close other clients and leave the API idle with an empty cleanup queue. Check the compute state in the Neon console without opening a table or running SQL. Expect [Neon Free to suspend](https://neon.com/docs/introduction/scale-to-zero) after five minutes without database activity. [Render Free](https://render.com/docs/free) can spin down after 15 minutes without inbound traffic. Allow for a cold start on the next request.
 5. Check that overdue files are reclaimed after a restart. The worker checks PostgreSQL at startup and schedules the next deadline using the database clock. Committed local queue changes wake it. A six-hour fallback catches missed notifications and work left by another replica. An offline API processes overdue work when it starts again. The pool releases idle connections after about 90 seconds.
 
+### Staging results for PR 41
+
+On 23 December 2026 UTC, [PR #41](https://github.com/nglphucvinh/english-teaching-platform/pull/41) brought the IELTS Classroom redesign to staging. [PR checks](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51289937008) and [main checks](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51291048420) passed. Only the static site needed a deployment. The API contract and database schema stayed the same.
+
+| Render service | Live revision | What changed |
+| --- | --- | --- |
+| [etp-web-staging](https://etp-web-staging.onrender.com) | [`a35b3d0`](https://github.com/nglphucvinh/english-teaching-platform/commit/a35b3d0bf9d31e7c35b138f89852808ef9124f47) | New sign-in page, teacher and student workspaces, course navigation and calendar updates |
+| [etp-api-staging](https://etp-api-staging.onrender.com/api/live) | [`2a1d3d1`](https://github.com/nglphucvinh/english-teaching-platform/commit/2a1d3d141f1f6ff3b0d5d8f495deebfa75a30d18) | Existing API from PR #40 |
+
+**Live checks.** Chrome loaded the sign-in page, JavaScript, WebAssembly and classroom image. The registration and password visibility controls worked on the mobile layout. The site returned HTTP 204 for `/api/live`, which checks routing and process liveness without querying Neon.
+
+**Simulated accounts.** Chrome used the deployed frontend with simulated API responses for teacher and student workflows. Checks covered assignment drafts after course edits, delayed activation while switching courses, and calendar refresh with an unfinished reschedule. The [two-account walkthrough](#test-as-a-teacher-and-student) below covers the separate check against the live API.
+
 ### Staging results for PR 40
 
 On 22 December 2026, [CI passed](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51086004065) for [`2a1d3d1`](https://github.com/nglphucvinh/english-teaching-platform/commit/2a1d3d141f1f6ff3b0d5d8f495deebfa75a30d18) from [PR #40](https://github.com/nglphucvinh/english-teaching-platform/pull/40). We manually deployed that commit to the API and then the static site. Both reported **Live**. Render and Neon stayed on their free plans. No migration was required.
@@ -186,10 +199,13 @@ The 51% reduction applies only to the WebAssembly file. Measure total bandwidth 
 
 Preview Teacher and Preview Student are separate from the disabled upload test accounts. Both signed in through the site’s API and returned the expected role and an empty course list when created. Use the credentials shared privately for staging.
 
-1. Open [staging](https://etp-web-staging.onrender.com) in a normal window for the teacher and a private window for the student.
-2. As the teacher, create a draft course. In **Course library → Students**, enter the preview student’s exact email and choose **Enroll student**.
-3. Publish a lesson with synthetic content. Confirm the draft course is hidden from the student, then activate the course and refresh the student library.
-4. Open the lesson as the student. When finished, archive the test course to hide it from the student.
+1. Open [staging](https://etp-web-staging.onrender.com) in a normal window for the teacher and a private window for the student. Use synthetic content and a unique course title.
+2. As the teacher, choose **Courses → New course**, enter the title and select **Create draft course**. In **Students**, enter the preview student’s exact email and choose **Enroll student**.
+3. Choose **Lessons → New lesson**, enter sample content and select **Create draft lesson**, then **Publish lesson**. Reload the student window and confirm the draft course is absent from **My courses**.
+4. As the teacher, choose **Activate**. Reload the student window, open the course title and expand the published lesson. Confirm the objectives and instructions match.
+5. As the teacher, choose **Assignments → New assignment** and type a sample title. Use **Edit** in the course header to rename the course and **Save changes**. Confirm the assignment title is still present. Choose **Cancel** in the assignment form to discard the test draft.
+6. Open **Calendar**. If prompted, save any unfinished work and choose **Refresh calendar**. Open **New event**, check that the renamed course is available and choose **Discard**.
+7. Return to **Courses**, open only the test course and choose **Archive → Confirm archive**. Reload the student window and verify that the course is hidden. Archiving preserves the course records.
 
 ### Previous staging checks
 

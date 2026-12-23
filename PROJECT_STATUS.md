@@ -2,11 +2,11 @@
 
 ## English Teaching Platform
 
-**Last updated:** 22 December 2026<br>
+**Last updated:** 23 December 2026<br>
 **Workflow reference:** [Platform flowcharts](docs/flows/README.md)<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 18. Staging passed cache, sign-in, classroom, large upload, synthetic audio and teacher invitation checks. Both Render services run `2a1d3d1`. Neon suspended with an idle teacher tab open. Production remains disabled.
+**Current phase:** Step 18. [IELTS Classroom is live on staging](deploy/render.md#staging-results-for-pr-41). The frontend runs `a35b3d0` and the API runs `2a1d3d1`. Production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -208,8 +208,7 @@ GET /api/admin/dashboard
 - Added a browser login screen calling the authentication API.
 - Stores the JWT in browser local storage.
 - Validates saved sessions on startup.
-- Routes teacher accounts to course management.
-- Routes student accounts to the student course and lesson workspace.
+- Opens **Courses** for both roles. Teachers see **Course library** and students see **My courses**.
 - Routes administrator accounts to the user directory and account editor.
 - Added sign-out and invalid-session handling.
 - Added Trunk configuration and the browser HTML entrypoint.
@@ -335,7 +334,7 @@ All 55 tests and GitHub CI passed. Sourcery skipped the review after reaching it
 
 Step 17 merged in [PR #32](https://github.com/nglphucvinh/english-teaching-platform/pull/32) on 21 December 2026 (`c4ed0b8`). Migration 0019 adds [course messaging and in-app notifications](README.md#messaging-and-notifications). Direct messages and assignment comments are private to a student and their course teacher. Announcements and published lesson discussions are shared with the class. Enrollment, course status, blocks and moderation determine what each participant can see. Administrators see reported posts only.
 
-The inbox refreshes about once a minute while collapsed or showing notifications in an active, visible tab. Automatic requests pause after three minutes without interaction. Open conversations refresh manually. No new provider credentials are required. Decide retention for messages and moderation records before production deployment in Step 18.
+The inbox refreshes about once a minute outside **Inbox** or while viewing **Notifications**. Automatic requests pause in hidden tabs and after three minutes without interaction. Open conversations refresh manually. No new provider credentials are required. Decide retention for messages and moderation records before production deployment in Step 18.
 
 All 61 local tests passed, including six communication tests. GitHub CI passed. Sourcery skipped the review after reaching its monthly limit. Chrome checks covered the teacher, two students and the administrator on desktop and mobile layouts, including a private reply, class posts, reporting, blocking, unblocking and hiding a reported message.
 
@@ -356,6 +355,18 @@ Keep staging on the free Render and Neon plans. Keep automatic deployments off a
 On 22 December 2026, [CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51086004065) passed for `2a1d3d1`, including both Linux architectures. Local checks passed for 65 backend and three frontend tests plus a separate 101 MiB storage round trip. The cleanup test covered restart recovery locally. Staging still needs a restart drill.
 
 The [staging measurements](deploy/render.md#staging-results-for-pr-40) showed a 51% reduction in the Brotli-compressed WebAssembly download. Neon reached `idle` and stayed idle after a liveness request. Total monthly savings remain unmeasured. Large homework uploads, audio and authorized downloads still use Render bandwidth.
+
+### 7.25 IELTS Classroom workspaces ([PR #41](https://github.com/nglphucvinh/english-teaching-platform/pull/41))
+
+The [teacher and student workspaces](README.md#teacher-and-student-workspaces) share a searchable course library, calendar, inbox and profile access. Teachers also see **Curricula**. The dashboard previews upcoming work and recent notifications. Course sections load on first visit. [Shared styles](frontend/src/base.css) define navy navigation (`#102c54`) and blue actions (`#1d4f99`). [Workspace styles](frontend/src/workspace.css) use gold for the selected navigation item and keyboard focus in the header.
+
+Keep these behaviors when changing [navigation](frontend/src/workspace.rs) or [course editing](frontend/src/courses.rs).
+
+- A title or description change refreshes the course header while keeping unfinished work in the course tools. Unsaved form entries live in browser memory and can be lost on course or status changes, reload or sign-out.
+- The library applies successful saves even if the teacher has opened another course. Calendar updates preserve unfinished event and attendance forms by prompting for a manual refresh when needed.
+- The app rechecks enrollment each time a student opens a course. Leaving **Assignments** stops an active speaking recording.
+
+Manual review caught draft loss and delayed course updates. Sourcery skipped this PR after reaching its monthly allowance. All seven frontend tests passed locally. Chrome checks used simulated account data at six viewport widths from 320 to 1400 pixels. See the [staging results](deploy/render.md#staging-results-for-pr-41) for the separate live checks.
 
 ## 8. Verification Completed
 
@@ -460,12 +471,13 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
-On 22 December 2026 UTC, [PR #38](https://github.com/nglphucvinh/english-teaching-platform/pull/38) added the workflow maps and [PR #39](https://github.com/nglphucvinh/english-teaching-platform/pull/39) updated the ignore rules. [PR #40](https://github.com/nglphucvinh/english-teaching-platform/pull/40) branched from `main` at `ca4f584`. Its application commit `2a1d3d1` was deployed to staging before the documentation follow-up. Merging documentation does not trigger a Render deployment. Start new work from an up-to-date `main`.
+[PR #41](https://github.com/nglphucvinh/english-teaching-platform/pull/41) merged into `main` as `a35b3d0` on 23 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51289937008) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51291048420) passed, including both Linux architectures. The merged tree matched the tested tree. Both Render services use manual deployment. The frontend advanced independently of the [PR #40 API](deploy/render.md#staging-results-for-pr-40). Start new work from an up-to-date `main`.
 
 ## 12. Next Recommended Work
 
 Continue [Step 18](checklist.md#step-18--production-deployment) with [staging validation](deploy/render.md#5-validate-staging-and-control-costs).
 
-1. Test course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
-2. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
-3. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
+1. Repeat the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) against the live staging API with the redesigned frontend.
+2. Test course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
+3. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
+4. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
