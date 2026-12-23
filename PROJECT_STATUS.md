@@ -5,6 +5,7 @@
 **Last updated:** 23 December 2026<br>
 **Workflow reference:** [Platform flowcharts](docs/flows/README.md)<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
+**Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Full Rust  
 **Current phase:** Step 18. [IELTS Classroom is live on staging](deploy/render.md#staging-results-for-pr-41). The frontend runs `a35b3d0` and the API runs `2a1d3d1`. Production remains disabled.
 
@@ -24,7 +25,28 @@ The platform is focused on IELTS preparation through:
 - Progress tracking.
 - Calendar-based teaching and study planning.
 
-The first release is free and web-only. Mobile support, payments, subscriptions, parent access, and teacher marketplaces are future considerations.
+The first release is free and web-only, including mobile browsers. Focus on reliable practice between lessons and a manageable marking workload for the tutor.
+
+### Roadmap decisions
+
+On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independent tutor and adult students. [BRD §14](BRD.md#14-ielts-learning-roadmap) records the priorities and feature IDs. [Steps 19–29](checklist.md#ielts-learning-roadmap) track acceptance. These are plans. Step 18 remains active and production remains disabled.
+
+| Steps | What to build on | Next outcome |
+| --- | --- | --- |
+| 19 | PR #41 preserves unsaved entries in memory within a course. Assessments still have one final submission and no persistent autosave. | Recover authorized drafts after interruptions and make controls, audio and timing accessible. |
+| 20–21 | Course dashboards, pending counts, rubric text and correction history already exist. | Put today's actions and a grading queue across courses on the home pages. Add reusable feedback, inline corrections and criterion-level Writing and Speaking estimates. |
+| 22–23 | Curriculum templates and basic exams already exist. Listening currently uses classroom audio. | Reuse versioned content in practice, timed mocks and formal assessments. Keep playback, attempts, feedback release and grades separate by mode. |
+| 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
+| 26–27 | Class reports and in-app notifications already exist. | Add skill trends, exports, portfolios, private tutor notes, lesson planning, safe copying, bulk actions and configurable reminders. |
+| 28 | Speaking transcription is optional and teacher-reviewed. | Add controlled drafting and practice assistance under the [AI limits](BRD.md#ai-scope). |
+| 29 | The current scope is free IELTS preparation. | Decide separately whether additional exams or commercial features justify investment. No implementation commitment. |
+
+**Design decisions to preserve**
+
+- Keep the navy and gold design. Prioritize a clear next action on each home page. Group student revision under **Practice** and teacher materials under **Teaching resources**. Keep detailed analytics in reports.
+- Reuse role checks, course ownership, enrollment and version history. Course copies exclude student records. Keep private tutor notes, question keys and draft feedback out of learner views and exports.
+- Assess progress against the learner's own baseline. Label bands as practice estimates. Use original, teacher-created or licensed material. Track recovery, feedback turnaround, plan completion and recurring errors before setting improvement targets.
+- Keep Google Meet links. Defer native apps, parent access, marketplaces, corporate portals and built-in video. Exclude public rankings, social feeds, virtual currencies, intrusive proctoring and misleading certificates. See [scope boundaries](BRD.md#9-out-of-scope-for-the-initial-mvp).
 
 ## 2. Teaching Model
 
@@ -53,7 +75,9 @@ Step 11 merged in [PR #23](https://github.com/nglphucvinh/english-teaching-platf
 
 AI is limited in the MVP to draft transcription of student speaking homework.
 
-The teacher remains responsible for reviewing and correcting the transcript and giving the final feedback. AI pronunciation scoring, automated writing evaluation, automated IELTS band scoring, and AI conversation practice are future features.
+The teacher approves transcripts, feedback and final Writing and Speaking grades. Step 24 starts with explainable recommendations that work without AI. Step 28 covers optional feedback and question drafts plus practice-only language support. Require appropriate consent, usage limits and cost controls. Disable writing assistance in timed simulations and formal assessments.
+
+Conversation practice, pronunciation analysis and AI band estimates remain deferred. AI band estimates need independent validation before reconsideration. Exclude automated final grading of essays and speaking. Existing objective answer scoring stays in place.
 
 ## 5. Selected Technology
 
@@ -471,6 +495,8 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
+[PR #43](https://github.com/nglphucvinh/english-teaching-platform/pull/43) merged the classroom documentation and staging walkthrough as `7aa56e3`. The staging revisions below remain unchanged.
+
 [PR #41](https://github.com/nglphucvinh/english-teaching-platform/pull/41) merged into `main` as `a35b3d0` on 23 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51289937008) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51291048420) passed, including both Linux architectures. The merged tree matched the tested tree. Both Render services use manual deployment. The frontend advanced independently of the [PR #40 API](deploy/render.md#staging-results-for-pr-40). Start new work from an up-to-date `main`.
 
 ## 12. Next Recommended Work
@@ -481,3 +507,5 @@ Continue [Step 18](checklist.md#step-18--production-deployment) with [staging va
 2. Test course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
 3. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
 4. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
+
+The first planned product step is [Step 19](checklist.md#step-19--autosave-recovery-and-accessibility). Define what is saved, how conflicting edits are resolved and how long drafts are retained. Test interrupted writing and grading before adding timed exams. Keep this work separate from launch approval.

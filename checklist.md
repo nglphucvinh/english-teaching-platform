@@ -2,6 +2,8 @@
 
 **Step 18 in progress — The redesigned workspaces are on staging. Next, repeat the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with the live API, then test quotas, slow uploads and cleanup after an API restart. Production remains disabled.**
 
+**Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
+
 Use the [flowcharts](docs/flows/README.md) to trace each workflow and this checklist to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
 ## Completed foundation
@@ -195,6 +197,101 @@ Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use syntheti
 - [ ] Rehearse a coordinated Neon and R2 backup and restore into an isolated project and bucket. Test rollback of both Render services and verify user isolation.
 - [ ] Choose the production web hostname and confirm capacity, provider plans and budget. Set up separate production resources, secrets, CORS and monitoring. Document release approval and restrict deployment access.
 - [ ] Approve a tested commit and verify HTTPS, login, storage and rollback on the production hostname. Leave the fallback VM workflow disabled.
+
+## IELTS learning roadmap
+
+Steps 19–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
+
+### Step 19 — Autosave, recovery and accessibility
+
+**Critical**
+
+- [ ] **F01** Save unfinished assessment answers, essays, homework and teacher feedback. Display the last successful save, connection failures and retry status.
+- [ ] Recover the latest saved work after reload, disconnection or sign-in by the same authorized user. Test conflicting edits in two tabs, account switching, revoked enrollment and expired attempts. Keep submitted work final.
+- [ ] **F24** Verify keyboard navigation, visible focus, screen reader labels, text resizing, contrast and accessible audio controls on desktop and mobile. Apply individual timing accommodations without exposing other learners' settings.
+
+### Step 20 — Personalized dashboards and grading
+
+**High**
+
+- [ ] **F02** Show students the next activity, overdue work, upcoming lessons and recent feedback. Show teachers today's schedule, pending submissions and follow-up needs. Verify useful empty states and direct links to the work.
+- [ ] **F10** Combine assignments, corrections and assessments across the teacher's courses. Filter by class, student, skill and date. Review audio, save draft feedback, reuse comments and move to the next submission.
+- [ ] Verify pending counts after grading and resubmission. Test that teachers cannot see another teacher's queue and students cannot see unreleased comments.
+
+### Step 21 — IELTS rubrics and feedback
+
+**High**
+
+- [ ] **F08** Record all four criteria for each of Writing and Speaking. Test Task 1 and Task 2 weighting, incomplete marking and release of teacher-approved practice estimates. Keep course percentages separate.
+- [ ] **F15** Anchor comments to the submitted text, categorize errors and apply saved feedback. Compare original and revised essays without moving annotations to the wrong version.
+- [ ] Verify teacher approval, return and correction workflows. Preserve previous attempts and hide draft annotations from students.
+
+### Step 22 — Questions and teaching resources
+
+**High**
+
+- [ ] **F05** Create, search and reuse questions by skill, question type, level and topic. Store answer keys, explanations and marking rules privately. Confirm edits leave existing published papers and prior grades intact.
+- [ ] **F14** Organize original or licensed documents, passages, audio, images, videos, links and model answers. Track source, usage rights, owner, version and publication state.
+- [ ] Test permissions for previews, attachments and copied content. Students must only receive material released to them.
+
+### Step 23 — IELTS simulator and practice
+
+**High**
+
+- [ ] **F06** Implement the [three assessment modes](BRD.md#assessment-modes). Test timing, accommodations, permitted pauses, attempt limits, reconnection, automatic submission on expiry and duplicate submission protection.
+- [ ] Check Reading passages alongside questions, highlighting, notes, navigation and flags. Verify matching, completion, multiple choice and both Not Given formats.
+- [ ] Check Listening audio restrictions, map and diagram tasks, practice replay and transcript release. Verify Writing tasks for Academic and General Training with word count, timer and saved drafts.
+- [ ] Exercise all three Speaking parts with timed cue card preparation, recording, permission denial, playback, timestamped feedback and approved transcripts.
+- [ ] **F07** Offer repeatable practice with optional timing, hints and explanations. Verify that retries do not affect formal grades or reveal protected questions, transcripts or answer keys.
+
+### Step 24 — Diagnostics and weekly plans
+
+**High**
+
+- [ ] **F03** Save dated Reading, Listening, Writing and Speaking baselines. Mark missing or ungraded skills as pending. Let the tutor review results and adjust recommended priorities.
+- [ ] **F04, F23** Build editable weekly milestones from the baseline, target, available time and optional exam date. Show progress and a countdown. Test absent, changed and past exam dates.
+- [ ] **F31** Explain each rule-based recommendation using recent performance or a skill gap. Verify tutor overrides and useful suggestions when there is little history or AI is disabled.
+
+### Step 25 — Mistakes and scheduled revision
+
+**High**
+
+- [ ] **F09** Collect released mistakes and teacher corrections in a private notebook. Show the student's response, explanation, permitted answers, feedback, retries and next review. Respect access changes and release rules.
+- [ ] **F11, F12** Turn private vocabulary notes into flashcards with examples and pronunciation. Schedule vocabulary and mistake reviews based on recall. Verify successful and missed reviews change the next review date.
+- [ ] **F13** Link recurring errors to targeted grammar exercises. Verify retries track improvement without rewriting the original result.
+
+### Step 26 — Analytics, reports and portfolios
+
+**Medium**
+
+- [ ] **F16** Show trends by skill, date and target using comparable assessments. Flag insufficient data, keep practice estimates distinct from formal grades and show which tasks contributed to a trend.
+- [ ] **F21** Export authorized PDF reports and CSV data. Check totals against the on-screen report and exclude private notes, unrelated students and unreleased feedback.
+- [ ] **F22** Let students revisit essays, recordings, teacher feedback and revisions over time. Verify ownership, enrollment and retention rules for each item.
+
+### Step 27 — Teacher productivity and reminders
+
+**Medium**
+
+- [ ] **F17, F18** Keep tutor notes and follow-up actions private. Prepare lesson objectives, agendas and pre-class tasks. Publish a separate student-facing summary without copying private notes.
+- [ ] **F19, F25** Preview bulk assignment, scheduling and duplication actions. Copy selected lessons, assignments and assessments as independent drafts. Exclude enrollments, student work, feedback, notes and grades. Test retries and partial failures.
+- [ ] **F20** Add configurable email and in-app reminders with quiet hours. Test time zones, opt-outs, repeated delivery, changed deadlines, cancellations and completed work.
+
+### Step 28 — Optional AI assistance
+
+**Medium**
+
+- [ ] **F26, F27** Extend the existing consent-based speaking transcript workflow and add feedback drafts. Verify that teachers can edit, reject or approve suggestions before release.
+- [ ] **F28, F29, F30** Offer grammar, spelling and vocabulary help in practice. Let teachers generate draft questions from authorized materials. Require teacher approval before publication.
+- [ ] Test consent, labeling, usage limits, spending controls, provider failure and a fully usable AI-off experience. Disable writing help in timed simulations and formal assessments. Preserve teacher grading authority.
+
+F32–F34 remain deferred. F35 is excluded. See [AI scope](BRD.md#ai-scope) for the decision criteria.
+
+### Step 29 — Future scope decision
+
+**Future decision only**
+
+- [ ] Assess learner demand, content rights, format, scoring and operating costs separately for TOEIC, TOEFL and other professional exams. Record a decision for each before adding support.
+- [ ] Evaluate demand and costs for paid offerings separately. Record whether to proceed, defer or decline. Keep the free IELTS experience unchanged unless a new scope is approved.
 
 ## Deferred performance work
 
