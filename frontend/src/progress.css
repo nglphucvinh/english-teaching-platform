@@ -4,24 +4,24 @@
 .progress-panel { margin: 20px 0; padding-top: 16px; border-top: 1px solid #dbe3ee; overflow-wrap: anywhere; }
 .progress-panel .section-heading { margin: 0; gap: 6px; flex-wrap: wrap; align-items: center; }
 .progress-panel h4 { margin: 20px 0 8px; }
-.progress-panel small { display: block; font-size: 13px; color: #526379; line-height: 1.5; }
+.progress-panel small { display: block; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .progress-panel .error-message, .register .error-message { color: #991b1b; }
 .report-bands { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0; color: #475569; font-size: 14px; }
 .report-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 8px; margin: 12px 0; }
-.report-metrics > div { padding: 12px; background: #effaf8; color: #115e59; border-radius: 10px; font-size: 13px; }
+.report-metrics > div { padding: 12px; background: var(--action-faint); color: var(--brand); border-radius: 10px; font-size: 13px; }
 .report-metrics strong { display: block; font-size: 22px; margin-top: 6px; }
 .report-metrics, .skill-row { font-variant-numeric: tabular-nums; }
 .skill-row { display: grid; grid-template-columns: minmax(75px, 32%) minmax(0,1fr) 44px; align-items: center; gap: 8px; margin: 10px 0; font-size: 14px; }
-.skill-row progress { width: 100%; accent-color: #0f766e; }
+.skill-row progress { width: 100%; accent-color: var(--action); }
 .skill-row b { text-align: right; }
 .report-student { display: grid; grid-template-columns: minmax(0,1fr); width: 100%; gap: 6px; margin-top: 10px; padding: 12px; color: #475569; background: white; border: 1px solid #dbe3ee; border-radius: 10px; text-align: left; cursor: pointer; font-size: 14px; }
-.report-student strong { color: #0f766e; font-size: 16px; }
+.report-student strong { color: var(--action); font-size: 16px; }
 .report-student strong::before { content: '▸ '; }
 .report-student[aria-expanded=true] strong::before { content: '▾ '; }
 .report-student b { color: #92400e; }
-.report-student:hover, .report-student[aria-expanded=true] { border-color: #0d9488; background: #f0fdfa; }
+.report-student:hover, .report-student[aria-expanded=true] { border-color: var(--action); background: var(--action-faint); }
 .individual-progress details { margin-top: 10px; padding: 12px; border: 1px solid #dbe3ee; border-radius: 10px; }
-.individual-progress summary { color: #0f766e; font-weight: 650; cursor: pointer; }
+.individual-progress summary { color: var(--action); font-weight: 650; cursor: pointer; }
 .report-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 0; border-bottom: 1px solid #e2e8f0; font-size: 14px; }
 .report-note { white-space: pre-wrap; color: #475569; }
 .lesson-progress { margin: 14px 0; padding: 12px; border-radius: 10px; background: #f8fafc; }

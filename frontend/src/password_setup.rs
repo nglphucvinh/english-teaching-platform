@@ -55,7 +55,9 @@ pub(super) fn PasswordSetup(token: String) -> impl IntoView {
         });
     };
 
-    view! { <main class="auth-shell"><section class="auth-card">
+    view! { <main class="login-page">
+        <div class="study-view" aria-hidden="true"></div>
+        <section class="login-panel"><div class="login-inner"><Brand />
         <p class="eyebrow">"Teacher account"</p>
         <h1>{move || if done.get() { "Password set" } else { "Set your password" }}</h1>
         <Show when=move || done.get()>
@@ -75,5 +77,5 @@ pub(super) fn PasswordSetup(token: String) -> impl IntoView {
             <button class="primary-button" type="submit" disabled=move || saving.get()>{move || if saving.get() {"Saving…"} else {"Set password"}}</button>
             <Show when=move || !error.get().is_empty()><p class="error-message" role="alert">{move || error.get()}</p></Show>
         </form>
-    </section></main> }
+    </div></section></main> }
 }

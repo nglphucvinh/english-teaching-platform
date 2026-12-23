@@ -1,18 +1,18 @@
 .inbox { margin-bottom: 24px; min-width: 0; overflow-wrap: anywhere; }
 .inbox .section-heading, .inbox .course-actions { margin: 0; align-items: center; flex-wrap: wrap; }
 .inbox h2 { display: flex; align-items: center; gap: 12px; }
-.inbox-count { font-size: 13px; padding: 5px 10px; border-radius: 20px; background: #ccfbf1; color: #115e59; }
+.inbox-count { font-size: 13px; padding: 5px 10px; border-radius: 20px; background: var(--action-soft); color: var(--brand); }
 .inbox-tabs { margin: 20px 0; display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; }
 .inbox-tabs button { border-radius: 8px; padding: 9px 12px; }
-.inbox-tabs button[aria-pressed="true"] { background: #0f766e; color: white; }
+.inbox-tabs button[aria-pressed="true"] { background: var(--action); color: white; }
 .inbox-tabs button:last-child { margin-left: auto; }
 .inbox .success-message, .inbox .empty-state { margin: 16px 0; }
-.inbox small, .thread-audience { display: block; font-size: 14px; color: #526379; margin-top: 5px; }
+.inbox small, .thread-audience { display: block; font-size: 14px; color: var(--muted); margin-top: 5px; }
 .inbox-list { max-height: 55vh; overflow: auto; }
 .alert-row, .message-row { padding: 14px 16px; margin: 10px 0; border-radius: 12px; border: 1px solid #e2e8f0; }
 .alert-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-.alert-row.unread, .message-row.mine { background: #f0fdfa; border-color: #99f6e4; }
-.alert-row.unread { border-left: 4px solid #0f766e; }
+.alert-row.unread, .message-row.mine { background: var(--action-faint); border-color: #b3cdf6; }
+.alert-row.unread { border-left: 4px solid var(--action); }
 .message-body { margin: 10px 0; white-space: pre-wrap; line-height: 1.5; }
 .inbox .account-form button { margin: 0; justify-self: start; }
 .inbox label, .inbox select { min-width: 0; }

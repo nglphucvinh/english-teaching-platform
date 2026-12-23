@@ -101,7 +101,7 @@ impl Actions {
 
 #[component]
 pub(super) fn Panel(api: Api, #[prop(optional)] on_course: Option<CourseCreated>) -> impl IntoView {
-    let open = RwSignal::new(false);
+    let open = RwSignal::new(on_course.is_some());
     let workspace = RwSignal::new(Workspace::default());
     let busy = RwSignal::new(false);
     let composing = RwSignal::new(false);
@@ -145,13 +145,16 @@ pub(super) fn Panel(api: Api, #[prop(optional)] on_course: Option<CourseCreated>
         composing,
     };
     let teacher = on_course.is_some();
+    if teacher {
+        refresh.run(());
+    }
     view! {
         <section class="card curricula">
             <div class="section-heading">
                 <div><p class="eyebrow">"Curriculum"</p>
                     <h2>{if teacher {"Proposals and templates"} else {"Curriculum review"}}</h2>
                 </div>
-                <button class="secondary-button" aria-expanded=move || open.get().to_string()
+                <button hidden=teacher class="secondary-button" aria-expanded=move || open.get().to_string()
                     on:click=move |_| {
                         open.update(|v| *v = !*v);
                         if open.get_untracked() {refresh.run(());}
@@ -324,9 +327,7 @@ fn Template(item: Curriculum, actions: Actions, created: CourseCreated) -> impl 
             busy.set(false);
             match result {
                 Ok(course) => {
-                    actions
-                        .notice
-                        .set("Draft added to your course library below.");
+                    actions.notice.set("Draft added to your course library.");
                     created.run((course, "Course created with draft lessons."));
                 }
                 Err(reason) => {

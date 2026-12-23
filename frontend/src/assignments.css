@@ -4,29 +4,33 @@
 .assignments label, .assignments input { min-width: 0; max-width: 100%; }
 .assignments .course-actions, .assignments form .primary-button { margin: 0; }
 .homework { border: 1px solid #dbe3ee; border-radius: 12px; padding: 14px; margin-top: 12px; }
-.homework:has([aria-expanded="true"]) { border-color: #0d9488; }
+.homework:has([aria-expanded="true"]) { border-color: var(--action); }
 .task-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; text-align: left; color: inherit; width: 100%; background: none; border: 0; padding: 0; cursor: pointer; }
-.task-title { flex: 1 1 150px; min-width: 0; font-weight: 700; color: #0f766e; }
+.task-title { flex: 1 1 150px; min-width: 0; font-weight: 700; color: var(--action); }
 .task-title::before { content: '▸ '; }
 .task-summary[aria-expanded="true"] .task-title::before { content: '▾ '; }
-.task-date { color: #526379; font-size: 13px; flex-basis: 100%; }
+.task-date { color: var(--muted); font-size: 13px; flex-basis: 100%; }
 .task-date strong { color: #a34110; }
 .assignments .task-copy { white-space: pre-wrap; color: #334155; line-height: 1.5; margin: 12px 0; }
 .assignments .work-attempt { padding: 14px 0; border-top: 1px solid #dbe3ee; }
-.assignments .returned { margin-top: 12px; padding: 12px; border-radius: 10px; background: #e8f8f5; color: #115e59; }
+.assignments .returned { margin-top: 12px; padding: 12px; border-radius: 10px; background: var(--action-faint); color: var(--brand); }
 .assignments .error-message { color: #991b1b; }
 .assignments .success-message { margin: 12px 0; color: #166534; }
-.student-grid > .card { min-width: 0; }
 @media(max-width: 540px) {
     .assignments form, .homework { padding: 10px; }
     .assignments input { appearance: none; }
     .assignments input[type="checkbox"] { appearance: auto; }
 }
 .audio-input, .transcript-editor { display: grid; gap: 10px; padding: 14px; background: white; border: 1px solid #dbe3ee; border-radius: 12px; min-width: 0; }
-.audio-input > strong, .transcript-editor > strong { color: #115e59; }
+.audio-input > strong, .transcript-editor > strong { color: var(--brand); }
 .audio-input button, .transcript-editor button { justify-self: start; }
 .audio-input small, .transcript-editor small { line-height: 1.5; }
 .assignments audio { display: block; width: 100%; min-width: 0; margin: 6px 0; }
 .assignments .toggle input { flex-shrink: 0; }
 .assignments .audio-player { margin: 12px 0; }
 .assignments .audio-input, .assignments .transcript-editor { grid-template-columns: minmax(0, 1fr); }
+.assignments .action-count, .course-status.attention {
+    background: #fff0d3; color: #804207; font-size: 13px; font-weight: 650;
+    padding: 5px 10px; border-radius: 20px; white-space: nowrap; text-transform: none;
+}
+.assignments .action-count { margin-left: 8px; }
