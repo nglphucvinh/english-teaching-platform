@@ -172,8 +172,70 @@ pub(super) fn CalendarPanel(api: Api, manager: bool) -> impl IntoView {
     }
 }
 
+// The calendar suppresses reminders for student assignments already turned in.
+fn upcoming(event: &Event, current: i64, manager: bool) -> bool {
+    matches!(event.status.as_str(), "scheduled" | "rescheduled" | "due")
+        && event.ends_at.unwrap_or(event.starts_at) >= current
+        && (manager || event.kind != "assignment" || event.reminder_minutes.is_some())
+}
+
 #[component]
-fn Week(api: Api, manager: bool) -> impl IntoView {
+pub(super) fn Upcoming(api: Api, nav: Navigation, manager: bool) -> impl IntoView {
+    let result = RwSignal::new(None);
+    let current = now();
+    let request = Request::get(&format!("{API_BASE_URL}/api/calendar")).query([
+        ("from", current.to_string()),
+        ("to", day(current, 7).to_string()),
+    ]);
+    spawn_local(async move {
+        let data = api.send::<Calendar>(request, None).await;
+        result.try_set(Some(data));
+    });
+    view! {
+        <section class="card upcoming">
+            <div class="campus" aria-hidden="true"></div>
+            <div class="side-body">
+                <div class="side-heading">
+                    <h2>"Up next"</h2>
+                    <button class="link-button" on:click=move |_|nav.go(Page::Calendar)>"Calendar"<workspace::Icon name="Next" /></button>
+                </div>
+                {move || match result.get() {
+                    None=>view!{<p role="status">"Loading schedule…"</p>}.into_any(),
+                    Some(Err(message))=>view!{<p role="alert">{message}</p>}.into_any(),
+                    Some(Ok(data))=>{
+                        let items = data.events.into_iter().filter(|e|upcoming(e,current,manager)).take(3).collect::<Vec<_>>();
+                        if items.is_empty() {
+                            view!{<p>"Nothing scheduled in the next seven days."</p>}.into_any()
+                        } else {
+                            items.into_iter().map(|item|{
+                                let start=item.starts_at;
+                                let d=date(start);
+                                view!{
+                                    <button class="next-event" on:click=move |_|{
+                                        nav.calendar_day.set(Some(day(start,0)));
+                                        nav.go(Page::Calendar);
+                                    }>
+                                        <span class="date-block">{MONTHS[d.get_month() as usize]}<b>{d.get_date()}</b></span>
+                                        <span><small>{format!("{} · {}",kind_name(&item.kind),clock(start))}</small>
+                                            <strong>{item.title}</strong><small>{item.course}</small>
+                                        </span>
+                                    </button>
+                                }
+                            }).collect_view().into_any()
+                        }
+                    }
+                }}
+            </div>
+        </section>
+    }
+}
+
+#[component]
+pub(super) fn Week(
+    api: Api,
+    manager: bool,
+    #[prop(optional)] target: RwSignal<Option<i64>>,
+) -> impl IntoView {
     let week = RwSignal::new(monday(now()));
     let selected = RwSignal::new(None);
     let api = api
@@ -202,7 +264,20 @@ fn Week(api: Api, manager: bool) -> impl IntoView {
     ) {
         on_cleanup(move || timer.clear());
     }
-    planner.load(week.get_untracked());
+    if target.get_untracked().is_none() {
+        planner.load(week.get_untracked());
+    }
+    Effect::new(move |_| {
+        if let Some(time) = target.get()
+            && !planner.adding.get()
+            && !planner.busy.get()
+        {
+            target.set(None);
+            planner.notice.set("");
+            planner.load(monday(time));
+            selected.set(Some(time));
+        }
+    });
     let navigate = move |target| {
         planner.notice.set("");
         planner.load(monday(target));
@@ -597,5 +672,32 @@ fn Editor(planner: Planner) -> impl IntoView {
                 </div>
             </fieldset>
         </form>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_omits_finished_and_cancelled_events_and_submitted_student_work() {
+        let mut event: Event = serde_json::from_value(json!({
+            "id": 1, "course":"Speaking", "title":"Practice", "kind":"lesson",
+            "starts_at":100, "ends_at":200, "location":"", "notes":"",
+            "status":"scheduled", "version":0, "editable":false,
+            "attendance_available":false, "occurrence":1, "occurrences":1
+        }))
+        .unwrap();
+        assert!(upcoming(&event, 150, false));
+        assert!(!upcoming(&event, 201, true));
+        event.status = "cancelled".into();
+        assert!(!upcoming(&event, 90, false));
+        event.kind = "assignment".into();
+        event.status = "due".into();
+        event.ends_at = None;
+        assert!(!upcoming(&event, 90, false));
+        assert!(upcoming(&event, 90, true));
+        event.reminder_minutes = Some(1440);
+        assert!(upcoming(&event, 90, false));
     }
 }

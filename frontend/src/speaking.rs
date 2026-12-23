@@ -221,6 +221,24 @@ pub(super) fn AudioInput(
         consent,
     };
     let ready = RwSignal::new(false);
+    // Hidden classroom tools keep answers mounted. Release the microphone on navigation.
+    let stop = move || {
+        if ready.get_untracked() {
+            capture.stop();
+        } else {
+            capture.request.update(|id| *id += 1);
+            recording.set(false);
+        }
+    };
+    if let Some(nav) = use_context::<Navigation>() {
+        Effect::new(move |_| {
+            if (nav.page.get() != Page::Course || nav.section.get() != "Assignments")
+                && recording.get_untracked()
+            {
+                stop();
+            }
+        });
+    }
     let start = move |_| {
         capture.session.set_value(None);
         capture.request.update(|id| *id += 1);
@@ -249,12 +267,7 @@ pub(super) fn AudioInput(
                 <Show when=move||recording.get() fallback=move||view!{
                     <button class="secondary-button" type="button" on:click=start disabled=move||file.audio.with(Option::is_some)>"Record audio"</button>
                 }>
-                    <button class="confirm-button" type="button" on:click=move|_|{
-                        if ready.get_untracked(){capture.stop();}else{
-                            capture.request.update(|id| *id += 1);
-                            recording.set(false);
-                        }
-                    }>
+                    <button class="confirm-button" type="button" on:click=move|_|stop()>
                         {move||if ready.get(){"Stop recording"}else{"Cancel microphone request"}}
                     </button>
                 </Show>

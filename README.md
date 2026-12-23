@@ -157,6 +157,15 @@ The account and course integration tests use SQLx to create isolated databases. 
 DATABASE_URL=postgres://english_platform:english_platform_dev@localhost:5432/english_platform cargo test --workspace
 ```
 
+## Teacher and student workspaces
+
+**Courses** opens the library. When there are multiple courses, search by title or filter by status. Select a course title to see lessons, or use the shortcuts on its card. Select your initials to edit your profile.
+
+- **Up next** shows up to three events over the next seven calendar days, including ongoing sessions. Students see assignment deadlines here until they submit, or again when a correction is requested. Choose an event to open that day in **Calendar**.
+- **Recent activity** previews the first three notifications from **Inbox**, with unread items first.
+- **Assignments** prioritizes unsubmitted work and corrections for students, and pending submissions for teachers. The badge counts outstanding tasks for students and submissions awaiting review for teachers.
+- Switching sections in the same course keeps forms open in memory. Submit or save before switching to another course, reloading or signing out. Leaving the Assignments section stops an active speaking recording.
+
 ## Teacher course API
 
 The teacher course-management API requires a bearer token for a user with the `teacher` role:
@@ -167,7 +176,7 @@ POST  /api/teacher/courses
 PATCH /api/teacher/courses/{course_id}
 ```
 
-Sign in as a teacher to create a draft and manage it in **Course library**. Teachers can edit their own drafts and active courses. Activating a draft grants access to students who already have an active enrollment. Archiving a draft, active or completed course hides it from students and preserves its lessons and enrollments. Archived courses remain read-only in the teacher library.
+Sign in as a teacher and select **New course** to create a draft. Open it from **Course library** to manage it. Teachers can edit their own drafts and active courses. Activating a draft grants access to students who already have an active enrollment. Archiving a draft, active or completed course hides it from students and preserves its lessons and enrollments. Archived courses remain read-only in the teacher library.
 
 Migration 0009 adds a course `version` starting at zero. Send the version from the latest teacher response with each PATCH. For example, these requests edit, activate and then archive a new draft in sequence.
 
@@ -196,7 +205,7 @@ GET /api/student/courses/:course_id
 
 ## Curriculum proposals
 
-1. In the teacher workspace, choose **Open curricula → New proposal**. Enter the course overview, learning objectives and duration in whole months. Add lessons in teaching order and submit the plan.
+1. In the teacher workspace, choose **Curricula → New proposal**. Enter the course overview, learning objectives and duration in whole months. Add lessons in teaching order and submit the plan.
 2. In the admin workspace, choose **Review proposals** and expand the submission. Enter feedback to request a revision. The teacher can open the returned plan, edit it and resubmit. Use **Refresh list** to see changes made in another session.
 3. Choose **Approve curriculum** to save a snapshot. Reopen the approved item and choose **Publish curriculum** to share it with all teachers. Review notes stay private to the author and administrators.
 4. Under **Published curricula**, a teacher can name a new course and choose **Create draft from curriculum**. This copies the overview and objectives into the course description and creates ordered draft lessons. Edit, enroll and publish through the existing course tools. Changes to a class leave the template and other classes intact.
@@ -337,7 +346,7 @@ Submitted audio follows assignment retention in private storage. Drafts and appr
 
 ## Shared calendar
 
-Open **Weekly calendar** in the teacher, administrator or student workspace. Use **Today**, the week arrows or the date picker to navigate. Select a day to filter the agenda and **Show full week** to restore it. Dates and times use the browser's local time zone. Use **Refresh calendar** after changes in another workspace.
+Choose **Calendar** in the teacher or student navigation, or open **Weekly calendar** in the administrator workspace. Use **Today**, the week arrows or the date picker to navigate. Select a day to filter the agenda and **Show full week** to restore it. Dates and times use the browser's local time zone. Use **Refresh calendar** after changes in another workspace.
 
 1. Teachers and administrators choose **New event**, an active course, and either the whole class or one active student. Teachers can only schedule their own courses.
 2. Choose a lesson, exam, mock exam, homework deadline, activity, availability window or break. Enter the local start, duration, location, participant notes and optional reminder. A private lesson can include a Google Meet link in the form `https://meet.google.com/abc-defg-hij`.
@@ -455,7 +464,7 @@ Enrolling gives access to earlier class posts. Removing enrollment revokes acces
 
 **Notifications** shows up to 40 items, unread first. Opening a conversation marks the displayed messages as read. Use **Mark visible as read** for the listed alerts. The unread count covers all eligible alerts. In **Settings**, users can independently hide message notifications and course activity. Both start enabled. Turning a category back on restores eligible alerts and their saved read status.
 
-Course activity covers the last 30 days, including new assignments, deadlines within 24 hours for outstanding work, submissions, feedback, published assessments, grades, upcoming events within their configured reminder window and schedule changes. Reminders follow the current submission and calendar state. Message alerts remain available while the posts are visible. The inbox refreshes about once a minute while collapsed or showing notifications. Automatic requests pause when the tab is hidden or after three minutes without activity. They resume on return or interaction. Use **Refresh inbox** for an open conversation. Delivery is in-app only.
+Course activity covers the last 30 days, including new assignments, deadlines within 24 hours for outstanding work, submissions, feedback, published assessments, grades, upcoming events within their configured reminder window and schedule changes. Reminders follow the current submission and calendar state. Message alerts remain available while the posts are visible. The inbox refreshes about once a minute while outside the inbox or viewing notifications. Automatic requests pause when the tab is hidden or after three minutes without activity. They resume on return or interaction. Use **Refresh inbox** for an open conversation. Delivery is in-app only.
 
 **Block sender** hides each participant's posts from the other in that course, including announcements, and prevents private sends. The person who blocked can undo it in **Settings**. **Report** sends the selected message, reason, course and both email addresses to the administrator queue. Administrators can dismiss an individual report or hide a message for everyone and close all its reports. They cannot browse conversations. Hidden messages and decisions remain in PostgreSQL.
 

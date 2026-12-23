@@ -1,10 +1,9 @@
-.teacher-courses .content-grid { align-items: start; }
 .teacher-courses .success-message { margin: 0 0 16px; }
 .teacher-courses .course-item { min-width: 0; overflow-wrap: anywhere; }
 .teacher-courses .course-item-topline { align-items: flex-start; }
 .teacher-courses .course-meta { flex-wrap: wrap; gap: 6px 18px; }
 .teacher-courses .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.teacher-courses .card, .teacher-courses .course-list { min-width: 0; }
+.teacher-courses .card { min-width: 0; }
 .teacher-courses .course-editor { margin-top: 16px; }
 .teacher-courses .error-message, .teacher-courses .field-error { color: #991b1b; }
 .course-status { padding: 5px 10px; border-radius: 999px; color: #475569; background: #f1f5f9; font-size: 12px; text-transform: capitalize; font-weight: 700; }
@@ -19,7 +18,7 @@
 .confirm-button { border: none; border-radius: 10px; padding: 11px 15px; background: #a43425; color: white; cursor: pointer; font-weight: 700; }
 @media (max-width: 480px) {
     .teacher-courses .card { padding: 16px; }
-    .teacher-courses .field-row, .teacher-courses .content-grid { grid-template-columns: minmax(0, 1fr); }
+    .teacher-courses .field-row { grid-template-columns: minmax(0, 1fr); }
 }
 
 .admin-enrollment { margin-bottom: 24px; }

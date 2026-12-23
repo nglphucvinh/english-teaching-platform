@@ -13,4 +13,3 @@
 .attachment-form input { margin-top: 6px; padding: 8px; font-weight: 400; }
 .attachment-row .archive { color: #9f3428; }
 .lesson-panel .success-message { color: #166534; }
-.lesson-item { grid-template-columns: 38px minmax(0, 1fr); }

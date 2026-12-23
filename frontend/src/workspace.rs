@@ -1,0 +1,354 @@
+use super::*;
+use accounts::Api;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Page {
+    Courses,
+    Calendar,
+    Inbox,
+    Curricula,
+    Profile,
+    Course,
+    Create,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Navigation {
+    pub page: RwSignal<Page>,
+    pub course: RwSignal<Option<i64>>,
+    pub section: RwSignal<&'static str>,
+    pub unread: RwSignal<i64>,
+    pub calendar_day: RwSignal<Option<i64>>,
+}
+
+impl Navigation {
+    pub fn new() -> Self {
+        Self {
+            page: RwSignal::new(Page::Courses),
+            course: RwSignal::new(None),
+            section: RwSignal::new("Lessons"),
+            unread: RwSignal::new(0),
+            calendar_day: RwSignal::new(None),
+        }
+    }
+
+    pub fn go(self, page: Page) {
+        self.page.set(page);
+        window().scroll_to_with_x_and_y(0., 0.);
+        request_animation_frame(move || {
+            if let Some(main) = document().get_element_by_id("workspace")
+                && let Some(el) =
+                    leptos::wasm_bindgen::JsCast::dyn_ref::<web_sys::HtmlElement>(&main)
+            {
+                let _ = el.focus();
+            }
+        });
+    }
+
+    pub fn open(self, id: i64, section: &'static str) {
+        self.course.set(Some(id));
+        self.section.set(section);
+        self.go(Page::Course);
+    }
+}
+
+#[component]
+pub(super) fn Icon(name: &'static str) -> impl IntoView {
+    let path = match name {
+        "Courses" | "Lessons" => "M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20",
+        "Calendar" => {
+            "M5 5H19Q21 5 21 7V19Q21 21 19 21H5Q3 21 3 19V7Q3 5 5 5ZM3 10H21M8 3V7M16 3V7M8 15H11"
+        }
+        "Inbox" => "M3 5H21V19H3ZM3 6L12 13L21 6",
+        "Curricula" => "M3 3H8V21H3ZM8 6H13V21H8ZM14 5L18 4L22 20L18 21ZM4 16H7",
+        "Search" => "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10ZM15 15L21 21",
+        "Add" => "M12 4V20M4 12H20",
+        "Next" => "M4 12H20M14 6L20 12L14 18",
+        "Back" => "M20 12H4M10 6L4 12L10 18",
+        "Sign out" => "M10 4H4V20H10M10 12H21M16 7L21 12L16 17",
+        "Progress" => "M4 20V14M12 20V9M20 20V4",
+        "Students" => {
+            "M12 8A4 4 0 1 1 4 8A4 4 0 1 1 12 8ZM2 20Q2 15 8 15T14 20M16 4Q22 8 16 12M17 15Q22 16 22 20"
+        }
+        "Assignments" => "M9 5H5V21H19V5H15M9 3H15V7H9ZM9 13L11 15L15 11",
+        "Assessments" => "M5 3H19V21H5ZM9 8H15M9 12H15M9 16H12",
+        _ => "",
+    };
+    view! { <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=path /></svg> }
+}
+
+#[component]
+pub(super) fn Brand() -> impl IntoView {
+    view! {
+        <span class="brand">
+            <svg width="38" height="36" viewBox="0 0 38 36" aria-hidden="true">
+                <circle cx="19" cy="8" r="6" fill="#eba338"/>
+                <path fill="currentColor" d="M2 7Q12 8 17.5 16V32Q11 26 2 26ZM36 7Q26 8 20.5 16V32Q27 26 36 26Z"/>
+            </svg>
+            "IELTS Classroom"
+        </span>
+    }
+}
+
+// Mount a tool on first visit, then keep it alive so switching views preserves unsaved work.
+#[component]
+pub(super) fn Tool(visible: Signal<bool>, children: ChildrenFn) -> impl IntoView {
+    let visited = RwSignal::new(false);
+    Effect::new(move |_| {
+        if visible.get() {
+            visited.set(true);
+        }
+    });
+    view! {
+        <div hidden=move || !visible.get()>
+            <Show when=move || visited.get()>{children()}</Show>
+        </div>
+    }
+}
+
+#[component]
+pub(super) fn Workspace(
+    nav: Navigation,
+    session: Session,
+    api: Api,
+    on_logout: Callback<()>,
+    #[prop(optional)] on_course: Option<Callback<(courses::TeacherCourse, &'static str)>>,
+    children: Children,
+) -> impl IntoView {
+    let teacher = on_course.is_some();
+    let name = session.user.display_name.clone();
+    let initials = name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase();
+    let pages = [
+        (Page::Courses, "Courses"),
+        (Page::Calendar, "Calendar"),
+        (Page::Inbox, "Inbox"),
+        (Page::Curricula, "Curricula"),
+    ];
+    let home = move || nav.page.get() == Page::Courses;
+    let profile = StoredValue::new(session);
+    provide_context(nav);
+    view! {
+        <div class="classroom" class:teacher-courses=teacher>
+            <header class="masthead">
+                <div class="mast-inner">
+                    <Brand />
+                    <nav aria-label="Workspace">
+                        {pages.into_iter().filter(move |(page,_)|teacher || *page!=Page::Curricula).map(|(page,label)|{
+                            let active = move || nav.page.get()==page || (page==Page::Courses && matches!(nav.page.get(),Page::Course|Page::Create));
+                            view! {
+                                <button aria-current=move || active().then_some("page") on:click=move |_|nav.go(page)>
+                                    <Icon name=label />{label}
+                                    {(page==Page::Inbox).then(||view!{
+                                        <Show when=move ||nav.unread.get().is_positive()>
+                                            <span class="badge">{move || nav.unread.get()}</span>
+                                        </Show>
+                                    })}
+                                </button>
+                            }
+                        }).collect_view()}
+                    </nav>
+                    <div class="account-tools">
+                        <button title="My profile" aria-label="My profile" class="avatar" aria-current=move ||(nav.page.get()==Page::Profile).then_some("page")
+                            on:click=move |_|nav.go(Page::Profile)>{initials}</button>
+                        <button title="Sign out" aria-label="Sign out" on:click=move |_|{clear_token();on_logout.run(());}><Icon name="Sign out" /></button>
+                    </div>
+                </div>
+            </header>
+            <main id="workspace" tabindex="-1" class="page-shell">
+                <header class="welcome" hidden=move ||!home()>
+                    <div>
+                        <p class="eyebrow">{if teacher {"Teacher workspace"} else {"Student workspace"}}</p>
+                        <h1>{format!("Welcome, {name}")}</h1>
+                    </div>
+                    {teacher.then(||view!{<button class="primary-button new-course" on:click=move |_|nav.go(Page::Create)><Icon name="Add" />"New course"</button>})}
+                </header>
+                <div class="dashboard" class:home=home>
+                    <div class="work-area">
+                        <div hidden=move || !matches!(nav.page.get(), Page::Courses|Page::Course|Page::Create)>
+                            <button class="link-button back" hidden=home on:click=move |_|nav.go(Page::Courses)><Icon name="Back" />"All courses"</button>
+                            {children()}
+                        </div>
+                        <Tool visible=Signal::derive(move ||nav.page.get()==Page::Profile)>
+                            <profile::ProfilePanel session=profile.get_value() on_logout=on_logout />
+                        </Tool>
+                        {on_course.map(|changed|view!{
+                            <Tool visible=Signal::derive(move ||nav.page.get()==Page::Curricula)>
+                                <curricula::Panel api=api on_course=changed />
+                            </Tool>
+                        })}
+                        <Tool visible=Signal::derive(move ||nav.page.get()==Page::Calendar)>
+                            <section class="card calendar"><h2>"Weekly calendar"</h2><calendar::Week api=api manager=teacher target=nav.calendar_day /></section>
+                        </Tool>
+                    </div>
+                    <Show when=home><calendar::Upcoming api=api nav=nav manager=teacher /></Show>
+                    <communication::InboxPanel api=api nav=nav />
+                </div>
+            </main>
+        </div>
+    }
+}
+
+fn matches_course(course: &Course, query: &str, status: &str) -> bool {
+    (status.is_empty() || course.status == status)
+        && (query.is_empty() || course.title.to_lowercase().contains(query))
+}
+
+#[component]
+pub(super) fn Library(
+    courses: Signal<Vec<Course>>,
+    teacher: bool,
+    open: Callback<(i64, &'static str)>,
+) -> impl IntoView {
+    let query = RwSignal::new(String::new());
+    let status = RwSignal::new(String::new());
+    let filtered = Memo::new(move |_| {
+        let term = query.get().trim().to_lowercase();
+        let state = status.get();
+        courses.with(|items| {
+            items
+                .iter()
+                .filter(|item| matches_course(item, &term, &state))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    });
+    view! {
+        <section class="library">
+            <div class="library-heading">
+                <h2>{if teacher {"Course library"} else {"My courses"}}<span class="count-label" aria-live="polite">{move||filtered.with(Vec::len)}</span></h2>
+                <div class="filters" hidden=move ||courses.with(|c|c.len()<2) && query.get().is_empty() && status.get().is_empty()>
+                    <label class="search"><Icon name="Search" />
+                        <input type="search" aria-label="Search courses" placeholder="Search courses" prop:value=move||query.get()
+                            on:input=move|e|query.set(event_target_value(&e)) />
+                    </label>
+                    <select aria-label="Course status" prop:value=move||status.get() on:change=move|e|status.set(event_target_value(&e))>
+                        <option value="">"All statuses"</option>
+                        <option value="active">"Active"</option>
+                        {teacher.then(|| view!{<option value="draft">"Draft"</option>})}
+                        <option value="completed">"Completed"</option>
+                        {teacher.then(|| view!{<option value="archived">"Archived"</option>})}
+                    </select>
+                </div>
+            </div>
+            <Show when=move ||courses.with(Vec::is_empty)>
+                <p class="empty-state">{if teacher {"Choose New course to create your first draft, or start with a template in Curricula."}else{"When your teacher enrolls you in an active course, it will appear here."}}</p>
+            </Show>
+            <Show when=move ||!courses.with(Vec::is_empty) && filtered.with(Vec::is_empty)>
+                <p class="empty-state" role="status">"No courses match your filters. "
+                    <button class="link-button" on:click=move |_|{query.set(String::new()); status.set(String::new());}>"Clear filters"</button>
+                </p>
+            </Show>
+            <div class="library-list">
+                {move ||filtered.get().into_iter().map(|course|{
+                    let id=course.id;
+                    let archived=course.status=="archived";
+                    let draft=course.status=="draft";
+                    let title=course.title.clone();
+                    let quick_links=match (teacher,draft) {
+                        (true,true)=>vec!["Lessons","Students"],
+                        (true,false)=>vec!["Students","Assignments","Progress"],
+                        (false,_)=>vec!["Lessons","Assignments","Progress"],
+                    };
+                    view!{
+                        <article class="card course-tile" data-course-id=id>
+                            <button class="tile-main" on:click=move |_|open.run((id,"Lessons"))>
+                                <CourseSummary course=course teacher=teacher />
+                                <Icon name="Next" />
+                            </button>
+                            {(!archived).then(||view!{
+                                <div class="quick-links">
+                                    {quick_links.into_iter().map(|tab|view!{
+                                        <button aria-label=format!("{tab} for {title}") on:click=move |_|open.run((id,tab))><Icon name=tab />{tab}</button>
+                                    }).collect_view()}
+                                </div>
+                            })}
+                        </article>
+                    }
+                }).collect_view()}
+            </div>
+        </section>
+    }
+}
+
+#[component]
+pub(super) fn CourseSummary(course: Course, teacher: bool) -> impl IntoView {
+    let months = course
+        .duration_months
+        .map(|m| format!("{m} month{}", if m == 1 { "" } else { "s" }));
+    let count = course.lesson_count;
+    view! {
+        <span class="cover" data-cover=course.id.rem_euclid(4) aria-hidden="true"><Icon name="Courses"/></span>
+        <span class="tile-text">
+            <span class="course-status" data-status=course.status.clone()>{course.status.clone()}</span>
+            <strong>{course.title}</strong>
+            <span class="course-meta">
+                {course.target_band.map(|band|view!{<span>{format!("Target band {band}")}</span>})}
+                {months.map(|duration|view!{<span>{duration}</span>})}
+                {(!teacher).then(||view!{<span>{format!("{count} lesson{}",if count==1{""}else{"s"})}</span>})}
+            </span>
+        </span>
+    }
+}
+
+#[component]
+pub(super) fn CourseSections(
+    api: Api,
+    nav: Navigation,
+    course: Course,
+    teacher: bool,
+    children: Children,
+) -> impl IntoView {
+    let id = course.id;
+    let active = course.status == "active";
+    let draft = course.status == "draft";
+    let mut tabs = vec!["Lessons"];
+    if teacher {
+        tabs.push("Students");
+    }
+    if !draft {
+        tabs.extend(["Assignments", "Assessments", "Progress"]);
+    }
+    let selected = nav.section;
+    view! {
+        <nav class="course-tabs" aria-label="Course sections">
+            {tabs.into_iter().map(|tab|view!{
+                <button aria-pressed=move ||(selected.get()==tab).to_string() on:click=move |_|selected.set(tab)>
+                    <Icon name=tab />{tab}
+                </button>
+            }).collect_view()}
+        </nav>
+        <div hidden=move ||selected.get()!="Lessons">{children()}</div>
+        {teacher.then(||view!{
+            <Tool visible=Signal::derive(move ||selected.get()=="Students")><enrollments::Roster api=api course=id /></Tool>
+        })}
+        {(!draft).then(||view!{
+            <Tool visible=Signal::derive(move ||selected.get()=="Assignments")><assignments::Assignments api=api course=id teacher=teacher active=active /></Tool>
+            <Tool visible=Signal::derive(move ||selected.get()=="Assessments")><assessments::Assessments api=api course=id teacher=teacher active=active /></Tool>
+            <Tool visible=Signal::derive(move ||selected.get()=="Progress")><progress::Progress api=api course=id teacher=teacher active=active /></Tool>
+        })}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn course_search_combines_title_and_status() {
+        let course = Course {
+            title: "IELTS Writing".into(),
+            status: "draft".into(),
+            ..Course::default()
+        };
+        assert!(matches_course(&course, "", ""));
+        assert!(matches_course(&course, "writing", "draft"));
+        assert!(!matches_course(&course, "writing", "active"));
+        assert!(!matches_course(&course, "speaking", "draft"));
+    }
+}

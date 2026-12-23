@@ -24,7 +24,7 @@ pub(super) fn ProfilePanel(session: Session, on_logout: Callback<()>) -> impl In
     let api = Api::new(session.token, on_logout, CONFLICT);
     let version = RwSignal::new(0_i64);
     let teacher = session.user.role == "teacher";
-    let open = RwSignal::new(false);
+
     let ready = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let error = RwSignal::new("");
@@ -84,13 +84,7 @@ pub(super) fn ProfilePanel(session: Session, on_logout: Callback<()>) -> impl In
             ready.set(true);
         });
     };
-    let toggle = move |_| {
-        open.update(|value| *value = !*value);
-        saved.set(false);
-        if open.get() && !ready.get() {
-            load();
-        }
-    };
+    load();
     let save = move |event: SubmitEvent| {
         event.prevent_default();
         if busy.get() || !ready.get() || error.get() == CONFLICT {
@@ -141,39 +135,35 @@ pub(super) fn ProfilePanel(session: Session, on_logout: Callback<()>) -> impl In
     };
     view! {
         <section class="profile-panel">
-            <button class="secondary-button" aria-expanded=move || open.get().to_string() on:click=toggle>
-                {move || if open.get() {"Close profile"} else {"My profile"}}
-            </button>
-            <Show when=move || open.get()>
-                <div class="card">
-                    <h2>{if teacher {"Teaching profile"} else {"Learning profile"}}</h2>
-                    <Show when=move || !ready.get() && busy.get()><p>"Loading profile…"</p></Show>
-                    <Show when=move || ready.get()>
-                        <form on:submit=save on:input=move |_| saved.set(false)>
-                            <fieldset class="account-form" disabled=move || busy.get()>
-                                <Show when=move || teacher>
-                                    <label>"Biography"<textarea rows="3" maxlength="2000" prop:value=move || bio.get() on:input=move |e| bio.set(event_target_value(&e)) /></label>
-                                    <label>"Years of teaching experience"<input type="number" min="0" max="2147483647" step="1" prop:value=move || experience.get() on:input=move |e| experience.set(event_target_value(&e)) /></label>
-                                    <label>"Certifications"<textarea rows="2" maxlength="2000" prop:value=move || certifications.get() on:input=move |e| certifications.set(event_target_value(&e)) /></label>
-                                </Show>
-                                <Show when=move || !teacher>
-                                    <label>"Learning goals"<textarea rows="3" maxlength="2000" prop:value=move || goals.get() on:input=move |e| goals.set(event_target_value(&e)) /></label>
-                                    <div class="field-row">
-                                        <label>"Current IELTS band"<input type="number" min="0" max="9" step="0.5" prop:value=move || current.get() on:input=move |e| current.set(event_target_value(&e)) /></label>
-                                        <label>"Target IELTS band"<input type="number" min="0" max="9" step="0.5" prop:value=move || target.get() on:input=move |e| target.set(event_target_value(&e)) /></label>
-                                    </div>
-                                </Show>
-                                <button type="submit" class="primary-button" disabled=move || error.get() == CONFLICT>{move || if busy.get() {"Saving…"} else {"Save profile"}}</button>
-                            </fieldset>
-                        </form>
-                    </Show>
-                    <Show when=move || !error.get().is_empty()><p class="error-message" role="alert">{move || error.get()}</p></Show>
-                    <Show when=move || error.get() == CONFLICT>
-                        <button class="secondary-button" type="button" on:click=move |_| load()>"Reload latest profile"</button>
-                    </Show>
-                    <Show when=move || saved.get()><p class="success-message" role="status">"Profile saved."</p></Show>
-                </div>
-            </Show>
+            <div class="card">
+                <h2>{if teacher {"Teaching profile"} else {"Learning profile"}}</h2>
+                <p class="subtitle">{session.user.email}</p>
+                <Show when=move || !ready.get() && busy.get()><p>"Loading profile…"</p></Show>
+                <Show when=move || ready.get()>
+                    <form on:submit=save on:input=move |_| saved.set(false)>
+                        <fieldset class="account-form" disabled=move || busy.get()>
+                            <Show when=move || teacher>
+                                <label>"Biography"<textarea rows="3" maxlength="2000" prop:value=move || bio.get() on:input=move |e| bio.set(event_target_value(&e)) /></label>
+                                <label>"Years of teaching experience"<input type="number" min="0" max="2147483647" step="1" prop:value=move || experience.get() on:input=move |e| experience.set(event_target_value(&e)) /></label>
+                                <label>"Certifications"<textarea rows="2" maxlength="2000" prop:value=move || certifications.get() on:input=move |e| certifications.set(event_target_value(&e)) /></label>
+                            </Show>
+                            <Show when=move || !teacher>
+                                <label>"Learning goals"<textarea rows="3" maxlength="2000" prop:value=move || goals.get() on:input=move |e| goals.set(event_target_value(&e)) /></label>
+                                <div class="field-row">
+                                    <label>"Current IELTS band"<input type="number" min="0" max="9" step="0.5" prop:value=move || current.get() on:input=move |e| current.set(event_target_value(&e)) /></label>
+                                    <label>"Target IELTS band"<input type="number" min="0" max="9" step="0.5" prop:value=move || target.get() on:input=move |e| target.set(event_target_value(&e)) /></label>
+                                </div>
+                            </Show>
+                            <button type="submit" class="primary-button" disabled=move || error.get() == CONFLICT>{move || if busy.get() {"Saving…"} else {"Save profile"}}</button>
+                        </fieldset>
+                    </form>
+                </Show>
+                <Show when=move || !error.get().is_empty()><p class="error-message" role="alert">{move || error.get()}</p></Show>
+                <Show when=move || error.get() == CONFLICT || (!ready.get() && !busy.get())>
+                    <button class="secondary-button" type="button" on:click=move |_| load()>"Reload latest profile"</button>
+                </Show>
+                <Show when=move || saved.get()><p class="success-message" role="status">"Profile saved."</p></Show>
+            </div>
         </section>
     }
 }

@@ -257,7 +257,7 @@ impl Panel {
 }
 
 #[component]
-pub(super) fn InboxPanel(api: Api) -> impl IntoView {
+pub(super) fn InboxPanel(api: Api, nav: Navigation) -> impl IntoView {
     let panel = Panel {
         api: api.with_conflict("This message changed. Refresh the conversation and try again."),
         last_request: RwSignal::new(0.0),
@@ -271,7 +271,8 @@ pub(super) fn InboxPanel(api: Api) -> impl IntoView {
         draft: RwSignal::new(String::new()),
         key: RwSignal::new(None),
     };
-    let expanded = RwSignal::new(false);
+    let expanded = move || nav.page.get() == Page::Inbox;
+    Effect::new(move |_| nav.unread.set(panel.data.with(|d| d.unread)));
     let busy = move || panel.busy.get();
     let activity = RwSignal::new(js_sys::Date::now());
     let refresh = move || {
@@ -280,7 +281,7 @@ pub(super) fn InboxPanel(api: Api) -> impl IntoView {
             activity.get_untracked(),
             panel.last_request.get_untracked(),
             document().hidden(),
-            !expanded.get_untracked() || panel.tab.get_untracked() == Tab::Alerts,
+            nav.page.get_untracked() != Page::Inbox || panel.tab.get_untracked() == Tab::Alerts,
         ) {
             panel.run(Action::Refresh);
         }
@@ -332,34 +333,48 @@ pub(super) fn InboxPanel(api: Api) -> impl IntoView {
             panel.run(Action::Refresh)
         }
     };
+    let show_alerts = move || {
+        panel.tab.set(Tab::Alerts);
+        nav.go(Page::Inbox);
+    };
     view! {
-        <section class="card inbox">
+        <section class="card recent side-body" hidden=move ||nav.page.get()!=Page::Courses>
+            <div class="side-heading">
+                <h2>"Recent activity"</h2>
+                <button class="link-button" on:click=move |_| show_alerts()>"Inbox"<workspace::Icon name="Next" /></button>
+            </div>
+            {move ||panel.data.with(|data|{
+                data.alerts.iter().take(3).map(|alert|{
+                    let course=course_name(&data.courses,alert.course_id);
+                    view!{<button class="recent-item" class:unread=alert.unread on:click=move |_|show_alerts()>
+                        <strong>{alert.label.clone()}</strong><small>{course}</small>
+                    </button>}
+                }).collect_view()
+            })}
+            <Show when=move ||panel.data.with(|data|data.alerts.is_empty())>
+                <p>{move|| if busy() {"Checking inbox…"}else if !panel.error.get().is_empty() {"Open the inbox to retry."}else{"No notifications yet."}}</p>
+            </Show>
+        </section>
+        <section class="card inbox" hidden=move ||!expanded()>
             <div class="section-heading">
                 <div><p class="eyebrow">"Communication"</p><h2>"Inbox"
                     <span class="inbox-count" aria-live="polite">{move||panel.data.with(|d|format!("{} unread",d.unread))}</span>
                 </h2></div>
-                <button class="secondary-button" aria-expanded=move||expanded.get().to_string() disabled=busy
-                    on:click=move|_|{
-                        expanded.update(|v|*v = !*v);
-                        if expanded.get_untracked(){select(Tab::Alerts);}
-                    }>{move||if expanded.get(){"Close inbox"}else{"Open inbox"}}</button>
             </div>
-            <Show when=move||expanded.get()>
-                <div class="inbox-tabs">
-                    {[(Tab::Alerts,"Notifications"),(Tab::Messages,"Messages"),(Tab::Settings,"Settings")].into_iter().map(|(tab,label)|view!{
-                        <button class="link-button" aria-pressed=move||(panel.tab.get()==tab).to_string() disabled=busy on:click=move|_|select(tab)>{label}</button>
-                    }).collect_view()}
-                    <button class="link-button" disabled=busy on:click=move|_|select(panel.tab.get_untracked())>"Refresh inbox"</button>
-                </div>
-                <Show when=move||!panel.notice.get().is_empty()><p class="success-message" role="status">{move||panel.notice.get()}</p></Show>
-                <Show when=move||panel.tab.get()==Tab::Alerts>{move||view!{<Alerts panel=panel data=panel.data.get() />}}</Show>
-                <Show when=move||panel.tab.get()==Tab::Settings>{move||view!{<Settings panel=panel data=panel.data.get() />}}</Show>
-                <Show when=move||panel.tab.get()==Tab::Messages>
-                    {move||panel.conversation.get().map(|v|view!{<ConversationView panel=panel conversation=v />})}
-                    <Show when=move||panel.data.with(|v|v.courses.is_empty())><p>"No courses available for messaging."</p></Show>
-                </Show>
-                <Show when=busy><p role="status">"Updating inbox…"</p></Show>
+            <div class="inbox-tabs">
+                {[(Tab::Alerts,"Notifications"),(Tab::Messages,"Messages"),(Tab::Settings,"Settings")].into_iter().map(|(tab,label)|view!{
+                    <button class="link-button" aria-pressed=move||(panel.tab.get()==tab).to_string() disabled=busy on:click=move|_|select(tab)>{label}</button>
+                }).collect_view()}
+                <button class="link-button" disabled=busy on:click=move|_|select(panel.tab.get_untracked())>"Refresh inbox"</button>
+            </div>
+            <Show when=move||!panel.notice.get().is_empty()><p class="success-message" role="status">{move||panel.notice.get()}</p></Show>
+            <Show when=move||panel.tab.get()==Tab::Alerts>{move||view!{<Alerts panel=panel data=panel.data.get() />}}</Show>
+            <Show when=move||panel.tab.get()==Tab::Settings>{move||view!{<Settings panel=panel data=panel.data.get() />}}</Show>
+            <Show when=move||panel.tab.get()==Tab::Messages>
+                {move||panel.conversation.get().map(|v|view!{<ConversationView panel=panel conversation=v />})}
+                <Show when=move||panel.data.with(|v|v.courses.is_empty())><p>"No courses available for messaging."</p></Show>
             </Show>
+            <Show when=busy><p role="status">"Updating inbox…"</p></Show>
             <Show when=move||!panel.error.get().is_empty()><p role="alert" class="error-message">{move||panel.error.get()}</p></Show>
         </section>
     }

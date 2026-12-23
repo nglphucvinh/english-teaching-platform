@@ -23,6 +23,19 @@ struct Task {
     transcription_enabled: bool,
 }
 
+impl Task {
+    fn action_count(&self, teacher: bool) -> i64 {
+        if teacher {
+            self.pending
+        } else {
+            i64::from(matches!(
+                self.latest.as_deref(),
+                None | Some("Correction requested")
+            ))
+        }
+    }
+}
+
 #[derive(Clone, Deserialize)]
 struct Attempt {
     id: i64,
@@ -90,7 +103,11 @@ impl Panel {
                 return;
             }
             match result {
-                Ok(items) => {
+                Ok(mut items) => {
+                    // Preserve deadline order inside each group.
+                    if self.active {
+                        items.sort_by_key(|task| task.action_count(self.teacher) == 0);
+                    }
                     self.tasks.set(Some(items));
                     if let Some(id) = selected {
                         let response = self.api.send(Request::get(&self.history(id)), None).await;
@@ -196,11 +213,25 @@ pub(super) fn Assignments(api: Api, course: i64, teacher: bool, active: bool) ->
         notice: RwSignal::new(""),
     };
     panel.refresh(None);
+    let action_count = Memo::new(move |_| {
+        panel.tasks.with(|data| {
+            data.as_ref().map_or(0, |items| {
+                items
+                    .iter()
+                    .map(|task| task.action_count(teacher))
+                    .sum::<i64>()
+            })
+        })
+    });
     let busy = move || panel.busy.get();
     view! {
         <section class="assignments">
             <div class="section-heading">
-                <h3>"Assignments"</h3>
+                <h3>"Assignments"
+                    <Show when=move ||active && action_count.get()!=0>
+                        <span class="action-count">{move ||format!("{} {}",action_count.get(), if teacher {"to review"} else {"to do"})}</span>
+                    </Show>
+                </h3>
                 <button type="button" class="link-button" disabled=busy on:click=move |_| {
                     panel.notice.set(""); panel.refresh(panel.selected.get_untracked());
                 }>"Refresh assignments"</button>
@@ -228,25 +259,27 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
     let speaking = task.speaking;
     let enabled = task.transcription_enabled;
     let open = move || panel.selected.get() == Some(id);
+    // New submissions can change the count during a refresh. Keep the feedback form mounted.
+    let count = Memo::new(move |_| {
+        panel.tasks.with(|tasks| {
+            tasks
+                .as_ref()
+                .and_then(|list| list.iter().find(|item| item.id == id))
+                .map_or(0, |item| item.action_count(panel.teacher))
+        })
+    });
+    let attention = move || panel.active && count.get() > 0;
+    let needs_work = !panel.teacher && panel.active && task.action_count(false) > 0;
     let status = move || {
         if panel.teacher {
-            let pending = panel.tasks.with(|items| {
-                items
-                    .as_ref()
-                    .and_then(|list| list.iter().find(|item| item.id == id))
-                    .map_or(0, |t| t.pending)
-            });
-            if pending == 0 {
-                "No pending reviews".to_owned()
-            } else {
-                format!("{pending} to review")
+            match count.get() {
+                0 => "No pending reviews".to_owned(),
+                pending => format!("{pending} to review"),
             }
         } else {
             task.latest.clone().unwrap_or_else(|| "Not started".into())
         }
     };
-    let needs_work =
-        matches!(status().as_str(), "Not started" | "Correction requested") && panel.active;
     let deadline = local_time(task.due_at);
     let reminder = move || {
         let seconds = task.due_at as f64 - panel.now.get() / 1000.0;
@@ -269,7 +302,7 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
                 }>
                 <span class="task-title">{task.title}</span>
                 {speaking.then(||view!{<span class="course-status">"Speaking"</span>})}
-                <span class="course-status">{status}</span>
+                <span class="course-status" class:attention=attention>{status}</span>
                 <span class="task-date">{format!("Due {deadline}")}<strong>{reminder}</strong></span>
                 {panel.teacher.then(||view!{<span class="task-date">{task.recipient.unwrap_or_else(||"Whole class".into())}</span>})}
             </button>
@@ -612,5 +645,29 @@ fn AttemptCard(
                 </form>
             })}
         </article>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn action_depends_on_role_and_latest_attempt() {
+        let mut task: Task = serde_json::from_value(json!({
+            "id":1, "title":"Writing", "instructions":"", "due_at":100, "pending":0,
+            "speaking":false, "transcription_enabled":false
+        }))
+        .unwrap();
+        assert_eq!(task.action_count(false), 1);
+        assert_eq!(task.action_count(true), 0);
+        task.pending = 2;
+        assert_eq!(task.action_count(true), 2);
+        for state in ["Submitted", "Submitted late", "Reviewed"] {
+            task.latest = Some(state.to_owned());
+            assert_eq!(task.action_count(false), 0);
+        }
+        task.latest = Some("Correction requested".to_owned());
+        assert_eq!(task.action_count(false), 1);
     }
 }
