@@ -18,6 +18,7 @@ pub(super) struct Navigation {
     pub course: RwSignal<Option<i64>>,
     pub section: RwSignal<&'static str>,
     pub unread: RwSignal<i64>,
+    pub calendar_stale: RwSignal<bool>,
     pub calendar_day: RwSignal<Option<i64>>,
 }
 
@@ -28,6 +29,7 @@ impl Navigation {
             course: RwSignal::new(None),
             section: RwSignal::new("Lessons"),
             unread: RwSignal::new(0),
+            calendar_stale: RwSignal::new(false),
             calendar_day: RwSignal::new(None),
         }
     }

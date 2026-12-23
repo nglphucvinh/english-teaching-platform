@@ -62,6 +62,10 @@ pub(super) fn TeacherCourseManagement(session: Session, on_logout: Callback<()>)
     load();
 
     let changed = Callback::new(move |(course, message): (TeacherCourse, &'static str)| {
+        let id = course.details.id;
+        if matches!(course.details.status.as_str(), "active" | "archived") {
+            nav.calendar_stale.set(true);
+        }
         courses.update(|items| {
             if let Some(item) = items.iter_mut().find(|c| c.details.id == course.details.id) {
                 *item = course;
@@ -69,7 +73,9 @@ pub(super) fn TeacherCourseManagement(session: Session, on_logout: Callback<()>)
                 items.insert(0, course);
             }
         });
-        notice.set(message);
+        if nav.page.get_untracked() != Page::Course || nav.course.get_untracked() == Some(id) {
+            notice.set(message);
+        }
     });
     let open = Callback::new(move |(id, section)| {
         notice.set("");
@@ -90,6 +96,10 @@ pub(super) fn TeacherCourseManagement(session: Session, on_logout: Callback<()>)
     let library = Signal::derive(move || {
         courses.with(|items| items.iter().map(|item| item.details.clone()).collect())
     });
+    let selected = move || {
+        let id = nav.course.get();
+        courses.with(|items| items.iter().find(|c| Some(c.details.id) == id).cloned())
+    };
     view! {
         <Workspace nav=nav session=session api=api on_logout=on_logout on_course=changed>
             <Show when=move ||loading.get()><p role="status">"Loading courses…"</p></Show>
@@ -116,24 +126,35 @@ pub(super) fn TeacherCourseManagement(session: Session, on_logout: Callback<()>)
                         }}
                     </section>
                 </div>
-                <div hidden=move ||nav.page.get()!=Page::Course>
-                    <For each=move || {
-                        let id=nav.course.get();
-                        courses.with(|items|items.iter().find(|c|Some(c.details.id)==id).cloned())
-                    } key=|course| (course.details.id,course.version)
-                        children=move |course|view!{<CourseCard api=api course=course changed=changed nav=nav />} />
-                </div>
+                <article class="card course-detail" hidden=move ||nav.page.get()!=Page::Course
+                    data-course-id=move ||nav.course.get()>
+                    <For each=selected key=|course| (course.details.id,course.version)
+                        children=move |course|view!{<CourseHeader api=api course=course changed=changed />} />
+                    // A title or description edit changes the version but must not reset unfinished work.
+                    <For each=move ||selected().map(|c|c.details).filter(|c|c.status!="archived")
+                        key=|course| (course.id,course.status.clone())
+                        children=move |course|{
+                            let id=course.id;
+                            let editable=matches!(course.status.as_str(),"draft"|"active");
+                            view!{
+                                <CourseSections api=api nav=nav course=course teacher=true>
+                                    <workspace::Tool visible=Signal::derive(move ||nav.section.get()=="Lessons")>
+                                        <lessons::LessonPanel api=api course=id editable=editable />
+                                    </workspace::Tool>
+                                </CourseSections>
+                            }
+                        } />
+                </article>
             </div>
         </Workspace>
     }
 }
 
 #[component]
-fn CourseCard(
+fn CourseHeader(
     api: Api,
     course: TeacherCourse,
     changed: Callback<(TeacherCourse, &'static str)>,
-    nav: Navigation,
 ) -> impl IntoView {
     let details = course.details.clone();
     let id = details.id;
@@ -160,26 +181,26 @@ fn CourseCard(
                 )
                 .send::<TeacherCourse>(request, Some(json!({"version":version, "action":action})))
                 .await;
-            if pending.is_disposed() {
-                return;
-            }
-            pending.set(false);
+            // The library can outlive this header if another course was opened.
+            pending.try_set(false);
             match result {
-                Ok(item) => changed.run((
-                    item,
-                    if action == "activate" {
+                Ok(item) => {
+                    let message = if action == "activate" {
                         "Course activated. Enrolled students can now open it."
                     } else {
                         "Course archived. Students can no longer open it."
-                    },
-                )),
-                Err(message) => error.set(message),
+                    };
+                    changed.try_run((item, message));
+                }
+                Err(message) => {
+                    error.try_set(message);
+                }
             }
         });
     };
 
     view! {
-        <article class="card course-detail" data-course-id=id>
+        <header>
             <h2 class="detail-heading"><CourseSummary course=details.clone() teacher=true /></h2>
             <Show when=move || editing.get()>
                 <CourseEditor api=api initial=Some(course.clone()) changed=changed cancel=Some(cancel) />
@@ -215,15 +236,8 @@ fn CourseCard(
                 </Show>
                 <Show when=move || pending.get()><p role="status">"Updating course…"</p></Show>
                 <Show when=move || !error.get().is_empty()><p role="alert" class="error-message">{move || error.get()}</p></Show>
-                {(!archived).then(||view!{
-                    <CourseSections api=api nav=nav course=details teacher=true>
-                        <workspace::Tool visible=Signal::derive(move ||nav.section.get()=="Lessons")>
-                            <lessons::LessonPanel api=api course=id editable=editable />
-                        </workspace::Tool>
-                    </CourseSections>
-                })}
             </div>
-        </article>
+        </header>
     }
 }
 
@@ -302,20 +316,22 @@ fn CourseEditor(
                 api
             };
             let result = api.send::<TeacherCourse>(request, Some(payload)).await;
-            if saving.is_disposed() {
-                return;
-            }
-            saving.set(false);
+            saving.try_set(false);
             match result {
-                Ok(item) if editing.is_some() => changed.run((item, "Course changes saved.")),
-                Ok(item) => {
+                Ok(item) if editing.is_some() => {
+                    changed.try_run((item, "Course changes saved."));
+                }
+                Ok(item) if !title.is_disposed() => {
                     title.set(String::new());
                     description.set(String::new());
                     target_band.set(String::new());
                     duration_months.set(String::new());
                     changed.run((item, "Course created as a draft."));
                 }
-                Err(message) => error.set(message),
+                Ok(_) => {}
+                Err(message) => {
+                    error.try_set(message);
+                }
             }
         });
     };

@@ -104,6 +104,7 @@ struct Planner {
     notice: RwSignal<&'static str>,
     adding: RwSignal<bool>,
     current: RwSignal<i64>,
+    stale: RwSignal<bool>,
 }
 
 impl Planner {
@@ -111,6 +112,7 @@ impl Planner {
         if self.busy.get_untracked() {
             return;
         }
+        self.stale.set(false);
         self.week.set(week);
         self.selected.set(None);
         self.busy.set(true);
@@ -245,6 +247,7 @@ pub(super) fn Week(
         .with_validation(
             "Check the student and local time. A weekly time may fall in a daylight-saving gap.",
         );
+    let nav = use_context::<Navigation>();
     let planner = Planner {
         api,
         week,
@@ -255,6 +258,7 @@ pub(super) fn Week(
         notice: RwSignal::new(""),
         adding: RwSignal::new(false),
         current: RwSignal::new(now()),
+        stale: nav.map(|nav| nav.calendar_stale).unwrap_or_default(),
     };
     if let Ok(timer) = set_interval_with_handle(
         move || {
@@ -278,6 +282,28 @@ pub(super) fn Week(
             selected.set(Some(time));
         }
     });
+    // Reload a changed course list on return unless that could discard an event or attendance form.
+    if let Some(nav) = nav {
+        Effect::new(move |_| {
+            if planner.stale.get()
+                && nav.page.get() == Page::Calendar
+                && !planner.busy.get()
+                && !planner.adding.get()
+                && planner.data.with(|data| {
+                    data.as_ref().is_some_and(|calendar| {
+                        calendar
+                            .events
+                            .iter()
+                            .all(|event| !event.editable && !event.attendance_available)
+                    })
+                })
+            {
+                let day = selected.get_untracked();
+                planner.load(week.get_untracked());
+                selected.set(day);
+            }
+        });
+    }
     let navigate = move |target| {
         planner.notice.set("");
         planner.load(monday(target));
@@ -311,7 +337,10 @@ pub(super) fn Week(
         </div>
         <p class="calendar-zone">{format!("Local time · {}",zone().unwrap_or_default())}</p>
         {manager.then(||view!{
-            <Show when=move||planner.data.with(|d|d.as_ref().is_some_and(|c|c.courses.is_empty()))>
+            <Show when=move||planner.stale.get() && !planner.busy.get()>
+                <p role="status">"Your courses changed. Save any unfinished work, then choose Refresh calendar."</p>
+            </Show>
+            <Show when=move||!planner.stale.get() && planner.data.with(|d|d.as_ref().is_some_and(|c|c.courses.is_empty()))>
                 <p>"Activate a course to schedule events."</p>
             </Show>
         })}

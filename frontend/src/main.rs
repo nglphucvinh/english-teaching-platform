@@ -206,21 +206,26 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
                 .header("Authorization", &format!("Bearer {token}"))
                 .send()
                 .await;
+            let result = match result {
+                Ok(response) if response.ok() => response
+                    .json::<Vec<Course>>()
+                    .await
+                    .map_err(|_| "The course response could not be read."),
+                Ok(response) if response.status() == 401 => {
+                    logout_if_current.try_run(());
+                    return;
+                }
+                Ok(_) | Err(_) => Err("Could not load your courses."),
+            };
             if loading.is_disposed() {
                 return;
             }
             match result {
-                Ok(response) if response.ok() => match response.json::<Vec<Course>>().await {
-                    Ok(items) => {
-                        courses.set(items);
-                        course_load_succeeded.set(true);
-                    }
-                    Err(_) => error.set("The course response could not be read.".to_owned()),
-                },
-                Ok(response) if response.status() == 401 => {
-                    logout_if_current.run(());
+                Ok(items) => {
+                    courses.set(items);
+                    course_load_succeeded.set(true);
                 }
-                Ok(_) | Err(_) => error.set("Could not load your courses.".to_owned()),
+                Err(message) => error.set(message.to_owned()),
             }
             loading.set(false);
         });
