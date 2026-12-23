@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Step 18 in progress — Staging passed teacher invitation and idle database checks. Next, test course quotas, slow uploads and cleanup after restarting the API. Production remains disabled.**
+**Step 18 in progress — The redesigned workspaces are on staging. Next, repeat the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with the live API, then test quotas, slow uploads and cleanup after an API restart. Production remains disabled.**
 
 Use the [flowcharts](docs/flows/README.md) to trace each workflow and this checklist to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
 
@@ -177,6 +177,8 @@ Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use syntheti
 - [x] Verify administrator, teacher and student sign-in, reload and sign-out in Chrome. Publish a PDF through direct R2 upload and compare the enrolled student’s download byte for byte.
 - [x] Verify course edits, enrollment, homework, grading, progress, calendar and attendance over staging HTTPS. Confirm access is denied before activation, without enrollment and after revocation. Archive the class and disable the test accounts.
 - [x] Verify [PR #40 on staging](deploy/render.md#staging-results-for-pr-40) at `2a1d3d1`. The compressed WebAssembly download shrank by 51%. Neon suspended with the teacher tab open and stayed idle after `/api/live`. Both hosts passed the API checks.
+- [x] Merge [PR #41](https://github.com/nglphucvinh/english-teaching-platform/pull/41) and deploy the [redesigned frontend](deploy/render.md#staging-results-for-pr-41) at `a35b3d0`. Verify the live sign-in screen and API routing. Check teacher and student navigation, draft retention and calendar updates with simulated API responses.
+- [ ] Repeat the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) against the live staging API after the redesign. Verify lesson access, assignment drafts after a course rename, calendar choices and removal from the student library after archiving.
 - [ ] Measure cold starts, memory and temporary disk usage. Compare Render bandwidth and Neon compute over similar periods using the [idle usage procedure](deploy/render.md#check-idle-usage).
 - [x] Upload a 200 MiB PowerPoint deck directly to R2 in Chrome. Verify automatic retry, manual restart, the one-byte-over rejection, download integrity and revoked access.
 - [ ] Test course quotas and cleanup after an API restart. Check slow connections against the 15-minute upload window.

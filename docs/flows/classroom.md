@@ -4,7 +4,7 @@
 
 ## 04 · Creating a course
 
-Teachers can start from scratch or copy a published curriculum. A teacher who wants to share a new template first sends a proposal to an administrator.
+In the [teacher workspace](../../README.md#teacher-and-student-workspaces), choose **Courses → New course** to start from scratch or **Curricula** to copy a published curriculum. A teacher who wants to share a new template first sends a proposal to an administrator.
 
 ```mermaid
 flowchart TD
@@ -24,13 +24,13 @@ flowchart TD
 
 **Check** Approval and publication are separate actions. A copied course has its own draft lessons. Changing the course leaves the published template and other classes intact.
 
-**Roster** In Course library, choose Students and enter the exact email of an active student. Teachers manage their own courses. Administrators can enroll students across courses. Both can enroll in a draft or active course.
+**Roster** Open a course, choose **Students**, enter the exact email of an active student and select **Enroll student**. Teachers manage their own courses. Administrators can enroll students across courses. Both can enroll in a draft or active course.
 
 [Curriculum review](../../README.md#curriculum-proposals) · [Course actions](../../backend/src/courses.rs) · [Curriculum logic](../../backend/src/curricula.rs)
 
 ## 05 · Finding a missing lesson
 
-Start with a signed-in student. Check the roster, the course and the lesson in that order. A student can see the course while a particular lesson is still hidden.
+Start with a signed-in student. Save unfinished work, reload the page and clear any search or status filters in **My courses**. Open the course title to see **Lessons**. If the course or lesson is missing, check the roster, the course and the lesson in that order.
 
 ```mermaid
 flowchart TD
