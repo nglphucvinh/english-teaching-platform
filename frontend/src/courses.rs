@@ -11,6 +11,22 @@ pub(super) struct TeacherCourse {
     version: i64,
 }
 
+// A teacher can create a course from scratch or a template before the initial
+// library request finishes. Preserve those changes ahead of the older snapshot.
+fn merge_library(current: &mut Vec<TeacherCourse>, snapshot: Vec<TeacherCourse>) {
+    if current.is_empty() {
+        *current = snapshot;
+        return;
+    }
+    let local_ids: std::collections::HashSet<_> =
+        current.iter().map(|course| course.details.id).collect();
+    current.extend(
+        snapshot
+            .into_iter()
+            .filter(|course| !local_ids.contains(&course.details.id)),
+    );
+}
+
 #[component]
 pub(super) fn TeacherCourseManagement(session: Session, on_logout: Callback<()>) -> impl IntoView {
     let api = Api::new(
@@ -37,7 +53,7 @@ pub(super) fn TeacherCourseManagement(session: Session, on_logout: Callback<()>)
                 return;
             }
             match result {
-                Ok(items) => courses.set(items),
+                Ok(items) => courses.update(|current| merge_library(current, items)),
                 Err(message) => error.set(message),
             }
             loading.set(false);
@@ -327,5 +343,30 @@ fn CourseEditor(
                 </div>
             </fieldset>
         </form>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slow_library_load_keeps_local_courses_without_duplicates() {
+        let course = |id, version| TeacherCourse {
+            details: Course {
+                id,
+                ..Course::default()
+            },
+            version,
+        };
+        let mut current = vec![course(3, 0), course(2, 1)];
+        merge_library(&mut current, vec![course(2, 0), course(1, 0)]);
+        assert_eq!(
+            current
+                .iter()
+                .map(|c| (c.details.id, c.version))
+                .collect::<Vec<_>>(),
+            [(3, 0), (2, 1), (1, 0)]
+        );
     }
 }
