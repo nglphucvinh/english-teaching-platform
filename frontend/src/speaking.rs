@@ -11,16 +11,16 @@ const RECORD_ERROR: &str =
     "Could not record. Allow microphone access over HTTPS or upload audio instead.";
 
 #[component]
-fn Player(url: String) -> impl IntoView {
+fn Player(url: String, label: String) -> impl IntoView {
     let cleanup = url.clone();
     on_cleanup(move || {
         let _ = Url::revoke_object_url(&cleanup);
     });
-    view! {<audio controls src=url preload="metadata" aria-label="Speaking recording"></audio>}
+    view! {<audio controls src=url preload="metadata" aria-label=label></audio>}
 }
 
 #[component]
-pub(super) fn Playback(api: Api, course: i64, id: i64) -> impl IntoView {
+pub(super) fn Playback(api: Api, course: i64, id: i64, attempt: i32) -> impl IntoView {
     let busy = RwSignal::new(false);
     let error = RwSignal::new("");
     let audio = RwSignal::new(None::<String>);
@@ -46,13 +46,13 @@ pub(super) fn Playback(api: Api, course: i64, id: i64) -> impl IntoView {
         });
     };
     view! {
-        <div class="audio-player">
+        <div class="audio-player" aria-live="polite">
             <Show when=move||audio.with(Option::is_none)>
                 <button type="button" class="secondary-button" disabled=move||busy.get() on:click=load>
                     {move||if busy.get(){"Loading audio…"}else{"Load recording"}}
                 </button>
             </Show>
-            {move||audio.get().map(|url|view!{<Player url=url />})}
+            {move||audio.get().map(|url|view!{<Player url=url label=format!("Submitted recording for attempt {attempt}") />})}
             <Show when=move||!error.get().is_empty()><p role="alert" class="error-message">{move||error.get()}</p></Show>
         </div>
     }
@@ -283,7 +283,7 @@ pub(super) fn AudioInput(
                     let url=Url::create_object_url_with_blob(&file);
                     view!{
                         <strong>{file.name()}</strong>
-                        {url.ok().map(|url|view!{<Player url=url />})}
+                        {url.ok().map(|url|view!{<Player url=url label="Preview your speaking recording".to_owned() />})}
                         <button type="button" class="link-button" on:click=move|_|capture.choose(None)>"Remove recording"</button>
                     }
                 } />
@@ -355,7 +355,7 @@ pub(super) fn Transcript(
             <label class="toggle"><input type="checkbox" prop:checked=move||include.get()
                 disabled=move||generating.get() || text.with(|v|v.trim().is_empty())
                 on:change=move|e|include.set(event_target_checked(&e)) />"I reviewed this transcript. Share it with feedback."</label>
-            <small>"Returning feedback discards any transcript you leave unchecked. Edits are saved only when shared."</small>
+            <small>"Edits autosave privately. Confirm sharing again after reopening. Unchecked transcripts are discarded when you return feedback."</small>
         </div>
     }
 }

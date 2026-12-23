@@ -78,6 +78,8 @@ struct Member {
     display_name: String,
     email: String,
     eligible: bool,
+    #[serde(default)]
+    extra_minutes: i32,
     version: i64,
 }
 
@@ -91,6 +93,7 @@ enum Action {
     Load,
     Enroll(String),
     Remove(i64, i64),
+    Timing(i64, i64, i32),
 }
 
 #[component]
@@ -119,6 +122,11 @@ pub(super) fn Roster(api: Api, course: i64) -> impl IntoView {
                 Request::post(&url),
                 Some(json!({"email":address})),
                 "Student enrolled.",
+            ),
+            Action::Timing(id, version, minutes) => (
+                Request::patch(&format!("{url}/{id}")),
+                Some(json!({"version":version,"extra_minutes":minutes})),
+                "Extra time saved for future attempts.",
             ),
             Action::Remove(id, version) => (
                 Request::delete(&format!("{url}/{id}?version={version}")),
@@ -180,11 +188,16 @@ pub(super) fn Roster(api: Api, course: i64) -> impl IntoView {
             <Show when=move || !status.get().is_empty() && students.with(Vec::is_empty)>
                 <p>"No students enrolled."</p>
             </Show>
+            <Show when=move||matches!(status.get().as_str(),"draft"|"active") && !students.with(Vec::is_empty)>
+                <p>"Extra minutes apply to timed assessments started after you save. Enter 0 for standard time."</p>
+            </Show>
             <For each=move || students.get() key=|m| (m.student_id,m.version,m.status.clone(),m.email.clone(),m.display_name.clone(),m.eligible)
                 children=move |m| {
                     let id = m.student_id;
                     let version = m.version;
                     let active = m.status == "active";
+                    let minutes=RwSignal::new(Some(m.extra_minutes));
+                    let timing_label=format!("Extra minutes for {} ({})",m.display_name,m.email);
                     view! {
                         <div class="roster-member">
                             <div class="identity">
@@ -194,6 +207,18 @@ pub(super) fn Roster(api: Api, course: i64) -> impl IntoView {
                                 })}
                                 {(!m.eligible).then(|| view! { <small>"No active student account"</small> })}
                             </div>
+                            {(active && m.eligible).then(||view!{
+                                <Show when=move||matches!(status.get().as_str(),"draft"|"active")>
+                                    <form class="timing-form" on:submit=move|e:SubmitEvent|{
+                                        e.prevent_default();
+                                        if let Some(value)=minutes.get_untracked(){update.run(Action::Timing(id,version,value));}
+                                    }>
+                                        <label>"Extra minutes"<input aria-label=timing_label.clone() type="number" min="0" max="240" required
+                                            prop:value=m.extra_minutes disabled=move||busy.get() on:input=move|e|minutes.set(event_target_value(&e).parse().ok()) /></label>
+                                        <button class="secondary-button" disabled=move||busy.get() || minutes.get()==Some(m.extra_minutes)>"Save time"</button>
+                                    </form>
+                                </Show>
+                            })}
                             <Show when=move || confirming.get()!=Some(id)>
                                 <button class="link-button archive" disabled=move || busy.get()
                                     on:click=move |_| {confirming.set(Some(id)); notice.set(""); error.set("");}>"Remove"</button>

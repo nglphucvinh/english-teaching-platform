@@ -1,6 +1,8 @@
 use super::*;
 use accounts::database_error;
 use courses::access;
+use drafts::{Kind, Target};
+use sqlx::PgConnection;
 use sqlx::types::Json as DbJson;
 
 #[derive(Serialize, Deserialize)]
@@ -10,6 +12,8 @@ pub(super) struct Paper {
     kind: String,
     #[serde(default)]
     instructions: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    minutes: Option<i32>,
     questions: Vec<Question>,
 }
 
@@ -106,7 +110,8 @@ impl Question {
 
 impl Paper {
     fn validate(&self) -> Result<i32, StatusCode> {
-        if !valid_text(&self.title, 200, true)
+        if self.minutes.is_some_and(|m| !(1..=480).contains(&m))
+            || !valid_text(&self.title, 200, true)
             || !valid_text(&self.instructions, 4000, false)
             || !matches!(
                 self.kind.as_str(),
@@ -131,6 +136,7 @@ pub(super) struct Summary {
     max_points: i32,
     pending: i64,
     submitted: bool,
+    expired: bool,
     score: Option<i32>,
     band: Option<String>,
 }
@@ -146,9 +152,11 @@ pub(super) async fn list(
             a.published_at IS NOT NULL AS published,jsonb_array_length(a.paper->'questions') AS question_count,
             a.max_points,(SELECT count(*) FROM assessment_submissions t WHERE $2 AND t.assessment_id=a.id
                 AND t.score IS NULL) AS pending,
-            s.id IS NOT NULL AS submitted,s.score,s.band::text AS band
+            s.id IS NOT NULL AS submitted,s.score,s.band::text AS band,
+            COALESCE(timing.deadline<=clock_timestamp(),false) AND s.id IS NULL AS expired
          FROM assessments a LEFT JOIN assessment_submissions s
            ON NOT $2 AND s.assessment_id=a.id AND s.student_id=$3
+         LEFT JOIN assessment_starts timing ON NOT $2 AND timing.assessment_id=a.id AND timing.student_id=$3
          WHERE a.course_id=$1 AND ($2 OR a.published_at IS NOT NULL)
          ORDER BY a.published_at DESC NULLS FIRST,a.id DESC",
     )
@@ -180,6 +188,7 @@ pub(super) struct Detail {
     published: bool,
     paper: Paper,
     submissions: Vec<Submission>,
+    timing: Option<Timing>,
 }
 
 pub(super) async fn detail(
@@ -206,7 +215,7 @@ pub(super) async fn detail(
             q.correct = None;
         }
     }
-    let submissions = sqlx::query_as(
+    let submissions: Vec<Submission> = sqlx::query_as(
         "SELECT s.id,CASE WHEN $2 THEN u.display_name || ' · ' || u.email END AS student,
             s.answers,s.marks,s.score,extract(epoch FROM s.submitted_at)::bigint AS submitted_at,
             s.feedback,s.band::text AS band
@@ -220,8 +229,34 @@ pub(super) async fn detail(
     .fetch_all(&mut *tx)
     .await
     .map_err(database_error)?;
+    let timing = if !teacher
+        && submissions.is_empty()
+        && let Some(minutes) = paper.minutes
+    {
+        let timing: Timing = sqlx::query_as(
+            "SELECT COALESCE(s.minutes, $3::int+e.extra_minutes) AS minutes,
+            floor(extract(epoch FROM s.deadline))::bigint AS deadline,
+            floor(extract(epoch FROM clock_timestamp()))::bigint AS server_time
+            FROM enrollments e LEFT JOIN assessment_starts s ON s.student_id=e.student_id AND s.assessment_id=$4
+            WHERE e.course_id=$1 AND e.student_id=$2",
+        )
+        .bind(course)
+        .bind(user.id)
+        .bind(minutes)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        if timing.deadline.is_none_or(|d| d <= timing.server_time) {
+            paper.questions.clear();
+        }
+        Some(timing)
+    } else {
+        None
+    };
     tx.commit().await.map_err(database_error)?;
     Ok(Json(Detail {
+        timing,
         version,
         published,
         paper,
@@ -323,6 +358,8 @@ pub(super) async fn change(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Answers {
+    #[serde(default)]
+    draft_version: i64,
     answers: Vec<String>,
 }
 
@@ -352,6 +389,8 @@ pub(super) async fn submit(
         marks.push(q.mark(a)?);
     }
     let score: Option<i32> = marks.iter().copied().sum();
+    let target = Target::new(course, Kind::Answers, id, 1);
+    target.lock(&mut tx, user.id).await?;
     let inserted: Option<i64> = sqlx::query_scalar(
         "INSERT INTO assessment_submissions(assessment_id,course_id,student_id,answers,marks,score)
          VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (assessment_id,student_id) DO NOTHING RETURNING id",
@@ -366,6 +405,12 @@ pub(super) async fn submit(
     .await
     .map_err(database_error)?;
     let submission = if let Some(saved) = inserted {
+        // A delayed identical retry can still acknowledge a timely submission.
+        // A new insertion rolls back if the clock has expired.
+        if paper.minutes.is_some() {
+            check_deadline(&mut tx, id, user.id).await?;
+        }
+        target.finish(&mut tx, user.id, input.draft_version).await?;
         saved
     } else {
         sqlx::query_scalar(
@@ -387,6 +432,8 @@ pub(super) async fn submit(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Grade {
+    #[serde(default)]
+    draft_version: i64,
     marks: Vec<Option<i32>>,
     feedback: String,
     band: Option<f64>,
@@ -432,6 +479,9 @@ pub(super) async fn grade(
         }
     }
     let score: i32 = marks.iter().flatten().sum();
+    let target = Target::new(course, Kind::Grade, id, submission);
+    target.lock(&mut tx, user.id).await?;
+    target.finish(&mut tx, user.id, grade.draft_version).await?;
     let saved = sqlx::query(
         "UPDATE assessment_submissions SET marks=$2,score=$3,feedback=$4,band=$5::float8::numeric,
             graded_by=$6,graded_at=clock_timestamp() WHERE id=$1 AND graded_at IS NULL",
@@ -450,4 +500,157 @@ pub(super) async fn grade(
     }
     tx.commit().await.map_err(database_error)?;
     Ok(Json(submission))
+}
+
+#[derive(Serialize, FromRow)]
+struct Timing {
+    minutes: i32,
+    deadline: Option<i64>,
+    server_time: i64,
+}
+
+pub(super) async fn start(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path((course, id)): Path<(i64, i64)>,
+) -> Result<Json<i64>, StatusCode> {
+    require_role(&user, "student")?;
+    let mut tx = access(&state.database, &user, course, true, false).await?;
+    Target::new(course, Kind::Answers, id, 1)
+        .lock(&mut tx, user.id)
+        .await?;
+    sqlx::query(
+        "INSERT INTO assessment_starts(assessment_id,course_id,student_id,minutes,deadline)
+        SELECT a.id,a.course_id,e.student_id,(a.paper->>'minutes')::int+e.extra_minutes,clock_timestamp()+
+            make_interval(mins => (a.paper->>'minutes')::int+e.extra_minutes)
+        FROM assessments a JOIN enrollments e ON e.course_id=a.course_id
+        WHERE a.id=$1 AND a.course_id=$2 AND e.student_id=$3 AND a.published_at IS NOT NULL
+            AND a.paper->>'minutes' IS NOT NULL
+        ON CONFLICT (assessment_id,student_id) DO NOTHING",
+    )
+    .bind(id)
+    .bind(course)
+    .bind(user.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    let submitted: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM assessment_submissions WHERE assessment_id=$1 AND student_id=$2)",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    if submitted {
+        return Err(StatusCode::CONFLICT);
+    }
+    check_deadline(&mut tx, id, user.id).await?;
+    tx.commit().await.map_err(database_error)?;
+    Ok(Json(id))
+}
+
+async fn check_deadline(db: &mut PgConnection, id: i64, student: i64) -> Result<(), StatusCode> {
+    let open: Option<bool> = sqlx::query_scalar(
+        "SELECT deadline>clock_timestamp() FROM assessment_starts
+        WHERE assessment_id=$1 AND student_id=$2",
+    )
+    .bind(id)
+    .bind(student)
+    .fetch_optional(db)
+    .await
+    .map_err(database_error)?;
+    match open {
+        Some(true) => Ok(()),
+        Some(false) => Err(StatusCode::GONE),
+        None => Err(StatusCode::CONFLICT),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnswerDraft {
+    answers: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GradeDraft {
+    marks: Vec<Option<i32>>,
+    feedback: String,
+    band: String,
+}
+
+pub(super) async fn check_draft(
+    db: &mut PgConnection,
+    course: i64,
+    id: i64,
+    part: i64,
+    user: &AuthenticatedUser,
+    content: Option<&serde_json::Value>,
+) -> Result<(), StatusCode> {
+    let DbJson(paper): DbJson<Paper> = sqlx::query_scalar(
+        "SELECT paper FROM assessments WHERE course_id=$1 AND id=$2 AND published_at IS NOT NULL",
+    )
+    .bind(course)
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await
+    .map_err(database_error)?
+    .ok_or(StatusCode::NOT_FOUND)?;
+    if user.role == "teacher" {
+        let open: bool = sqlx::query_scalar(
+            "SELECT graded_at IS NULL FROM assessment_submissions
+            WHERE assessment_id=$1 AND id=$2",
+        )
+        .bind(id)
+        .bind(part)
+        .fetch_optional(db)
+        .await
+        .map_err(database_error)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+        if !open {
+            return Err(StatusCode::CONFLICT);
+        }
+        if let Some(data) = content {
+            let draft = GradeDraft::deserialize(data).map_err(|_| StatusCode::BAD_REQUEST)?;
+            if draft.marks.len() != paper.questions.len()
+                || !valid_text(&draft.feedback, 4000, false)
+                || draft.band.contains('\0')
+                || draft.band.len() > 32
+            {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+        }
+    } else {
+        let done: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM assessment_submissions
+            WHERE assessment_id=$1 AND student_id=$2)",
+        )
+        .bind(id)
+        .bind(user.id)
+        .fetch_one(&mut *db)
+        .await
+        .map_err(database_error)?;
+        if part != 1 || done {
+            return Err(StatusCode::CONFLICT);
+        }
+        if paper.minutes.is_some() {
+            check_deadline(db, id, user.id).await?;
+        }
+        if let Some(data) = content {
+            let draft = AnswerDraft::deserialize(data).map_err(|_| StatusCode::BAD_REQUEST)?;
+            if draft.answers.len() != paper.questions.len() {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            for (q, a) in paper.questions.iter().zip(&draft.answers) {
+                if !valid_text(a, if q.format == "manual" { 20000 } else { 500 }, false)
+                    || (q.format == "choice" && !a.is_empty() && !q.options.contains(a))
+                {
+                    return Err(StatusCode::BAD_REQUEST);
+                }
+            }
+        }
+    }
+    Ok(())
 }

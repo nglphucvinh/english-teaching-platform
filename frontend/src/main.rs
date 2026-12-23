@@ -6,6 +6,7 @@ mod calendar;
 mod communication;
 mod courses;
 mod curricula;
+mod drafts;
 mod enrollments;
 mod lessons;
 use courses::TeacherCourseManagement;
@@ -234,6 +235,9 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
     let open_course = Callback::new({
         let token = token.clone();
         move |(course_id, section): (i64, &'static str)| {
+            if nav.course.get_untracked() != Some(course_id) && !drafts::can_leave() {
+                return;
+            }
             nav.open(course_id, section);
             // Recheck enrollment on every open. Keep the same course's work mounted
             // during the request so refreshing its lessons doesn't clear draft answers.
@@ -376,6 +380,16 @@ fn App() -> impl IntoView {
         .into_any();
     }
     let session = RwSignal::new(None::<Session>);
+    // A login or logout in another tab must remove this account's private forms.
+    let listener =
+        leptos::leptos_dom::helpers::window_event_listener_untyped("storage", move |_| {
+            if session.with_untracked(|current| {
+                current.as_ref().is_some_and(|s| s.token != saved_token())
+            }) {
+                session.set(None);
+            }
+        });
+    on_cleanup(move || listener.remove());
     let initial_token = saved_token();
     let checking_session = RwSignal::new(!initial_token.is_empty());
     if !initial_token.is_empty() {
@@ -386,16 +400,19 @@ fn App() -> impl IntoView {
                 .await;
             match result {
                 Ok(response) if response.ok() => {
-                    if let Ok(user) = response.json::<User>().await {
+                    if let Ok(user) = response.json::<User>().await
+                        && initial_token == saved_token()
+                    {
                         session.set(Some(Session {
                             token: initial_token,
                             user,
                         }));
-                    } else {
-                        clear_token();
                     }
                 }
-                _ => clear_token(),
+                Ok(response) if response.status() == 401 && initial_token == saved_token() => {
+                    clear_token()
+                }
+                _ => (),
             }
             checking_session.set(false);
         });

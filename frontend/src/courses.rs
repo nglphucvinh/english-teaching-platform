@@ -79,6 +79,9 @@ pub(super) fn TeacherCourseManagement(session: Session, on_logout: Callback<()>)
     });
     let open = Callback::new(move |(id, section)| {
         notice.set("");
+        if nav.course.get_untracked() != Some(id) && !drafts::can_leave() {
+            return;
+        }
         nav.open(id, section);
     });
     let editor_key = RwSignal::new(0u64);

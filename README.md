@@ -300,7 +300,7 @@ Migration 0011 adds lesson instructions, versions and attachment metadata. Migra
 
 1. In **Course library**, open an active course and choose **Assignments → New assignment**. Select the whole class or one enrolled student. Add instructions, a future deadline and an optional resource. **Assign work** shares it immediately.
 2. Students choose **Assignments** on the course card and expand an assignment. Times display in the browser’s local time zone. The course shows reminders within 24 hours of a deadline and flags overdue work. Late submissions remain open and receive a late label.
-3. Submit text, one file, or both. Use **Refresh assignments** to see work from another session. Wait for confirmation before leaving the course. Unsaved answers do not persist across sign-out or page reload.
+3. Submit text, one file, or both. Use **Refresh assignments** to see work from another session. Wait for **Last saved** before leaving an unfinished [text draft](#autosave-and-recovery). Reattach files and recordings after reopening. Wait for **Work submitted** to confirm final submission.
 4. Teachers open the assignment to read pending submissions, add written feedback and optionally give a whole-number score from 0 to 100. Select **Request correction** before returning feedback to unlock one additional attempt. Each review is final for that attempt. Earlier work and scores stay visible.
 
 Class assignments follow the active roster, including later enrollments. Individual assignments stay private to the recipient and course teacher. Removing enrollment immediately blocks student access to work and files. Re-enrollment restores the student's history. Completed courses are read-only. Draft and archived courses do not expose assignments.
@@ -330,7 +330,7 @@ Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignmen
 1. In an active course, open **Assignments → New assignment**. Check **Speaking homework (audio required)**, select the class or an individual student, add instructions and a deadline, then assign the work.
 2. Students can **Record audio** for up to ten minutes in a supported browser on localhost or HTTPS, or upload a WAV, MP3, WebM or M4A recording up to 24 MB (24,000,000 bytes). Preview before submitting. Use **Remove recording** to replace it. Closing the form discards unsent recordings. Microphone permission is optional for file uploads.
 3. When the backend has a transcription key, the student can opt in to sending the recording to OpenAI. This choice starts unchecked on every attempt. Submission only saves the recording to private assignment storage. Use **Load recording** for playback.
-4. The course teacher can listen and type a transcript manually. For an opted-in submission, **Generate draft** requests a private transcript. Compare it with the recording and correct it. Check **I reviewed this transcript** to include it with final feedback. Editing the text clears the checkbox. The student receives only the transcript explicitly returned by the teacher. Returning feedback discards the draft. Unsaved teacher edits are local to the form.
+4. The course teacher can listen and type a transcript manually. For an opted-in submission, **Generate draft** requests a private transcript. Compare it with the recording and correct it. Check **I reviewed this transcript** to include it with final feedback. Editing the text clears the checkbox. The student receives only the transcript explicitly returned by the teacher. Returning feedback discards the draft. Transcript edits autosave privately. Reconfirm sharing after reopening.
 5. Scores and correction requests remain teacher decisions. A requested correction opens a new attempt with its own audio and consent. Earlier feedback and approved transcripts remain in the submission history.
 
 ### Speaking API and deployment
@@ -395,17 +395,45 @@ Example of a weekly class schedule
 
 Omit `student_id` for the class. Set it to an enrolled student ID for a private event. Only a private lesson accepts `meet_url`. Supported kinds are `lesson`, `exam`, `mock_exam`, `homework`, `activity`, `availability` and `break`. Use one occurrence for non-lesson events. Duration is 1–1,440 minutes and an optional reminder is 1–10,080 minutes before the event.
 
+## Autosave and recovery
+
+**Step 19 is local work.** Deploy the API with migration `0022_work_drafts.sql` before updating the frontend. The live staging build still uses the earlier forms.
+
+- Assessment answers, essays, homework text and corrections save as you type. Teacher drafts include marks, scores, feedback, correction requests and transcript edits. Files, recordings, transcription consent and transcript sharing choices stay out of autosave.
+- Wait for **Last saved**. Reopen the same work after signing in with the same account. The server checks current access, the attempt and any deadline before restoring the latest saved copy. Unconfirmed edits live only in the open form. If the connection fails, keep it open for automatic retry or select **Retry now**.
+- If another tab saves first, copy any edits you want to keep, choose **Load saved draft**, then reapply those edits. The server rejects both autosaves and final submissions based on a stale version. Saving never submits work or releases grades.
+- The provisional recovery window is 30 days from the last changed save. The API removes expired copies at startup and every six hours while running. Successful submission or return removes the working copy in the same transaction. The policy covers work drafts only. Existing recording, transcription and backup policies are separate.
+
+### Draft API
+
+Use authenticated `GET` and `PUT` at `/api/courses/{course}/drafts/{kind}/{item}/{part}`. The server derives the owner from the session. A new form returns `null` on GET. PUT takes `{"version":0,"content":{"answer":"Opening paragraph"}}` for a new homework draft. Subsequent writes use the returned `version`. Responses include `content` and `saved_at` in Unix seconds.
+
+| Kind | Item | Part | Content |
+| --- | --- | --- | --- |
+| `answers` | Assessment ID | 1 | `answers` in question order, with empty strings for blanks |
+| `homework` | Assignment ID | Next permitted attempt number | `answer` |
+| `grade` | Assessment ID | Submission ID | `marks` with nulls for blanks, `feedback`, `band` as text |
+| `review` | Assignment ID | Attempt ID | `feedback`, `score` as text, `revision_requested`, `transcript` |
+
+Send the current version as `draft_version` with the final submission, grade or review. Omission means zero. Identical draft retries return the saved copy. A stale draft PUT returns 412, a stale final form or closed attempt returns 409 and an expired timer returns 410.
+
 ## Assessments and grades
 
 1. Teachers open an active course and choose **Assessments → New assessment**. Choose a quiz, IELTS exam, mock exam, mid-course assessment or final assessment. Add questions, points, answer keys and any rubrics. **Save draft** keeps the paper private. Review it before **Publish assessment**, which locks the paper and shares it with the whole class.
-2. Students choose **Assessments** in the course to see **Assessments and grades**. Answer every question before leaving the page. There is one final submission per student and no autosave. Use classroom audio for listening and add notes after speaking in person. Schedule exam times separately in the [shared calendar](#shared-calendar).
+2. Students choose **Assessments** in the course to see **Assessments and grades**. Answers [autosave privately](#autosave-and-recovery). Answer every question before selecting **Submit answers**. Each student can submit once. Use classroom audio for listening and add notes after speaking in person. Schedule exam times separately in the [shared calendar](#shared-calendar).
 3. The server awards all or none of each objective question's points. Multiple choice uses an exact option. Short answers ignore case and surrounding whitespace. A paper with any rubric questions stays pending until the course teacher grades it.
-4. Teachers select a submission, award whole points against each rubric, add feedback and optionally enter an indicative IELTS band from 0 to 9 in half steps. **Return grade** is final. Teachers can also return feedback on automatically scored papers. Save before switching students.
+4. Teachers select a submission, award whole points against each rubric, add feedback and optionally enter an indicative IELTS band from 0 to 9 in half steps. **Return grade** is final. Teachers can also return feedback on automatically scored papers. Wait for **Last saved** before switching students.
 5. After submitting, students can choose **Back to assessments** from an open paper or **Refresh assessments** from the list. Open the graded paper to see skill totals and feedback. Answer keys stay private. Removing enrollment blocks access. Completed courses keep read-only results and archived courses are hidden.
+
+### Timing and extra time
+
+Leave **Time limit** blank for untimed work or set 1–480 minutes before publishing. Under **Students**, set 0–240 extra minutes per learner and choose **Save time** before they start. Only roster managers see the settings. Students see their own allotted time. Changing the allowance affects future starts only.
+
+**Start assessment** reveals the questions and starts a server clock. Reloading, leaving the page and reconnecting preserve the deadline. Submit before time runs out. Expiry closes the attempt without automatic submission. Automatic submission and the full simulator remain in Step 23. Homework deadlines still allow late submissions.
 
 ### Assessment API and rollout
 
-Deploy the API with migration `0016_assessments.sql` after `0015_calendar.sql`, then deploy the frontend. PostgreSQL holds the papers, answers and grades. Include these private records in the database backup. All routes below use the prefix `/api/courses/{course_id}/assessments` and bearer authentication.
+Apply migrations through `0022_work_drafts.sql` before deploying the frontend. Set an optional integer `minutes` on a paper. Update an allowance with `PATCH /api/courses/{course_id}/enrollments/{student_id}` and the roster member’s `version` and `extra_minutes`. PostgreSQL holds the papers, answers and grades. Include these private records in the database backup. All routes below use the prefix `/api/courses/{course_id}/assessments` and bearer authentication.
 
 | Method and suffix | Behavior |
 | --- | --- |
@@ -413,6 +441,7 @@ Deploy the API with migration `0016_assessments.sql` after `0015_calendar.sql`, 
 | `POST` | Create a draft with a unique `Idempotency-Key` and a paper like the example below. Reuse the key for identical retries. |
 | `GET /{id}` | Returns the paper, version, publication state and submissions visible to the caller. |
 | `PATCH /{id}` | Send `{"action":"edit","version":0,"paper":{...}}` or `{"action":"publish","version":1}` with the current version. Stale edits and changes to published papers return 409. |
+| `POST /{id}/start` | Start a timed paper once. Repeating while open keeps the same deadline. Fetch the detail again for questions and timing. |
 | `POST /{id}/submissions` | Send `{"answers":["Paris","My response"]}` in question order. An identical retry returns the saved ID. Changed answers return 409. |
 | `PATCH /{id}/submissions/{submission_id}` | Send `{"marks":[null,4],"feedback":"Good examples.","band":6.5}`. Use null for automatic marks. The server calculates the total. |
 

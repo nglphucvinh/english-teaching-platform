@@ -20,6 +20,8 @@ flowchart TD
     G -->|No| I["Student reads the final feedback"]
 ```
 
+**Drafts** Homework text and teacher comments save privately. Wait for **Last saved** before closing. Reattach files and recordings after reopening.
+
 **Check** Each review is final for that attempt. A correction unlocks one more submission and preserves earlier work. Refresh assignments to see changes from the other session.
 
 **Speaking** The teacher can play audio and return a reviewed transcript manually. Automatic transcription is off on staging. When enabled, it needs consent on each attempt and a teacher request. Students see only the transcript returned with feedback.
@@ -45,7 +47,7 @@ flowchart TD
 
 **Check** A teacher may add feedback to an automatically scored paper. Answer keys remain private. Only graded submissions contribute to progress percentages.
 
-**Before submission** Students should finish all answers before leaving the page. There is no autosave. Schedule the exam separately in the shared calendar.
+**Before submission** [Private drafts](../../README.md#autosave-and-recovery) restore saved answers and feedback when the same authorized user reopens the work. For a timed paper, set individual extra minutes before the student starts. The clock continues through interruptions. The student must submit before expiry. Schedule the exam separately in the shared calendar.
 
 [Grading guide](../../README.md#assessments-and-grades) · [Assessment rules](../../backend/src/assessments.rs)
 

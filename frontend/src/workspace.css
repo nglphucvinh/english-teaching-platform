@@ -1,6 +1,6 @@
 [hidden] { display: none !important; }
 button, summary { cursor: pointer; }
-:where(button, a, select, summary, input, textarea):focus-visible {
+:is(button, a, select, summary, input, textarea, audio):focus-visible {
     outline: 3px solid #a25611;
     outline-offset: 3px;
 }
@@ -222,4 +222,34 @@ h2, h3 { letter-spacing: -.025em; }
     .course-tabs { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px; }
     .course-tabs button { background: var(--action-faint); }
     .course-tabs button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
+.skip-link { position: absolute; left: 1rem; top: -20rem; background: white; color: var(--brand); padding: .8rem; z-index: 3; }
+.skip-link:focus { top: 1rem; }
+.timing-form { display: flex; align-items: end; gap: .6rem; flex-wrap: wrap; }
+.roster .timing-form label { flex: 0 1 9rem; }
+.draft-status {
+    display: flex; align-items: center; flex-wrap: wrap; gap: .5rem;
+    color: var(--brand); background: var(--action-soft); border-left: .25rem solid var(--action);
+    padding: .65rem .85rem; margin-bottom: .75rem; font-size: .9375rem; line-height: 1.5;
+}
+.draft-status[data-unsaved] { background: #fff0d3; border-color: #9b5500; color: #693500; }
+:is(.assessments, .assignments, .roster) :is(input, select, textarea, button, .exam-copy, .task-copy, legend) { font-size: 1rem; }
+:is(.assessments, .assignments, .roster) :is(label, small, .task-date) { font-size: .9375rem; }
+:is(.assessments, .assignments) :is(.account-form, label, .exam-card) { min-width: 0; overflow-wrap: anywhere; }
+:is(.assessments, .assignments) :is(button, input:not([type="checkbox"]), select) { min-height: 2.75rem; }
+:is(.assessments, .assignments) fieldset { margin-inline: 0; }
+.assignments legend { padding: .5rem 0; font-weight: 700; }
+.assessments [role="timer"] { color: var(--brand); font-variant-numeric: tabular-nums; }
+.assessments [role="alert"]:empty { display: none; }
+@media (max-width: 540px) {
+    .exam-fields { grid-template-columns: minmax(0, 1fr); }
+    .assignments .action-count { white-space: normal; }
+    .assignments .audio-input { padding: .6rem; }
+}
+
+@media (min-height: 640px) and (min-width: 600px) {
+    .attempt-status, .assessments form > .draft-status { position: sticky; top: 0; z-index: 1; }
+    .attempt-status { background: white; padding-top: .5rem; }
+    .assessments form :is(input, select, textarea, button) { scroll-margin-block-start: 10rem; }
 }

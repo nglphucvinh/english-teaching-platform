@@ -2,6 +2,11 @@ use super::*;
 use gloo_net::http::RequestBuilder;
 use serde_json::{Value, json};
 
+pub(super) const DISCONNECTED: &str = "Could not connect. Please try again.";
+pub(super) const BUSY: &str = "The service is busy. Please try again in a few seconds.";
+pub(super) const UNAVAILABLE: &str = "This item is no longer available. Refresh the page.";
+pub(super) const FORBIDDEN: &str = "You do not have permission for this action.";
+
 #[derive(Clone, Deserialize)]
 struct Account {
     id: i64,
@@ -91,10 +96,12 @@ impl Api {
             }
             None => request.send().await,
         }
-        .map_err(|_| "Could not connect. Please try again.")?;
+        .map_err(|_| DISCONNECTED)?;
         match response.status() {
             200 | 201 => Ok(response),
-            404 => Err("This item is no longer available. Refresh the page."),
+            404 => Err(UNAVAILABLE),
+            410 => Err(drafts::EXPIRED),
+            412 => Err(drafts::CONFLICT),
             408 => Err("The upload timed out. Try again."),
             413 if file_upload => Err("Choose a file no larger than 200 MiB."),
             413 => Err("This form is too large. Shorten the content and try again."),
@@ -110,13 +117,13 @@ impl Api {
                 }
                 Err("Please sign in again.")
             }
-            403 => Err("You do not have permission for this action."),
+            403 => Err(FORBIDDEN),
             409 => Err(self.conflict),
             507 => {
                 Err("Course storage is full. Remove files or wait for pending removals to finish.")
             }
             502 => Err("An external service failed. Please try again."),
-            503 => Err("The service is busy. Please try again in a few seconds."),
+            503 => Err(BUSY),
             _ => Err("The request failed. Please try again."),
         }
     }
