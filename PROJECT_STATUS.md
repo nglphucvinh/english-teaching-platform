@@ -7,7 +7,7 @@
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 18. [IELTS Classroom is live on staging](deploy/render.md#staging-results-for-pr-41). The frontend runs `a35b3d0` and the API runs `2a1d3d1`. Production remains disabled.
+**Current phase:** Step 18 launch checks remain open. Step 19 is in local development. [IELTS Classroom is live on staging](deploy/render.md#staging-results-for-pr-41). The frontend runs `a35b3d0` and the API runs `2a1d3d1`. Production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -33,7 +33,7 @@ On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independe
 
 | Steps | What to build on | Next outcome |
 | --- | --- | --- |
-| 19 | PR #41 preserves unsaved entries in memory within a course. Assessments still have one final submission and no persistent autosave. | Recover authorized drafts after interruptions and make controls, audio and timing accessible. |
+| 19 | Local migration 0022 adds versioned [private drafts](README.md#autosave-and-recovery) and fixed deadlines with extra time. Staging still uses PR #41. | Recover authorized drafts after interruptions and make controls, audio and timing accessible. |
 | 20–21 | Course dashboards, pending counts, rubric text and correction history already exist. | Put today's actions and a grading queue across courses on the home pages. Add reusable feedback, inline corrections and criterion-level Writing and Speaking estimates. |
 | 22–23 | Curriculum templates and basic exams already exist. Listening currently uses classroom audio. | Reuse versioned content in practice, timed mocks and formal assessments. Keep playback, attempts, feedback release and grades separate by mode. |
 | 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
@@ -508,4 +508,10 @@ Continue [Step 18](checklist.md#step-18--production-deployment) with [staging va
 3. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
 4. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
 
-The first planned product step is [Step 19](checklist.md#step-19--autosave-recovery-and-accessibility). Define what is saved, how conflicting edits are resolved and how long drafts are retained. Test interrupted writing and grading before adding timed exams. Keep this work separate from launch approval.
+### Step 19 local implementation
+
+[Autosave and recovery](README.md#autosave-and-recovery) covers assessment answers, homework and corrections, and both teacher review forms. The server keeps the latest private copy for a provisional 30 days. Stale tabs retain local edits and offer to load the saved version. Submission and release consume the draft. No attachments or consent choices are restored. [Optional timing](README.md#timing-and-extra-time) freezes the learner’s allowance at start. Expiry closes the attempt. Automatic submission remains in Step 23.
+
+The local Rust suite passed 69 backend and 7 frontend tests with the separate direct storage test ignored. PostgreSQL tests covered concurrent writers, permissions, retention, finality and expiry. Headless Chrome exercised interrupted student and teacher work, lost save responses, two tabs, cross-account isolation and keyboard playback with a synthetic WAV. Axe reported no violations on the tested roster, audio, homework, assessment and grading views at desktop and simulated mobile widths. The 200% root text check found no page overflow at 320, 375 and 1280 CSS pixels.
+
+[Step 19](checklist.md#step-19--autosave-recovery-and-accessibility) still needs physical-device and screen reader checks, confirmation of the provisional defaults, a merged PR and staging verification. Keep this work separate from launch approval.

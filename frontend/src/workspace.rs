@@ -137,6 +137,7 @@ pub(super) fn Workspace(
     provide_context(nav);
     view! {
         <div class="classroom" class:teacher-courses=teacher>
+            <a class="skip-link" href="#workspace">"Skip to workspace"</a>
             <header class="masthead">
                 <div class="mast-inner">
                     <Brand />
@@ -156,9 +157,9 @@ pub(super) fn Workspace(
                         }).collect_view()}
                     </nav>
                     <div class="account-tools">
-                        <button title="My profile" aria-label="My profile" class="avatar" aria-current=move ||(nav.page.get()==Page::Profile).then_some("page")
-                            on:click=move |_|nav.go(Page::Profile)>{initials}</button>
-                        <button title="Sign out" aria-label="Sign out" on:click=move |_|{clear_token();on_logout.run(());}><Icon name="Sign out" /></button>
+                        <button title="My profile" aria-label=format!("My profile · {initials}") class="avatar" aria-current=move ||(nav.page.get()==Page::Profile).then_some("page")
+                            on:click=move |_|nav.go(Page::Profile)>{initials.clone()}</button>
+                        <button title="Sign out" aria-label="Sign out" on:click=move |_|{if drafts::can_leave(){clear_token();on_logout.run(());}}><Icon name="Sign out" /></button>
                     </div>
                 </div>
             </header>

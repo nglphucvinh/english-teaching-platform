@@ -34,6 +34,7 @@ struct Member {
     display_name: String,
     email: String,
     eligible: bool,
+    extra_minutes: i32,
     version: i64,
 }
 
@@ -80,7 +81,7 @@ async fn roster(
 ) -> Result<Json<Roster>, StatusCode> {
     // Keep inactive and re-assigned accounts removable.
     let students = sqlx::query_as(
-        "SELECT e.student_id, e.status, u.display_name, u.email, e.version,
+        "SELECT e.student_id, e.status, u.display_name, u.email, e.version, e.extra_minutes,
                 (u.is_active AND u.role='student') AS eligible
          FROM enrollments e JOIN app_users u ON u.id=e.student_id
          WHERE e.course_id=$1 AND e.status<>'cancelled' ORDER BY u.display_name, u.id",
@@ -135,7 +136,7 @@ pub(super) async fn enroll(
         "WITH added AS (
             INSERT INTO enrollments (course_id, student_id) VALUES ($1, $2)
             ON CONFLICT (course_id, student_id) DO UPDATE
-              SET status='active', enrolled_at=NOW(), completed_at=NULL, version=enrollments.version+1
+              SET status='active', extra_minutes=0, enrolled_at=NOW(), completed_at=NULL, version=enrollments.version+1
               WHERE enrollments.status='cancelled'
             RETURNING id, version
          )
@@ -183,6 +184,43 @@ pub(super) async fn remove(
     .await
     .map_err(database_error)?;
     if changed.rows_affected() == 0 {
+        return Err(StatusCode::CONFLICT);
+    }
+    roster(tx, course, status).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Timing {
+    version: i64,
+    extra_minutes: i32,
+}
+
+pub(super) async fn timing(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path((course, student)): Path<(i64, i64)>,
+    Json(input): Json<Timing>,
+) -> Result<Json<Roster>, StatusCode> {
+    let (mut tx, status) = open_course(&state.database, &user, course).await?;
+    if !(0..=240).contains(&input.extra_minutes) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    if !matches!(status.as_str(), "draft" | "active") {
+        return Err(StatusCode::CONFLICT);
+    }
+    let result = sqlx::query(
+        "UPDATE enrollments SET extra_minutes=$4,version=version+1
+        WHERE course_id=$1 AND student_id=$2 AND version=$3 AND status='active'",
+    )
+    .bind(course)
+    .bind(student)
+    .bind(input.version)
+    .bind(input.extra_minutes)
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    if result.rows_affected() == 0 {
         return Err(StatusCode::CONFLICT);
     }
     roster(tx, course, status).await

@@ -200,15 +200,17 @@ Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use syntheti
 
 ## IELTS learning roadmap
 
-Steps 19–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
+Step 19 is in local development. Steps 20–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
 
 ### Step 19 — Autosave, recovery and accessibility
 
 **Critical**
 
-- [ ] **F01** Save unfinished assessment answers, essays, homework and teacher feedback. Display the last successful save, connection failures and retry status.
-- [ ] Recover the latest saved work after reload, disconnection or sign-in by the same authorized user. Test conflicting edits in two tabs, account switching, revoked enrollment and expired attempts. Keep submitted work final.
+- [x] **F01** Save unfinished assessment answers, essays, homework and teacher feedback. Display the last successful save, connection failures and retry status.
+- [x] Recover the latest saved work after reload, disconnection or sign-in by the same authorized user. Test conflicting edits in two tabs, account switching, revoked enrollment and expired attempts. Keep submitted work final.
 - [ ] **F24** Verify keyboard navigation, visible focus, screen reader labels, text resizing, contrast and accessible audio controls on desktop and mobile. Apply individual timing accommodations without exposing other learners' settings.
+
+[Local verification](PROJECT_STATUS.md#step-19-local-implementation) covered PostgreSQL, Chrome keyboard navigation and playback, simulated mobile layouts, text resizing and automated accessibility scans. Confirm manual screen reader and physical mobile behavior before closing F24. Record the merged PR and staging results separately.
 
 ### Step 20 — Personalized dashboards and grading
 

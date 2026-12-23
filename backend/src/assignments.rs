@@ -1,6 +1,7 @@
 use super::*;
 use accounts::database_error;
 use courses::{Tx, access};
+use drafts::{Kind, Target};
 use sqlx::PgConnection;
 
 #[path = "assignment_files.rs"]
@@ -205,6 +206,8 @@ pub(super) async fn attempts(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Submission {
+    #[serde(default)]
+    draft_version: i64,
     attempt: i32,
     #[serde(default)]
     answer: String,
@@ -266,6 +269,9 @@ pub(super) async fn submit(
         None if input.attempt == 1 => (),
         _ => return Err(StatusCode::CONFLICT),
     }
+    let target = Target::new(course, Kind::Homework, assignment, i64::from(input.attempt));
+    target.lock(&mut tx, user.id).await?;
+    target.finish(&mut tx, user.id, input.draft_version).await?;
     files::link(&mut tx, user.id, course, Some(assignment), input.file_id).await?;
     let id = sqlx::query_scalar(
         "INSERT INTO assignment_attempts(assignment_id,student_id,attempt,answer,file_id,course_id,audience,allow_transcription)
@@ -292,6 +298,8 @@ pub(super) async fn submit(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Review {
+    #[serde(default)]
+    draft_version: i64,
     transcript: Option<String>,
     feedback: String,
     score: Option<i32>,
@@ -319,6 +327,9 @@ pub(super) async fn review(
     if !speaking && transcript.is_some() {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let target = Target::new(course, Kind::Review, assignment, attempt);
+    target.lock(&mut tx, user.id).await?;
+    target.finish(&mut tx, user.id, input.draft_version).await?;
     let saved = sqlx::query(
         "UPDATE assignment_attempts SET feedback=$3,score=$4,
         revision_requested=$5,reviewed_at=clock_timestamp(),transcript=$6,
@@ -339,4 +350,85 @@ pub(super) async fn review(
     }
     tx.commit().await.map_err(database_error)?;
     Ok(Json(attempt))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HomeworkDraft {
+    answer: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviewDraft {
+    feedback: String,
+    score: String,
+    #[serde(rename = "revision_requested")]
+    _revision_requested: bool,
+    transcript: String,
+}
+
+pub(super) async fn check_draft(
+    db: &mut PgConnection,
+    course: i64,
+    assignment: i64,
+    part: i64,
+    user: &AuthenticatedUser,
+    content: Option<&serde_json::Value>,
+) -> Result<(), StatusCode> {
+    let student = (user.role == "student").then_some(user.id);
+    let speaking = visible(db, course, assignment, student).await?;
+    if let Some(student) = student {
+        let latest: Option<(i32, bool)> = sqlx::query_as(
+            "SELECT attempt,revision_requested FROM assignment_attempts
+            WHERE assignment_id=$1 AND student_id=$2 ORDER BY attempt DESC LIMIT 1",
+        )
+        .bind(assignment)
+        .bind(student)
+        .fetch_optional(&mut *db)
+        .await
+        .map_err(database_error)?;
+        let expected = match latest {
+            None => 1,
+            Some((n, true)) => i64::from(n) + 1,
+            _ => return Err(StatusCode::CONFLICT),
+        };
+        if part != expected {
+            return Err(StatusCode::CONFLICT);
+        }
+        if let Some(data) = content {
+            let draft = HomeworkDraft::deserialize(data).map_err(|_| StatusCode::BAD_REQUEST)?;
+            if draft.answer.contains('\0') || draft.answer.chars().count() > 20000 {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+        }
+    } else {
+        let open: bool = sqlx::query_scalar(
+            "SELECT reviewed_at IS NULL FROM assignment_attempts
+            WHERE assignment_id=$1 AND id=$2",
+        )
+        .bind(assignment)
+        .bind(part)
+        .fetch_optional(db)
+        .await
+        .map_err(database_error)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+        if !open {
+            return Err(StatusCode::CONFLICT);
+        }
+        if let Some(data) = content {
+            let draft = ReviewDraft::deserialize(data).map_err(|_| StatusCode::BAD_REQUEST)?;
+            if [&draft.feedback, &draft.score, &draft.transcript]
+                .iter()
+                .any(|text| text.contains('\0'))
+                || draft.feedback.chars().count() > 4000
+                || draft.score.len() > 32
+                || draft.transcript.chars().count() > 50000
+                || (!speaking && !draft.transcript.is_empty())
+            {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+        }
+    }
+    Ok(())
 }

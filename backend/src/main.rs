@@ -10,6 +10,7 @@ mod communication;
 mod course_tests;
 mod courses;
 mod curricula;
+mod drafts;
 mod enrollments;
 mod invitations;
 mod lessons;
@@ -543,6 +544,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .clone()
             .cleanup_loop(app_state.database.clone()),
     );
+    tokio::spawn(drafts::cleanup(app_state.database.clone()));
     let mut app = router(app_state);
     if development {
         app = app.layer(CorsLayer::permissive());
@@ -579,6 +581,14 @@ fn router(app_state: AppState) -> Router {
         .route("/api/student/dashboard", get(student_dashboard))
         .route("/api/student/courses", get(list_student_courses))
         .route("/api/student/courses/{course_id}", get(get_student_course))
+        .route(
+            "/api/courses/{course}/drafts/{kind}/{item}/{part}",
+            get(drafts::read).put(drafts::save),
+        )
+        .route(
+            "/api/courses/{course_id}/assessments/{id}/start",
+            post(assessments::start),
+        )
         .route(
             "/api/courses/{course_id}/assessments",
             get(assessments::list).post(assessments::create),
@@ -689,7 +699,7 @@ fn router(app_state: AppState) -> Router {
         )
         .route(
             "/api/courses/{course_id}/enrollments/{student_id}",
-            axum::routing::delete(enrollments::remove),
+            axum::routing::delete(enrollments::remove).patch(enrollments::timing),
         )
         .route("/api/admin/dashboard", get(admin_dashboard))
         .route("/api/admin/users", get(accounts::list).post(accounts::add))

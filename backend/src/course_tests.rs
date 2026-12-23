@@ -344,7 +344,7 @@ async fn enrollment_grants_and_revokes_access_in_the_same_session(pool: PgPool) 
     assert_eq!(
         added,
         json!({"status":"draft","students":[{"student_id":sid,"status":"active","email":"student@example.com",
-        "display_name":"Student","eligible":true,"version":0}]})
+        "display_name":"Student","eligible":true,"version":0,"extra_minutes":0}]})
     );
     assert_eq!(
         client.call("GET", &path, &admin, Value::Null, 200).await,
@@ -671,3 +671,6 @@ mod speaking_tests;
 
 #[path = "communication_tests.rs"]
 mod communication_tests;
+
+#[path = "draft_tests.rs"]
+mod draft_tests;

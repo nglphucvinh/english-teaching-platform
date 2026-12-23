@@ -121,7 +121,10 @@ impl Panel {
                     }
                 }
                 Err(error) => {
-                    self.tasks.set(None);
+                    // A connection failure must leave unsent edits mounted for retry.
+                    if matches!(error, accounts::UNAVAILABLE | accounts::FORBIDDEN) {
+                        self.tasks.set(None);
+                    }
                     self.error.set(error);
                 }
             }
@@ -173,6 +176,10 @@ impl Panel {
                 Ok(_) => {
                     self.notice.set(message);
                     self.composing.set(false);
+                    // Do not reopen the previous attempt while its history reloads.
+                    if !self.teacher {
+                        self.attempts.set(None);
+                    }
                     self.refresh(id);
                 }
                 Err(reason) => self.error.set(reason),
@@ -233,12 +240,12 @@ pub(super) fn Assignments(api: Api, course: i64, teacher: bool, active: bool) ->
                     </Show>
                 </h3>
                 <button type="button" class="link-button" disabled=busy on:click=move |_| {
-                    panel.notice.set(""); panel.refresh(panel.selected.get_untracked());
+                    if drafts::can_leave(){panel.notice.set(""); panel.refresh(panel.selected.get_untracked());}
                 }>"Refresh assignments"</button>
             </div>
             {(teacher && active).then(||view!{
                 <button class="secondary-button" disabled=move ||busy() || panel.composing.get()
-                    on:click=move |_|{panel.composing.set(true);panel.error.set("");panel.notice.set("");panel.selected.set(None);}>"New assignment"</button>
+                    on:click=move |_|{if !drafts::can_leave(){return;}panel.composing.set(true);panel.error.set("");panel.notice.set("");panel.selected.set(None);}>"New assignment"</button>
             })}
             <Show when=move || panel.composing.get()><TaskEditor panel=panel /></Show>
             <Show when=busy><p role="status">"Updating assignments…"</p></Show>
@@ -298,6 +305,7 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
             <button class="task-summary" disabled=move||panel.busy.get() || panel.composing.get()
                 aria-expanded=move ||open().to_string() on:click=move |_|{
                     panel.notice.set("");
+                    if !drafts::can_leave(){return;}
                     if open(){panel.selected.set(None);}else{panel.refresh(Some(id));}
                 }>
                 <span class="task-title">{task.title}</span>
@@ -523,9 +531,20 @@ fn Answer(panel: Panel, id: i64, attempt: i32, speaking: bool, enabled: bool) ->
     let consent = RwSignal::new(false);
     let recording = RwSignal::new(false);
     let answer = RwSignal::new(String::new());
+    let draft = drafts::Draft::connect(
+        panel.api,
+        panel.course,
+        format!("homework/{id}/{attempt}"),
+        true,
+        move || json!({"answer":answer.get()}),
+        move |data| answer.set(data["answer"].as_str().unwrap_or_default().into()),
+    );
     let file = Attachment::new();
     let submit = move |e: SubmitEvent| {
         e.prevent_default();
+        if !draft.ready() {
+            return;
+        }
         if speaking && (recording.get_untracked() || file.audio.get_untracked().is_none()) {
             panel.error.set("Record or choose an audio file first.");
             return;
@@ -536,7 +555,7 @@ fn Answer(panel: Panel, id: i64, attempt: i32, speaking: bool, enabled: bool) ->
         }
         panel.save(
             Request::post(&panel.history(id)),
-            json!({"attempt":attempt,"answer":answer.get_untracked(),"allow_transcription":consent.get_untracked()}),
+            json!({"draft_version":draft.version(),"attempt":attempt,"answer":answer.get_untracked(),"allow_transcription":consent.get_untracked()}),
             Some(file),
             Some(id),
             "Work submitted.",
@@ -544,8 +563,10 @@ fn Answer(panel: Panel, id: i64, attempt: i32, speaking: bool, enabled: bool) ->
     };
     view! {
         <form on:submit=submit>
-            <fieldset class="account-form" disabled=move || panel.busy.get()>
-                <label>"Your answer"<textarea rows="5" maxlength="20000" on:input=move|e|answer.set(event_target_value(&e)) /></label>
+            {draft.notice()}
+            <fieldset class="account-form" disabled=move || panel.busy.get() || !draft.editable()>
+                <small>"Only your text is autosaved. Attach files or recordings again after reopening."</small>
+                <label>"Your answer"<textarea prop:value=move||answer.get() rows="5" maxlength="20000" on:input=move|e|answer.set(event_target_value(&e)) /></label>
                 {if speaking{
                     view!{
                         <speaking::AudioInput file=file recording=recording consent=consent />
@@ -556,7 +577,7 @@ fn Answer(panel: Panel, id: i64, attempt: i32, speaking: bool, enabled: bool) ->
                         })}
                     }.into_any()
                 }else{view!{<FileField file=file label="Your file (optional)" />}.into_any()}}
-                <button class="primary-button" disabled=move||recording.get()>{if attempt==1 {"Submit work"}else{"Submit correction"}}</button>
+                <button class="primary-button" disabled=move||recording.get() || !draft.ready()>{if attempt==1 {"Submit work"}else{"Submit correction"}}</button>
             </fieldset>
         </form>
     }
@@ -579,8 +600,26 @@ fn AttemptCard(
     let score = RwSignal::new(String::new());
     let revision = RwSignal::new(false);
     let attempt = item.id;
+    let grading = panel.teacher && panel.active && item.reviewed_at.is_none();
+    let draft = drafts::Draft::connect(
+        panel.api,
+        panel.course,
+        format!("review/{id}/{attempt}"),
+        grading,
+        move || json!({"feedback":feedback.get(),"score":score.get(),"revision_requested":revision.get(),"transcript":transcript.get()}),
+        move |data| {
+            feedback.set(data["feedback"].as_str().unwrap_or_default().into());
+            score.set(data["score"].as_str().unwrap_or_default().into());
+            revision.set(data["revision_requested"].as_bool().unwrap_or_default());
+            transcript.set(data["transcript"].as_str().unwrap_or_default().into());
+            include.set(false);
+        },
+    );
     let review = move |e: SubmitEvent| {
         e.prevent_default();
+        if !draft.ready() {
+            return;
+        }
         let points = match score.get_untracked().as_str() {
             "" => None,
             value => match value.parse::<i32>() {
@@ -601,7 +640,7 @@ fn AttemptCard(
                 .set("Enter a reviewed transcript or uncheck the sharing option.");
             return;
         }
-        let data = json!({"transcript":reviewed,"feedback":feedback.get_untracked(),"score":points,"revision_requested":revision.get_untracked()});
+        let data = json!({"draft_version":draft.version(),"transcript":reviewed,"feedback":feedback.get_untracked(),"score":points,"revision_requested":revision.get_untracked()});
         panel.save(
             Request::patch(&format!("{}/{attempt}", panel.history(id))),
             data,
@@ -616,7 +655,7 @@ fn AttemptCard(
             <p class="task-date">{format!("Attempt {} · {}{}",item.attempt,local_time(item.submitted_at),if item.late{" · Late"}else{""})}</p>
             <p class="task-copy">{item.answer}</p>
             {item.file.map(|file|view!{
-                {speaking.then(||view!{<speaking::Playback api=panel.api course=panel.course id=file.id />})}
+                {speaking.then(||view!{<speaking::Playback api=panel.api course=panel.course id=file.id attempt=item.attempt />})}
                 <Download file=file api=panel.api assignment_course=panel.course />
             })}
             {item.transcript.map(|text|view!{
@@ -630,17 +669,19 @@ fn AttemptCard(
                     {item.reviewed_at.map(|date|view!{<small>{local_time(date)}</small>})}
                 </div>
             })}
-            {(panel.teacher && panel.active && item.reviewed_at.is_none()).then(||view!{
+            {grading.then(||view!{
                 <form on:submit=review>
-                    <fieldset class="account-form" disabled=move||panel.busy.get()>
+                    {draft.notice()}
+                    <fieldset class="account-form" disabled=move||panel.busy.get() || !draft.editable()>
+                        <legend>{format!("Private feedback for attempt {}", item.attempt)}</legend>
                         {speaking.then(||view!{
                             <speaking::Transcript panel=panel id=id attempt=attempt allowed=allowed enabled=enabled has_draft=has_draft
                                 text=transcript include=include generating=generating />
                         })}
-                        <label>"Feedback"<textarea required maxlength="4000" rows="3" on:input=move|e|feedback.set(event_target_value(&e)) /></label>
-                        <label>"Score out of 100 (optional)"<input type="number" min="0" max="100" step="1" on:input=move|e|score.set(event_target_value(&e)) /></label>
-                        <label class="toggle"><input type="checkbox" on:change=move|e|revision.set(event_target_checked(&e)) />"Request correction"</label>
-                        <button class="primary-button" disabled=move||generating.get()>"Return feedback"</button>
+                        <label>"Feedback"<textarea required maxlength="4000" rows="3" prop:value=move||feedback.get() on:input=move|e|feedback.set(event_target_value(&e)) /></label>
+                        <label>"Score out of 100 (optional)"<input type="number" min="0" max="100" step="1" prop:value=move||score.get() on:input=move|e|score.set(event_target_value(&e)) /></label>
+                        <label class="toggle"><input type="checkbox" prop:checked=move||revision.get() on:change=move|e|revision.set(event_target_checked(&e)) />"Request correction"</label>
+                        <button class="primary-button" disabled=move||generating.get() || !draft.ready()>"Return feedback"</button>
                     </fieldset>
                 </form>
             })}
