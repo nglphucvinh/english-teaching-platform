@@ -9,7 +9,7 @@
 .course-status { padding: 5px 10px; border-radius: 999px; color: #475569; background: #f1f5f9; font-size: 12px; text-transform: capitalize; font-weight: 700; }
 .course-status[data-status="active"] { color: #116149; background: #d1fae5; }
 .course-status[data-status="draft"] { color: #854d0e; background: #fef3c7; }
-.course-status[data-status="completed"] { color: #164e63; background: #cffafe; }
+.course-status[data-status="completed"] { color: var(--brand); background: var(--action-soft); }
 .course-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .course-actions .primary-button { margin: 0; }
 .course-actions .archive { color: #9f3428; margin-left: auto; }
