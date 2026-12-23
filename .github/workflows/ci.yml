@@ -27,7 +27,7 @@ env:
 jobs:
   rust:
     name: Rust and frontend checks
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     outputs:
       source: ${{ steps.release-inputs.outputs.source }}
@@ -193,7 +193,7 @@ jobs:
     name: Deploy approved release (${{ needs.rust.outputs.deploy_arch }})
     needs: [rust, release]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     environment: production
     concurrency:
