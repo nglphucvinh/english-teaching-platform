@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Step 18 in progress — The redesigned workspaces are on staging. Next, repeat the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with the live API, then test quotas, slow uploads and cleanup after an API restart. Production remains disabled.**
+**Steps 18 and 19 in progress** · [Teacher and student draft recovery passed on staging](deploy/render.md#staging-results-for-pr-45). Next, check accessibility on physical devices and test quotas, slow uploads and cleanup after an API restart. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -180,7 +180,7 @@ Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use syntheti
 - [x] Verify course edits, enrollment, homework, grading, progress, calendar and attendance over staging HTTPS. Confirm access is denied before activation, without enrollment and after revocation. Archive the class and disable the test accounts.
 - [x] Verify [PR #40 on staging](deploy/render.md#staging-results-for-pr-40) at `2a1d3d1`. The compressed WebAssembly download shrank by 51%. Neon suspended with the teacher tab open and stayed idle after `/api/live`. Both hosts passed the API checks.
 - [x] Merge [PR #41](https://github.com/nglphucvinh/english-teaching-platform/pull/41) and deploy the [redesigned frontend](deploy/render.md#staging-results-for-pr-41) at `a35b3d0`. Verify the live sign-in screen and API routing. Check teacher and student navigation, draft retention and calendar updates with simulated API responses.
-- [ ] Repeat the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) against the live staging API after the redesign. Verify lesson access, assignment drafts after a course rename, calendar choices and removal from the student library after archiving.
+- [x] Repeat the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) against the live staging API after the redesign. [Verified on 25 December](deploy/render.md#staging-results-for-pr-45) with lesson access, assignment form preservation after a course rename, calendar choices and removal from the student library after archiving.
 - [ ] Measure cold starts, memory and temporary disk usage. Compare Render bandwidth and Neon compute over similar periods using the [idle usage procedure](deploy/render.md#check-idle-usage).
 - [x] Upload a 200 MiB PowerPoint deck directly to R2 in Chrome. Verify automatic retry, manual restart, the one-byte-over rejection, download integrity and revoked access.
 - [ ] Test course quotas and cleanup after an API restart. Check slow connections against the 15-minute upload window.
@@ -200,7 +200,7 @@ Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use syntheti
 
 ## IELTS learning roadmap
 
-Step 19 is in local development. Steps 20–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
+Step 19 is on staging with manual accessibility checks open. Steps 20–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
 
 ### Step 19 — Autosave, recovery and accessibility
 
@@ -208,9 +208,12 @@ Step 19 is in local development. Steps 20–28 are planned improvements. Step 29
 
 - [x] **F01** Save unfinished assessment answers, essays, homework and teacher feedback. Display the last successful save, connection failures and retry status.
 - [x] Recover the latest saved work after reload, disconnection or sign-in by the same authorized user. Test conflicting edits in two tabs, account switching, revoked enrollment and expired attempts. Keep submitted work final.
-- [ ] **F24** Verify keyboard navigation, visible focus, screen reader labels, text resizing, contrast and accessible audio controls on desktop and mobile. Apply individual timing accommodations without exposing other learners' settings.
+- [x] Deploy [PR #45](https://github.com/nglphucvinh/english-teaching-platform/pull/45) to both Render staging services at `b88e3b2` with migration 0022. [Verify with both roles](deploy/render.md#staging-results-for-pr-45) that reload and fresh sign-in restore private work, stale edits are blocked and submission or return clears the draft.
+- [x] Verify that the learner’s five extra minutes apply to a 30-minute quiz and that recovery preserves the [original deadline](deploy/render.md#staging-results-for-pr-45) without restarting the timer.
+- [x] Complete [Step 19 staging cleanup](PROJECT_STATUS.md#step-19-staging-verification) for [PR #45](https://github.com/nglphucvinh/english-teaching-platform/pull/45). Confirm zero remaining drafts, archive the test course and verify both temporary accounts are inactive.
+- [ ] **F24** Verify keyboard navigation, visible focus, screen reader labels, text resizing, contrast and accessible audio controls on desktop and physical mobile devices. Check that learners cannot see each other’s timing settings.
 
-[Local verification](PROJECT_STATUS.md#step-19-local-implementation) covered PostgreSQL, Chrome keyboard navigation and playback, simulated mobile layouts, text resizing and automated accessibility scans. Confirm manual screen reader and physical mobile behavior before closing F24. Record the merged PR and staging results separately.
+[Local verification](PROJECT_STATUS.md#step-19-local-implementation) covered PostgreSQL, Chrome keyboard navigation and playback, simulated mobile layouts, text resizing and automated accessibility scans. Confirm the provisional defaults and complete manual screen reader and physical mobile checks before closing Step 19.
 
 ### Step 20 — Personalized dashboards and grading
 
