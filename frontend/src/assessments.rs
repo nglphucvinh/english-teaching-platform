@@ -112,6 +112,8 @@ enum Page {
 
 #[derive(Clone, Copy)]
 struct Panel {
+    board: dashboard::Board,
+    focus: RwSignal<Option<dashboard::Target>>,
     api: Api,
     course: i64,
     teacher: bool,
@@ -155,6 +157,9 @@ impl Panel {
                     Ok(saved) => {
                         selected = Some(id.unwrap_or(saved));
                         self.notice.set(message);
+                        if self.teacher {
+                            self.board.refresh();
+                        }
                         self.page.set(None);
                     }
                     Err(e) => {
@@ -189,15 +194,21 @@ impl Panel {
 
 #[component]
 pub(super) fn Assessments(api: Api, course: i64, teacher: bool, active: bool) -> impl IntoView {
-    let panel=Panel{api:api.with_conflict("This assessment changed or the course is closed. Reopen the assessment to see the latest work.")
+    let board = expect_context::<dashboard::Board>();
+    let panel=Panel{board,focus:RwSignal::new(None),api:api.with_conflict("This assessment changed or the course is closed. Reopen the assessment to see the latest work.")
         .with_validation("Check the questions, answers and points. Complete every required field."),
         course,teacher,active,page:RwSignal::new(None),busy:RwSignal::new(false),error:RwSignal::new(""),notice:RwSignal::new("")};
-    panel.load(None);
+    board.on_link(course, true, panel.busy, move |target| {
+        panel.focus.set(target);
+        panel.page.set(None);
+        panel.load(target.map(|t| t.item));
+    });
     view! {
         <section class="assessments">
+            {move||panel.focus.get().filter(|t|t.submission.is_some()).map(|target|view!{<dashboard::ReviewNavigation target=target />})}
             <div class="section-heading">
-                <h3>{if teacher{"Assessments"}else{"Assessments and grades"}}</h3>
-                <button class="link-button" disabled=move||panel.busy.get() on:click=move|_|{if drafts::can_leave(){panel.load(None);}}>
+                <h2>{if teacher{"Assessments"}else{"Assessments and grades"}}</h2>
+                <button class="link-button" disabled=move||panel.busy.get() on:click=move|_|{if drafts::can_leave(){panel.focus.set(None);panel.load(None);}}>
                     {move||panel.page.with(|page|if matches!(page,Some(Page::Paper(..)|Page::Edit(..))){"Back to assessments"}else{"Refresh assessments"})}
                 </button>
             </div>
@@ -405,9 +416,13 @@ fn Assessment(panel: Panel, id: i64, detail: Detail) -> impl IntoView {
         paper,
         published,
         version,
-        submissions,
+        mut submissions,
         timing,
     } = detail;
+    let selected = panel.focus.get_untracked().and_then(|t| t.submission);
+    if let Some(sid) = selected {
+        submissions.retain(|s| s.id == sid);
+    }
     let total = paper.questions.iter().map(|q| q.points).sum::<i32>();
     let name = label(KINDS, &paper.kind).to_owned();
     let questions = paper.questions.clone();
@@ -454,7 +469,8 @@ fn Assessment(panel: Panel, id: i64, detail: Detail) -> impl IntoView {
             view!{<AnswerForm panel=panel id=id questions=paper.questions timing=timing />}.into_any()
         }else{().into_any()}}
         {(!submissions.is_empty()).then(||view!{
-            {panel.teacher.then(||view!{
+            {selected.and_then(|_|submissions.first()?.student.clone()).map(|name|view!{<h4>{name}</h4>})}
+            {(panel.teacher && selected.is_none()).then(||view!{
                 <div class="account-form">
                     <label>"Student submission"<select disabled=move||panel.busy.get() on:change=move|e|{if drafts::can_leave(){current.set(event_target_value(&e).parse().unwrap_or_default());}else{event_target::<web_sys::HtmlSelectElement>(&e).set_selected_index(current.get_untracked() as i32);}}>
                         {submissions.iter().enumerate().map(|(i,s)|view!{
@@ -680,6 +696,7 @@ fn Review(
                 </div>
             }).collect_view()}
             {grading.then(||view!{
+                <dashboard::SavedComments feedback=feedback />
                 <label>"Feedback"<textarea required maxlength="4000" prop:value=move||feedback.get() on:input=move|e|feedback.set(event_target_value(&e)) /></label>
                 <label>"Indicative IELTS band (optional)"<input type="number" min="0" max="9" step="0.5" prop:value=move||band.get() on:input=move|e|band.set(event_target_value(&e)) /></label>
                 <small>"Use half steps from 0 to 9. Grades and feedback are final."</small>

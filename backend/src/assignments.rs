@@ -73,6 +73,7 @@ pub(super) struct Task {
     resource_id: Option<i64>,
     #[serde(default)]
     speaking: bool,
+    skill: Option<String>,
 }
 
 pub(super) async fn create(
@@ -85,6 +86,20 @@ pub(super) async fn create(
     require_role(&user, "teacher")?;
     let key = creation_key(&headers)?;
     let title = text_field(&task.title, 200)?;
+    let skill = task.skill.as_deref().unwrap_or("homework");
+    if !matches!(
+        skill,
+        "reading"
+            | "listening"
+            | "writing"
+            | "grammar"
+            | "vocabulary"
+            | "participation"
+            | "homework"
+    ) || (task.speaking && skill != "homework")
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let instructions = text_field(&task.instructions, 20000)?;
     if !(1..=253402300799).contains(&task.due_at) {
         return Err(StatusCode::BAD_REQUEST);
@@ -92,7 +107,7 @@ pub(super) async fn create(
     let mut tx = access(&state.database, &user, course, true, true).await?;
     let prior: Option<(i64, bool)> = sqlx::query_as(
         "SELECT id,title=$3 AND instructions=$4 AND student_id IS NOT DISTINCT FROM $5
-         AND due_at=to_timestamp($6) AND resource_id IS NOT DISTINCT FROM $7 AND speaking=$8 FROM assignments
+         AND due_at=to_timestamp($6) AND resource_id IS NOT DISTINCT FROM $7 AND speaking=$8 AND skill=$9 FROM assignments
          WHERE course_id=$1 AND creation_key=$2",
     )
     .bind(course)
@@ -103,6 +118,7 @@ pub(super) async fn create(
     .bind(task.due_at as f64)
     .bind(task.resource_id)
     .bind(task.speaking)
+    .bind(skill)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -128,10 +144,10 @@ pub(super) async fn create(
     }
     files::link(&mut tx, user.id, course, None, task.resource_id).await?;
     let id=sqlx::query_scalar(
-        "INSERT INTO assignments(course_id,student_id,title,instructions,due_at,resource_id,creation_key,teacher_id,speaking)
-         SELECT $1,$2,$3,$4,to_timestamp($5),$6,$7,$8,$9 WHERE to_timestamp($5)>clock_timestamp() RETURNING id"
+        "INSERT INTO assignments(course_id,student_id,title,instructions,due_at,resource_id,creation_key,teacher_id,speaking,skill)
+         SELECT $1,$2,$3,$4,to_timestamp($5),$6,$7,$8,$9,$10 WHERE to_timestamp($5)>clock_timestamp() RETURNING id"
     ).bind(course).bind(task.student_id).bind(title).bind(instructions)
-    .bind(task.due_at as f64).bind(task.resource_id).bind(key).bind(user.id).bind(task.speaking)
+    .bind(task.due_at as f64).bind(task.resource_id).bind(key).bind(user.id).bind(task.speaking).bind(skill)
     .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
     tx.commit().await.map_err(database_error)?;
     if task.resource_id.is_some() {
@@ -144,6 +160,8 @@ pub(super) async fn create(
 pub(super) struct Attempt {
     id: i64,
     attempt: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    student_id: Option<i64>,
     student: Option<String>,
     answer: String,
     file: Option<serde_json::Value>,
@@ -187,7 +205,8 @@ pub(super) async fn attempts(
     let student = (user.role == "student").then_some(user.id);
     visible(&mut tx, course, assignment, student).await?;
     let attempts=sqlx::query_as(
-        "SELECT t.id,t.attempt,CASE WHEN $2::bigint IS NULL THEN u.display_name || ' · ' || u.email END AS student,
+        "SELECT t.id,t.attempt,CASE WHEN $2::bigint IS NULL THEN t.student_id END AS student_id,
+            CASE WHEN $2 IS NULL THEN u.display_name || ' · ' || u.email END AS student,
             t.answer,extract(epoch FROM t.submitted_at)::bigint AS submitted_at,t.submitted_at>a.due_at AS late,
             CASE WHEN f.id IS NOT NULL THEN jsonb_build_object('id',f.id,'filename',f.filename,
               'size_bytes',f.size_bytes) END AS file,

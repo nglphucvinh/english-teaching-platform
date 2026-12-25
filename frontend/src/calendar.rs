@@ -75,7 +75,7 @@ fn clock(time: i64) -> String {
     let d = date(time);
     format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
 }
-fn iso(time: i64) -> String {
+pub(super) fn iso(time: i64) -> String {
     let d = date(time);
     format!(
         "{:04}-{:02}-{:02}",
@@ -186,8 +186,11 @@ pub(super) fn Upcoming(api: Api, nav: Navigation, manager: bool) -> impl IntoVie
     let result = RwSignal::new(None);
     let current = now();
     let request = Request::get(&format!("{API_BASE_URL}/api/calendar")).query([
-        ("from", current.to_string()),
-        ("to", day(current, 7).to_string()),
+        (
+            "from",
+            if manager { day(current, 0) } else { current }.to_string(),
+        ),
+        ("to", day(current, if manager { 1 } else { 7 }).to_string()),
     ]);
     spawn_local(async move {
         let data = api.send::<Calendar>(request, None).await;
@@ -198,16 +201,18 @@ pub(super) fn Upcoming(api: Api, nav: Navigation, manager: bool) -> impl IntoVie
             <div class="campus" aria-hidden="true"></div>
             <div class="side-body">
                 <div class="side-heading">
-                    <h2>"Up next"</h2>
+                    <h2>{if manager{"Today’s schedule"}else{"Upcoming lessons"}}</h2>
                     <button class="link-button" on:click=move |_|nav.go(Page::Calendar)>"Calendar"<workspace::Icon name="Next" /></button>
                 </div>
                 {move || match result.get() {
                     None=>view!{<p role="status">"Loading schedule…"</p>}.into_any(),
                     Some(Err(message))=>view!{<p role="alert">{message}</p>}.into_any(),
                     Some(Ok(data))=>{
-                        let items = data.events.into_iter().filter(|e|upcoming(e,current,manager)).take(3).collect::<Vec<_>>();
+                        let items = data.events.into_iter().filter(|e|{
+                            if manager { e.status!="cancelled" } else {e.kind!="assignment" && upcoming(e,current,false)}
+                        }).collect::<Vec<_>>();
                         if items.is_empty() {
-                            view!{<p>"Nothing scheduled in the next seven days."</p>}.into_any()
+                            view!{<p>{if manager{"Nothing scheduled today."}else{"No classes scheduled in the next seven days."}}</p>}.into_any()
                         } else {
                             items.into_iter().map(|item|{
                                 let start=item.starts_at;
@@ -218,7 +223,7 @@ pub(super) fn Upcoming(api: Api, nav: Navigation, manager: bool) -> impl IntoVie
                                         nav.go(Page::Calendar);
                                     }>
                                         <span class="date-block">{MONTHS[d.get_month() as usize]}<b>{d.get_date()}</b></span>
-                                        <span><small>{format!("{} · {}",kind_name(&item.kind),clock(start))}</small>
+                                        <span><small>{format!("{} · {}{}",kind_name(&item.kind),clock(start),if item.status=="completed"{" · Completed"}else{""})}</small>
                                             <strong>{item.title}</strong><small>{item.course}</small>
                                         </span>
                                     </button>

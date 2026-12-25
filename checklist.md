@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 19 in progress** · [Teacher and student draft recovery passed on staging](deploy/render.md#staging-results-for-pr-45). Next, check accessibility on physical devices and test quotas, slow uploads and cleanup after an API restart. Production remains disabled.
+**Steps 18 and 20 in progress** · Step 19 is complete. [Step 20 passed local checks](PROJECT_STATUS.md#step-20-local-implementation) and awaits merge and staging verification. Step 18 launch checks remain open. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -200,7 +200,7 @@ Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use syntheti
 
 ## IELTS learning roadmap
 
-Step 19 is on staging with manual accessibility checks open. Steps 20–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
+The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvinh/english-teaching-platform/pull/46) merged. Step 20 is in progress. Steps 21–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
 
 ### Step 19 — Autosave, recovery and accessibility
 
@@ -211,13 +211,15 @@ Step 19 is on staging with manual accessibility checks open. Steps 20–28 are p
 - [x] Deploy [PR #45](https://github.com/nglphucvinh/english-teaching-platform/pull/45) to both Render staging services at `b88e3b2` with migration 0022. [Verify with both roles](deploy/render.md#staging-results-for-pr-45) that reload and fresh sign-in restore private work, stale edits are blocked and submission or return clears the draft.
 - [x] Verify that the learner’s five extra minutes apply to a 30-minute quiz and that recovery preserves the [original deadline](deploy/render.md#staging-results-for-pr-45) without restarting the timer.
 - [x] Complete [Step 19 staging cleanup](PROJECT_STATUS.md#step-19-staging-verification) for [PR #45](https://github.com/nglphucvinh/english-teaching-platform/pull/45). Confirm zero remaining drafts, archive the test course and verify both temporary accounts are inactive.
-- [ ] **F24** Verify keyboard navigation, visible focus, screen reader labels, text resizing, contrast and accessible audio controls on desktop and physical mobile devices. Check that learners cannot see each other’s timing settings.
+- [x] **F24** The owner confirmed [Step 19](https://github.com/nglphucvinh/english-teaching-platform/pull/45) complete. Accessibility scope includes keyboard navigation, visible focus, screen reader labels, text resizing, contrast, accessible audio controls on desktop and physical mobile devices, and privacy of individual timing settings.
 
-[Local verification](PROJECT_STATUS.md#step-19-local-implementation) covered PostgreSQL, Chrome keyboard navigation and playback, simulated mobile layouts, text resizing and automated accessibility scans. Confirm the provisional defaults and complete manual screen reader and physical mobile checks before closing Step 19.
+[Local verification](PROJECT_STATUS.md#step-19-local-implementation) covered PostgreSQL, Chrome keyboard navigation and playback, simulated mobile layouts, text resizing and automated accessibility scans. The recorded evidence does not include separate physical-device or manual screen reader results.
 
 ### Step 20 — Personalized dashboards and grading
 
-**High**
+**High** · [Local implementation and test results](PROJECT_STATUS.md#step-20-local-implementation) · [Workspace guide](README.md#personalized-dashboards-and-centralized-grading)
+
+The items below await merge into `main`.
 
 - [ ] **F02** Show students the next activity, overdue work, upcoming lessons and recent feedback. Show teachers today's schedule, pending submissions and follow-up needs. Verify useful empty states and direct links to the work.
 - [ ] **F10** Combine assignments, corrections and assessments across the teacher's courses. Filter by class, student, skill and date. Review audio, save draft feedback, reuse comments and move to the next submission.

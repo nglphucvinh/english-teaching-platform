@@ -7,7 +7,7 @@
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Full Rust  
-**Current phase:** [Step 19 autosave and recovery passed on Render staging](deploy/render.md#staging-results-for-pr-45) for teachers and students. Both services run `b88e3b2`. Manual accessibility checks and Step 18 launch checks remain open. Production remains disabled.
+**Current phase:** Step 20 personalized dashboards and centralized grading are [implemented and tested locally](#step-20-local-implementation). The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvinh/english-teaching-platform/pull/46) merged. [Render staging](deploy/render.md#staging-results-for-pr-45) last ran `b88e3b2`. Step 18 launch checks remain open and production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -33,8 +33,9 @@ On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independe
 
 | Steps | What to build on | Next outcome |
 | --- | --- | --- |
-| 19 | [Private drafts](README.md#autosave-and-recovery) and fixed deadlines with extra time are live on staging. [Both roles recovered saved work](#step-19-staging-verification). | Complete manual screen reader and physical-device checks and confirm the provisional defaults. |
-| 20–21 | Course dashboards, pending counts, rubric text and correction history already exist. | Put today's actions and a grading queue across courses on the home pages. Add reusable feedback, inline corrections and criterion-level Writing and Speaking estimates. |
+| 19 | [Private drafts](README.md#autosave-and-recovery) and fixed deadlines with extra time are live on staging. [Both roles recovered saved work](#step-19-staging-verification). | The owner confirmed completion after PR #46. |
+| 20 | [Personalized home pages and grading](README.md#personalized-dashboards-and-centralized-grading) use existing course permissions, audio, drafts and correction history. | Verify migration 0023 and both roles on staging after merge. |
+| 21 | Teachers can reuse private comments. | Add inline corrections and criterion-level Writing and Speaking estimates. |
 | 22–23 | Curriculum templates and basic exams already exist. Listening currently uses classroom audio. | Reuse versioned content in practice, timed mocks and formal assessments. Keep playback, attempts, feedback release and grades separate by mode. |
 | 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
 | 26–27 | Class reports and in-app notifications already exist. | Add skill trends, exports, portfolios, private tutor notes, lesson planning, safe copying, bulk actions and configurable reminders. |
@@ -495,13 +496,15 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
+[PR #46](https://github.com/nglphucvinh/english-teaching-platform/pull/46) merged the Step 19 staging record into `main` at `450b8a6`. The local Step 20 branch starts from that commit.
+
 [PR #45](https://github.com/nglphucvinh/english-teaching-platform/pull/45) merged into `main` as `b88e3b2` on 23 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51321847268) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51358511691) passed, including the 101 MiB storage check and both Linux architectures. Sourcery skipped review because its monthly allowance was exhausted. The changes were reviewed manually. Both Render services use manual deployment.
 
 [PR #43](https://github.com/nglphucvinh/english-teaching-platform/pull/43) added the staging walkthrough at `7aa56e3` after the [PR #41 redesign](deploy/render.md#staging-results-for-pr-41). The [live walkthrough](deploy/render.md#staging-results-for-pr-45) passed on the Step 19 build.
 
 ## 12. Next Recommended Work
 
-1. Finish [Step 19](checklist.md#step-19--autosave-recovery-and-accessibility) with manual screen reader and physical mobile checks. Confirm the provisional defaults, including 30-day draft retention.
+1. Review and merge [Step 20](checklist.md#step-20--personalized-dashboards-and-grading). Verify the dashboard, queue and migration 0023 on staging with separate synthetic accounts.
 2. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
 3. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
 4. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
@@ -519,3 +522,11 @@ On 25 December 2026, separate synthetic teacher and student accounts exercised t
 Read-only Neon checks found two student drafts before submission, two teacher drafts during grading and zero drafts before archive. The archived course disappeared from the student library. Connection failure and retry tests remain local evidence.
 
 After sign-out, the staging admin API confirmed `is_active=false` for both temporary accounts. The archived course history was retained and the preview accounts were untouched.
+
+### Step 20 local implementation
+
+The [home pages and grading queue](README.md#personalized-dashboards-and-centralized-grading) use the role-specific dashboard endpoints. Migration 0023 adds assignment skills and private saved comments. The teacher queue counts unreviewed attempts and assessments awaiting manual scoring across active courses. Overdue work and corrections awaiting resubmission appear separately.
+
+The local suite passed 72 backend and 9 frontend tests. The separate direct-storage test remained ignored. PostgreSQL coverage includes cross-course counts, correction requests and resubmission, mixed skills, timed expiry, feedback ordering, private comments, role checks and teacher isolation.
+
+Headless Chrome used two synthetic accounts and two courses. It exercised all four filters, empty results, private draft recovery after reload, saved comment reuse, grading across courses, a student correction, prior attempt history and WAV playback. Axe reported no violations and the browser measured no horizontal overflow on the two home pages, queue, review and audio views at 1280 and 320 CSS pixels. The narrow viewport was simulated. Step 20 has not been deployed.

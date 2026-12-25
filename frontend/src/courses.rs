@@ -104,7 +104,7 @@ pub(super) fn TeacherCourseManagement(session: Session, on_logout: Callback<()>)
         courses.with(|items| items.iter().find(|c| Some(c.details.id) == id).cloned())
     };
     view! {
-        <Workspace nav=nav session=session api=api on_logout=on_logout on_course=changed>
+        <Workspace nav=nav session=session api=api on_logout=on_logout on_course=changed open=open>
             <Show when=move ||loading.get()><p role="status">"Loading courses…"</p></Show>
             <Show when=move || !error.get().is_empty()>
                 <p role="alert" class="error-message">{move || error.get()}</p>
@@ -204,7 +204,7 @@ fn CourseHeader(
 
     view! {
         <header>
-            <h2 class="detail-heading"><CourseSummary course=details.clone() teacher=true /></h2>
+            <h1 class="detail-heading"><CourseSummary course=details.clone() teacher=true /></h1>
             <Show when=move || editing.get()>
                 <CourseEditor api=api initial=Some(course.clone()) changed=changed cancel=Some(cancel) />
             </Show>

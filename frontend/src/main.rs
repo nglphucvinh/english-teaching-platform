@@ -6,6 +6,7 @@ mod calendar;
 mod communication;
 mod courses;
 mod curricula;
+mod dashboard;
 mod drafts;
 mod enrollments;
 mod lessons;
@@ -310,7 +311,7 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
     });
 
     view! {
-        <Workspace nav=nav session=session api=files on_logout=on_logout>
+        <Workspace nav=nav session=session api=files on_logout=on_logout open=open_course>
             <div hidden=move ||nav.page.get()!=Page::Courses>
                 <Show when=move ||loading.get()><p role="status">"Loading your courses…"</p></Show>
                 <Show when=move ||course_load_succeeded.get()>
@@ -325,7 +326,7 @@ fn StudentWorkspace(session: Session, on_logout: Callback<()>) -> impl IntoView 
                         children=move |course|view!{
                             <section class="card course-detail">
                                 {move || selected_course.with(|detail|detail.as_ref().map(|d|view!{
-                                    <h2 class="detail-heading"><CourseSummary course=d.course.clone() teacher=false /></h2>
+                                    <h1 class="detail-heading"><CourseSummary course=d.course.clone() teacher=false /></h1>
                                     <p class="description">{d.course.description.clone()}</p>
                                 }))}
                                 <CourseSections api=files nav=nav course=course teacher=false>
