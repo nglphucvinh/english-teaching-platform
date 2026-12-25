@@ -17,7 +17,7 @@ Full Rust web platform for an IELTS tutor and adult students.
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [staging record](deploy/render.md#staging-results-for-pr-41) for deployed versions and test coverage. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [staging record](deploy/render.md#staging-results-for-pr-45) for deployed versions and test coverage. Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -397,7 +397,7 @@ Omit `student_id` for the class. Set it to an enrolled student ID for a private 
 
 ## Autosave and recovery
 
-**Step 19 is local work.** Deploy the API with migration `0022_work_drafts.sql` before updating the frontend. The live staging build still uses the earlier forms.
+[Teacher and student draft recovery passed on staging](deploy/render.md#staging-results-for-pr-45). For a new deployment, deploy the API with migration `0022_work_drafts.sql` before updating the frontend.
 
 - Assessment answers, essays, homework text and corrections save as you type. Teacher drafts include marks, scores, feedback, correction requests and transcript edits. Files, recordings, transcription consent and transcript sharing choices stay out of autosave.
 - Wait for **Last saved**. Reopen the same work after signing in with the same account. The server checks current access, the attempt and any deadline before restoring the latest saved copy. Unconfirmed edits live only in the open form. If the connection fails, keep it open for automatic retry or select **Retry now**.

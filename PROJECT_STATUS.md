@@ -2,12 +2,12 @@
 
 ## English Teaching Platform
 
-**Last updated:** 23 December 2026<br>
+**Last updated:** 25 December 2026<br>
 **Workflow reference:** [Platform flowcharts](docs/flows/README.md)<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Full Rust  
-**Current phase:** Step 18 launch checks remain open. Step 19 is in local development. [IELTS Classroom is live on staging](deploy/render.md#staging-results-for-pr-41). The frontend runs `a35b3d0` and the API runs `2a1d3d1`. Production remains disabled.
+**Current phase:** [Step 19 autosave and recovery passed on Render staging](deploy/render.md#staging-results-for-pr-45) for teachers and students. Both services run `b88e3b2`. Manual accessibility checks and Step 18 launch checks remain open. Production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -33,7 +33,7 @@ On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independe
 
 | Steps | What to build on | Next outcome |
 | --- | --- | --- |
-| 19 | Local migration 0022 adds versioned [private drafts](README.md#autosave-and-recovery) and fixed deadlines with extra time. Staging still uses PR #41. | Recover authorized drafts after interruptions and make controls, audio and timing accessible. |
+| 19 | [Private drafts](README.md#autosave-and-recovery) and fixed deadlines with extra time are live on staging. [Both roles recovered saved work](#step-19-staging-verification). | Complete manual screen reader and physical-device checks and confirm the provisional defaults. |
 | 20–21 | Course dashboards, pending counts, rubric text and correction history already exist. | Put today's actions and a grading queue across courses on the home pages. Add reusable feedback, inline corrections and criterion-level Writing and Speaking estimates. |
 | 22–23 | Curriculum templates and basic exams already exist. Listening currently uses classroom audio. | Reuse versioned content in practice, timed mocks and formal assessments. Keep playback, attempts, feedback release and grades separate by mode. |
 | 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
@@ -97,13 +97,13 @@ The MVP remains web-first. Keep application secrets in the API service environme
 
 ### Production hosting
 
-The [Step 18 setup guide](deploy/render.md) covers the current hosting setup. Use a Render Static Site for the Trunk build, a Render Web Service in Singapore for Axum, Neon PostgreSQL 18 in AWS Singapore and private Cloudflare R2 Standard for files. The [staging project](https://console.neon.tech/) is linked on its default branch named `production`. The [staging API](https://etp-api-staging.onrender.com/api/health) runs in Singapore on Render Free with manual deploys. The [Leptos frontend](https://etp-web-staging.onrender.com) remains on Render. The API runs `324c3db` with the cache fix from [PR #36](https://github.com/nglphucvinh/english-teaching-platform/pull/36) and teacher invitations from [PR #37](https://github.com/nglphucvinh/english-teaching-platform/pull/37).
+The [Step 18 setup guide](deploy/render.md) covers the current hosting setup. Use a Render Static Site for the Trunk build, a Render Web Service in Singapore for Axum, Neon PostgreSQL 18 in AWS Singapore and private Cloudflare R2 Standard for files. The [staging project](https://console.neon.tech/) is linked on its default branch named `production`. The [staging API](https://etp-api-staging.onrender.com/api/health) runs in Singapore on Render Free with manual deploys. The [Leptos frontend](https://etp-web-staging.onrender.com) remains on Render. See the [deployment record](deploy/render.md#staging-results-for-pr-45) for both service revisions and live checks.
 
 The project uses Cloudflare for `ourenglishdesk.fyi` and [Resend in Tokyo](deploy/render.md#teacher-invitation-email) for outbound mail from `mail.ourenglishdesk.fyi`. The production web hostname and hosting budget are still open.
 
 The initial [Render deployment](https://dashboard.render.com/) of `360342f` passed HTTPS and database health checks. Anonymous requests to the current-user, admin user list and material endpoints returned 401. The deployed worker consumed an isolated Neon cleanup job and removed its synthetic R2 object. The API is public and student registration is open. Use test data only.
 
-Verified pooled and direct Neon connections with read-only queries, including a direct SQLx TLS check. All 19 migrations through 0020 and a synthetic admin bootstrap passed on an isolated local PostgreSQL 18 instance. The first 19 migration checksums matched on staging. Migration 0021 brings the staging total to 20. Verified one active administrator and its bootstrap audit entry. Administrator sign-in, session reload and sign-out passed in Chrome. Local development and CI continue to use PostgreSQL 19.
+Verified pooled and direct Neon connections with read-only queries, including a direct SQLx TLS check. All 19 migrations through 0020 and a synthetic admin bootstrap passed on an isolated local PostgreSQL 18 instance. The first 19 migration checksums matched on staging. On 25 December 2026 Neon reported 21 successful migrations through 0022. Verified one active administrator and its bootstrap audit entry. Administrator sign-in, session reload and sign-out passed in Chrome. Local development and CI continue to use PostgreSQL 19.
 
 The staging administrator now uses a separate address from the Neon sign-in. The change was audited and previous sessions were revoked. [Preview Teacher and Preview Student](deploy/render.md#test-as-a-teacher-and-student) are synthetic staging accounts retained for manual testing. Same-origin login, profile and role-specific course list requests passed for both. The teacher already had a password, so this check did not exercise email setup. Keep credentials and invitation links out of project files.
 
@@ -386,7 +386,7 @@ The [teacher and student workspaces](README.md#teacher-and-student-workspaces) s
 
 Keep these behaviors when changing [navigation](frontend/src/workspace.rs) or [course editing](frontend/src/courses.rs).
 
-- A title or description change refreshes the course header while keeping unfinished work in the course tools. Unsaved form entries live in browser memory and can be lost on course or status changes, reload or sign-out.
+- A title or description change refreshes the course header while keeping unfinished work in the course tools. Assignment creation fields live in browser memory. Only the [autosaved forms](README.md#autosave-and-recovery) can restore confirmed saves after reload or sign-out.
 - The library applies successful saves even if the teacher has opened another course. Calendar updates preserve unfinished event and attendance forms by prompting for a manual refresh when needed.
 - The app rechecks enrollment each time a student opens a course. Leaving **Assignments** stops an active speaking recording.
 
@@ -495,16 +495,14 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
-[PR #43](https://github.com/nglphucvinh/english-teaching-platform/pull/43) merged the classroom documentation and staging walkthrough as `7aa56e3`. The staging revisions below remain unchanged.
+[PR #45](https://github.com/nglphucvinh/english-teaching-platform/pull/45) merged into `main` as `b88e3b2` on 23 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51321847268) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51358511691) passed, including the 101 MiB storage check and both Linux architectures. Sourcery skipped review because its monthly allowance was exhausted. The changes were reviewed manually. Both Render services use manual deployment.
 
-[PR #41](https://github.com/nglphucvinh/english-teaching-platform/pull/41) merged into `main` as `a35b3d0` on 23 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51289937008) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51291048420) passed, including both Linux architectures. The merged tree matched the tested tree. Both Render services use manual deployment. The frontend advanced independently of the [PR #40 API](deploy/render.md#staging-results-for-pr-40). Start new work from an up-to-date `main`.
+[PR #43](https://github.com/nglphucvinh/english-teaching-platform/pull/43) added the staging walkthrough at `7aa56e3` after the [PR #41 redesign](deploy/render.md#staging-results-for-pr-41). The [live walkthrough](deploy/render.md#staging-results-for-pr-45) passed on the Step 19 build.
 
 ## 12. Next Recommended Work
 
-Continue [Step 18](checklist.md#step-18--production-deployment) with [staging validation](deploy/render.md#5-validate-staging-and-control-costs).
-
-1. Repeat the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) against the live staging API with the redesigned frontend.
-2. Test course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
+1. Finish [Step 19](checklist.md#step-19--autosave-recovery-and-accessibility) with manual screen reader and physical mobile checks. Confirm the provisional defaults, including 30-day draft retention.
+2. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
 3. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
 4. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
 
@@ -514,4 +512,10 @@ Continue [Step 18](checklist.md#step-18--production-deployment) with [staging va
 
 The local Rust suite passed 69 backend and 7 frontend tests with the separate direct storage test ignored. PostgreSQL tests covered concurrent writers, permissions, retention, finality and expiry. Headless Chrome exercised interrupted student and teacher work, lost save responses, two tabs, cross-account isolation and keyboard playback with a synthetic WAV. Axe reported no violations on the tested roster, audio, homework, assessment and grading views at desktop and simulated mobile widths. The 200% root text check found no page overflow at 320, 375 and 1280 CSS pixels.
 
-[Step 19](checklist.md#step-19--autosave-recovery-and-accessibility) still needs physical-device and screen reader checks, confirmation of the provisional defaults, a merged PR and staging verification. Keep this work separate from launch approval.
+### Step 19 staging verification
+
+On 25 December 2026, separate synthetic teacher and student accounts exercised the [live Render API and frontend](deploy/render.md#staging-results-for-pr-45). Reload and fresh sign-in restored homework, timed writing, teacher review and grading drafts. The stale homework tab blocked submission until the saved version was loaded. The 35-minute deadline stayed fixed. Drafts stayed private until submission or return, and a correction recovered separately from the original attempt.
+
+Read-only Neon checks found two student drafts before submission, two teacher drafts during grading and zero drafts before archive. The archived course disappeared from the student library. Connection failure and retry tests remain local evidence.
+
+After sign-out, the staging admin API confirmed `is_active=false` for both temporary accounts. The archived course history was retained and the preview accounts were untouched.

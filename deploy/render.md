@@ -22,7 +22,7 @@ Select `etp-staging` in the [Neon console](https://console.neon.tech/). Its defa
 
 ### Create the first administrator
 
-**Staging is initialized.** The database has 20 migrations through 0021. The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
+**Staging is initialized.** The database has 21 successful migrations through 0022. The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
 
 For a fresh database, do this **before** publishing the API so the address is reserved. From the repository root on your Mac, use the same reviewed commit as the deployment. Replace the example email and display name. Paste the staging connection string and a unique administrator password only into the hidden prompts. The command applies migrations and creates the account. The subshell discards the variables on exit.
 
@@ -169,11 +169,27 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 4. Close other clients and leave the API idle with an empty cleanup queue. Check the compute state in the Neon console without opening a table or running SQL. Expect [Neon Free to suspend](https://neon.com/docs/introduction/scale-to-zero) after five minutes without database activity. [Render Free](https://render.com/docs/free) can spin down after 15 minutes without inbound traffic. Allow for a cold start on the next request.
 5. Check that overdue files are reclaimed after a restart. The worker checks PostgreSQL at startup and schedules the next deadline using the database clock. Committed local queue changes wake it. A six-hour fallback catches missed notifications and work left by another replica. An offline API processes overdue work when it starts again. The pool releases idle connections after about 90 seconds.
 
+### Staging results for PR 45
+
+On 25 December 2026 UTC, Render reported both [etp-web-staging](https://etp-web-staging.onrender.com) and [etp-api-staging](https://etp-api-staging.onrender.com/api/health) live at [`b88e3b2`](https://github.com/nglphucvinh/english-teaching-platform/commit/b88e3b21e21a3631187efa97bf100d8caa2da838) from [PR #45](https://github.com/nglphucvinh/english-teaching-platform/pull/45). Direct and same-origin `/api/health` requests returned HTTP 200, a healthy database and `private, no-store`. Neon confirmed migration 0022.
+
+Separate teacher and student browser sessions used synthetic work and the live API. Both roles saw **Last saved** and recovered the same values after a reload and after signing out and back in.
+
+| Check | Observed result |
+| --- | --- |
+| Student homework | A stale second tab retained its edits, warned of a conflict and disabled submission. **Load saved draft** restored the newer text. |
+| Timed writing quiz | Five extra minutes extended a 30-minute quiz to 35 minutes. The answer and original deadline survived recovery. Both teacher queues stayed empty until submission. |
+| Teacher feedback | The homework comment, 87/100 and correction request recovered together. The quiz comment, 4/5 and indicative band 6.5 also recovered. The student saw the feedback and scores only after return. |
+| Correction | A new attempt opened blank. Reload restored its saved text alongside the original scored submission. Submitting preserved both attempts and opened a fresh teacher review. |
+| Draft lifecycle | Read-only checks scoped to the test course found only `answers` and `homework` before submission, only `grade` and `review` during grading, then zero drafts before archive. |
+
+The [two-account walkthrough](#test-as-a-teacher-and-student) also passed. The enrolled learner saw the published lesson only after activation. Renaming preserved the open assignment form and updated the calendar course choice. The teacher used the assignment for the recovery test and discarded the calendar form. Archiving removed the course from the learner’s library. Both temporary accounts signed out and were disabled. The staging admin API confirmed both were inactive. The existing preview accounts were untouched.
+
 ### Staging results for PR 41
 
 On 23 December 2026 UTC, [PR #41](https://github.com/nglphucvinh/english-teaching-platform/pull/41) brought the IELTS Classroom redesign to staging. [PR checks](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51289937008) and [main checks](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51291048420) passed. Only the static site needed a deployment. The API contract and database schema stayed the same.
 
-| Render service | Live revision | What changed |
+| Render service | Revision on 23 December | What changed |
 | --- | --- | --- |
 | [etp-web-staging](https://etp-web-staging.onrender.com) | [`a35b3d0`](https://github.com/nglphucvinh/english-teaching-platform/commit/a35b3d0bf9d31e7c35b138f89852808ef9124f47) | New sign-in page, teacher and student workspaces, course navigation and calendar updates |
 | [etp-api-staging](https://etp-api-staging.onrender.com/api/live) | [`2a1d3d1`](https://github.com/nglphucvinh/english-teaching-platform/commit/2a1d3d141f1f6ff3b0d5d8f495deebfa75a30d18) | Existing API from PR #40 |
