@@ -40,6 +40,7 @@ impl Task {
 struct Attempt {
     id: i64,
     attempt: i32,
+    student_id: Option<i64>,
     student: Option<String>,
     answer: String,
     file: Option<Material>,
@@ -62,6 +63,8 @@ pub(super) fn local_time(seconds: i64) -> String {
 
 #[derive(Clone, Copy)]
 struct Panel {
+    board: dashboard::Board,
+    focus: RwSignal<Option<dashboard::Target>>,
     api: Api,
     course: i64,
     teacher: bool,
@@ -175,6 +178,9 @@ impl Panel {
             match result {
                 Ok(_) => {
                     self.notice.set(message);
+                    if self.teacher {
+                        self.board.refresh();
+                    }
                     self.composing.set(false);
                     // Do not reopen the previous attempt while its history reloads.
                     if !self.teacher {
@@ -205,7 +211,10 @@ pub(super) fn Assignments(api: Api, course: i64, teacher: bool, active: bool) ->
     let api=api
         .with_conflict("This work changed or the upload expired. Refresh assignments or choose the file again.")
         .with_validation("Choose a future deadline and an active student or the whole class.");
+    let board = expect_context::<dashboard::Board>();
     let panel = Panel {
+        board,
+        focus: RwSignal::new(None),
         api,
         course,
         teacher,
@@ -219,7 +228,11 @@ pub(super) fn Assignments(api: Api, course: i64, teacher: bool, active: bool) ->
         error: RwSignal::new(""),
         notice: RwSignal::new(""),
     };
-    panel.refresh(None);
+    board.on_link(course, false, panel.busy, move |target| {
+        panel.notice.set("");
+        panel.focus.set(target);
+        panel.refresh(target.map(|t| t.item));
+    });
     let action_count = Memo::new(move |_| {
         panel.tasks.with(|data| {
             data.as_ref().map_or(0, |items| {
@@ -230,22 +243,32 @@ pub(super) fn Assignments(api: Api, course: i64, teacher: bool, active: bool) ->
             })
         })
     });
+    let tasks = move || {
+        let focus = panel.focus.get();
+        panel
+            .tasks
+            .get()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(move |task| focus.is_none_or(|t| t.item == task.id))
+    };
     let busy = move || panel.busy.get();
     view! {
         <section class="assignments">
+            {move||panel.focus.get().filter(|t|t.submission.is_some()).map(|target|view!{<dashboard::ReviewNavigation target=target />})}
             <div class="section-heading">
-                <h3>"Assignments"
+                <h2>"Assignments"
                     <Show when=move ||active && action_count.get()!=0>
                         <span class="action-count">{move ||format!("{} {}",action_count.get(), if teacher {"to review"} else {"to do"})}</span>
                     </Show>
-                </h3>
+                </h2>
                 <button type="button" class="link-button" disabled=busy on:click=move |_| {
-                    if drafts::can_leave(){panel.notice.set(""); panel.refresh(panel.selected.get_untracked());}
-                }>"Refresh assignments"</button>
+                    if drafts::can_leave(){panel.notice.set(""); panel.focus.set(None);panel.refresh(panel.selected.get_untracked());}
+                }>{move||if panel.focus.get().is_some(){"Show all assignments"}else{"Refresh assignments"}}</button>
             </div>
             {(teacher && active).then(||view!{
                 <button class="secondary-button" disabled=move ||busy() || panel.composing.get()
-                    on:click=move |_|{if !drafts::can_leave(){return;}panel.composing.set(true);panel.error.set("");panel.notice.set("");panel.selected.set(None);}>"New assignment"</button>
+                    on:click=move |_|{if !drafts::can_leave(){return;}panel.focus.set(None);panel.composing.set(true);panel.error.set("");panel.notice.set("");panel.selected.set(None);}>"New assignment"</button>
             })}
             <Show when=move || panel.composing.get()><TaskEditor panel=panel /></Show>
             <Show when=busy><p role="status">"Updating assignments…"</p></Show>
@@ -254,7 +277,10 @@ pub(super) fn Assignments(api: Api, course: i64, teacher: bool, active: bool) ->
             <Show when=move ||panel.tasks.with(|tasks|tasks.as_ref().is_some_and(Vec::is_empty))>
                 <p class="empty-state">"No assignments yet."</p>
             </Show>
-            <For each=move ||panel.tasks.get().unwrap_or_default() key=|t|(t.id,t.latest.clone(),t.recipient.clone(),t.transcription_enabled)
+            <Show when=move ||!busy() && panel.focus.get().is_some_and(|target|panel.tasks.with(|ts|ts.as_ref().is_some_and(|ts|!ts.iter().any(|t|t.id==target.item))))>
+                <p role="status">"This assignment is no longer available."</p>
+            </Show>
+            <For each=tasks key=|t|(t.id,t.latest.clone(),t.recipient.clone(),t.transcription_enabled)
                 children=move |task|view!{<TaskCard panel=panel task=task />} />
         </section>
     }
@@ -287,6 +313,23 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
             task.latest.clone().unwrap_or_else(|| "Not started".into())
         }
     };
+    // Show this learner's correction history alongside the selected attempt.
+    let attempts = move || {
+        let focus = panel.focus.get();
+        panel
+            .attempts
+            .get()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(move |a| {
+                focus.is_none_or(|t| {
+                    t.student_id.is_none()
+                        || (t.student_id == a.student_id
+                            && (t.submission.is_none_or(|id| id == a.id)
+                                || a.reviewed_at.is_some()))
+                })
+            })
+    };
     let deadline = local_time(task.due_at);
     let reminder = move || {
         let seconds = task.due_at as f64 - panel.now.get() / 1000.0;
@@ -306,7 +349,7 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
                 aria-expanded=move ||open().to_string() on:click=move |_|{
                     panel.notice.set("");
                     if !drafts::can_leave(){return;}
-                    if open(){panel.selected.set(None);}else{panel.refresh(Some(id));}
+                    if open(){panel.focus.set(None);panel.selected.set(None);}else{panel.refresh(Some(id));}
                 }>
                 <span class="task-title">{task.title}</span>
                 {speaking.then(||view!{<span class="course-status">"Speaking"</span>})}
@@ -326,13 +369,13 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
                                 _=>None,
                             }) key=|n|*n children=move|attempt|view!{<Answer panel=panel id=id attempt=attempt speaking=speaking enabled=enabled />} />
                         })}
-                        <Show when=move ||panel.attempts.with(|a|a.as_ref().is_some_and(Vec::is_empty))>
+                        <Show when=move ||attempts().next().is_none()>
                             {panel.teacher.then(||view!{<p>"No submissions yet."</p>})}
                         </Show>
-                        <Show when=move ||panel.attempts.with(|a|a.as_ref().is_some_and(|v|!v.is_empty()))>
-                            <h4>{if panel.teacher {"Submissions"}else{"Submission history"}}</h4>
+                        <Show when=move ||attempts().next().is_some()>
+                            <h3>{if panel.teacher {"Submissions"}else{"Submission history"}}</h3>
                         </Show>
-                        <For each=move ||panel.attempts.get().unwrap_or_default() key=|a|(a.id,a.reviewed_at,a.draft_transcript.is_some())
+                        <For each=attempts key=|a|(a.id,a.reviewed_at,a.draft_transcript.is_some())
                             children=move |item|view!{<AttemptCard panel=panel id=id item=item speaking=speaking enabled=enabled />} />
                     </Show>
                 </Show>
@@ -444,6 +487,7 @@ fn TaskEditor(panel: Panel) -> impl IntoView {
     let instructions = RwSignal::new(String::new());
     let due = RwSignal::new(String::new());
     let speaking = RwSignal::new(false);
+    let skill = RwSignal::new("homework".to_string());
     let key = window().crypto().ok().map(|c| c.random_uuid());
     let file = Attachment::new();
     spawn_local(async move {
@@ -489,7 +533,7 @@ fn TaskEditor(panel: Panel) -> impl IntoView {
             return;
         }
         let data = json!({"title":title.get_untracked(),"instructions":instructions.get_untracked(),
-            "due_at":(timestamp/1000.0) as i64,"student_id":student_id,"speaking":speaking.get_untracked()});
+            "due_at":(timestamp/1000.0) as i64,"student_id":student_id,"speaking":speaking.get_untracked(),"skill":if speaking.get_untracked(){"homework".to_string()}else{skill.get_untracked()}});
         panel.save(
             Request::post(&panel.url()).header("Idempotency-Key", key),
             data,
@@ -516,6 +560,13 @@ fn TaskEditor(panel: Panel) -> impl IntoView {
                 </label>
                 <label>"Due date and time (local)"<input type="datetime-local" required on:input=move|e|due.set(event_target_value(&e)) /></label>
                 <label class="toggle"><input type="checkbox" on:change=move|e|speaking.set(event_target_checked(&e)) />"Speaking homework (audio required)"</label>
+                <label hidden=move||speaking.get()>"Skill"
+                    <select on:change=move|e|skill.set(event_target_value(&e))>
+                        {assessments::SKILLS.iter().filter(|(id,_)|*id!="speaking").map(|&(id,name)|view!{
+                            <option value=id selected=id=="homework">{name}</option>
+                        }).collect_view()}
+                    </select>
+                </label>
                 <FileField file=file label="Resource (optional)" />
                 <div class="course-actions">
                     <button class="primary-button">"Assign work"</button>
@@ -678,6 +729,7 @@ fn AttemptCard(
                             <speaking::Transcript panel=panel id=id attempt=attempt allowed=allowed enabled=enabled has_draft=has_draft
                                 text=transcript include=include generating=generating />
                         })}
+                        <dashboard::SavedComments feedback=feedback />
                         <label>"Feedback"<textarea required maxlength="4000" rows="3" prop:value=move||feedback.get() on:input=move|e|feedback.set(event_target_value(&e)) /></label>
                         <label>"Score out of 100 (optional)"<input type="number" min="0" max="100" step="1" prop:value=move||score.get() on:input=move|e|score.set(event_target_value(&e)) /></label>
                         <label class="toggle"><input type="checkbox" prop:checked=move||revision.get() on:change=move|e|revision.set(event_target_checked(&e)) />"Request correction"</label>

@@ -253,3 +253,63 @@ h2, h3 { letter-spacing: -.025em; }
     .attempt-status { background: white; padding-top: .5rem; }
     .assessments form :is(input, select, textarea, button) { scroll-margin-block-start: 10rem; }
 }
+
+/* Daily work and cross-course grading */
+.daily { margin-bottom: 28px; overflow-wrap: anywhere; }
+.daily h3 { margin: 18px 0 6px; }
+.daily p { margin: 10px 0 0; font-size: 15px; color: var(--muted); }
+.daily .due-warning { color: #913a0d; font-weight: 650; }
+.daily .link-button, .review-nav button, .saved-comments button { min-height: 40px; }
+.daily-row {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 13px 4px; background: transparent; text-align: left; border: 0;
+    border-bottom: 1px solid var(--line); color: var(--action); font-size: 16px;
+}
+.daily-row:last-child { border-bottom: none; }
+.daily-row:hover { background: var(--action-faint); }
+.daily-row > span { display: grid; min-width: 0; gap: 3px; }
+.daily-row small, .daily-row span > span { font-size: 14px; color: var(--muted); }
+.daily-row .excerpt { color: var(--ink); }
+.grading-call, .review-nav {
+    display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    margin: 10px 0; padding: 14px 16px; border-left: 4px solid #eba338; border-radius: 8px;
+    background: #fff6e7; color: var(--brand);
+}
+.grading-call .primary-button { margin: 0; }
+.queue-filters { display: grid; grid-template-columns: 1fr 1.3fr 1fr 1fr; gap: 12px; margin: 18px 0; }
+.queue-filters label { margin: 0; min-width: 0; }
+.queue-filters select, .queue-filters input {
+    display: block; width: 100%; margin-top: 6px; min-height: 44px; padding: 9px;
+    font: 400 16px system-ui, sans-serif; border: 1px solid var(--control-border);
+    border-radius: 9px; background: white; color: var(--ink);
+}
+.saved-comments { min-width: 0; background: white; padding: 12px; border-radius: 10px; }
+.saved-comments summary { font-weight: 650; color: var(--action); margin: 0; }
+.saved-comments small { display: block; margin: 8px 0; }
+.saved-comments label { margin-top: 12px; }
+.comment-row { display: flex; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--line); align-items: center; }
+.comment-row span { flex: 1 1 200px; white-space: pre-wrap; padding-block: 8px; }
+@media (max-width: 1120px) {
+    .mast-inner nav button { padding-inline: 8px; }
+    .mast-inner { gap: 8px; }
+}
+@media (max-width: 960px) {
+    .mast-inner { flex-wrap: wrap; padding-top: 12px; }
+    .mast-inner nav { order: 3; width: 100%; }
+    .mast-inner nav button { min-height: 52px; flex: 1; }
+    .queue-filters { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 700px) {
+    .mast-inner nav button { padding-inline: 0; min-width: 0; }
+    .mast-inner nav { flex-wrap: wrap; }
+    .mast-inner nav button { flex-basis: 54px; }
+    .daily { margin-bottom: 18px; }
+    .review-nav { gap: 6px; }
+    .queue-filters input[type=date] { appearance: none; }
+}
+@media (max-width: 400px) {
+    .queue-filters { grid-template-columns: minmax(0,1fr); }
+}
+.daily h1 { font: 600 32px/1.2 var(--serif); margin: 0; }
+h1.detail-heading { margin-bottom: 0; font-size: 22px; letter-spacing: -.025em; }
+.course-detail .section-heading h2 { font-size: 18px; }

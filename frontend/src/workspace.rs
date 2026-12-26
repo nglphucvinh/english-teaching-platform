@@ -4,6 +4,7 @@ use accounts::Api;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Page {
     Courses,
+    Grading,
     Calendar,
     Inbox,
     Curricula,
@@ -72,7 +73,7 @@ pub(super) fn Icon(name: &'static str) -> impl IntoView {
         "Students" => {
             "M12 8A4 4 0 1 1 4 8A4 4 0 1 1 12 8ZM2 20Q2 15 8 15T14 20M16 4Q22 8 16 12M17 15Q22 16 22 20"
         }
-        "Assignments" => "M9 5H5V21H19V5H15M9 3H15V7H9ZM9 13L11 15L15 11",
+        "Assignments" | "Grading" => "M9 5H5V21H19V5H15M9 3H15V7H9ZM9 13L11 15L15 11",
         "Assessments" => "M5 3H19V21H5ZM9 8H15M9 12H15M9 16H12",
         _ => "",
     };
@@ -115,6 +116,7 @@ pub(super) fn Workspace(
     session: Session,
     api: Api,
     on_logout: Callback<()>,
+    open: Callback<(i64, &'static str)>,
     #[prop(optional)] on_course: Option<Callback<(courses::TeacherCourse, &'static str)>>,
     children: Children,
 ) -> impl IntoView {
@@ -128,6 +130,7 @@ pub(super) fn Workspace(
         .to_uppercase();
     let pages = [
         (Page::Courses, "Courses"),
+        (Page::Grading, "Grading"),
         (Page::Calendar, "Calendar"),
         (Page::Inbox, "Inbox"),
         (Page::Curricula, "Curricula"),
@@ -135,6 +138,8 @@ pub(super) fn Workspace(
     let home = move || nav.page.get() == Page::Courses;
     let profile = StoredValue::new(session);
     provide_context(nav);
+    let board = dashboard::Board::new(api, teacher, nav, open);
+    provide_context(board);
     view! {
         <div class="classroom" class:teacher-courses=teacher>
             <a class="skip-link" href="#workspace">"Skip to workspace"</a>
@@ -142,7 +147,7 @@ pub(super) fn Workspace(
                 <div class="mast-inner">
                     <Brand />
                     <nav aria-label="Workspace">
-                        {pages.into_iter().filter(move |(page,_)|teacher || *page!=Page::Curricula).map(|(page,label)|{
+                        {pages.into_iter().filter(move |(page,_)|teacher || !matches!(page,Page::Curricula|Page::Grading)).map(|(page,label)|{
                             let active = move || nav.page.get()==page || (page==Page::Courses && matches!(nav.page.get(),Page::Course|Page::Create));
                             view! {
                                 <button aria-current=move || active().then_some("page") on:click=move |_|nav.go(page)>
@@ -173,6 +178,7 @@ pub(super) fn Workspace(
                 </header>
                 <div class="dashboard" class:home=home>
                     <div class="work-area">
+                        <dashboard::Actions board=board />
                         <div hidden=move || !matches!(nav.page.get(), Page::Courses|Page::Course|Page::Create)>
                             <button class="link-button back" hidden=home on:click=move |_|nav.go(Page::Courses)><Icon name="Back" />"All courses"</button>
                             {children()}

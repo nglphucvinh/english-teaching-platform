@@ -10,6 +10,7 @@ mod communication;
 mod course_tests;
 mod courses;
 mod curricula;
+mod dashboard;
 mod drafts;
 mod enrollments;
 mod invitations;
@@ -286,26 +287,6 @@ async fn current_user(Extension(user): Extension<AuthenticatedUser>) -> Json<Pub
     Json(user.into())
 }
 
-async fn student_dashboard(
-    Extension(user): Extension<AuthenticatedUser>,
-) -> Result<Json<RoleResponse>, StatusCode> {
-    require_role(&user, "student")?;
-    Ok(Json(RoleResponse {
-        message: "student access granted",
-        user: user.into(),
-    }))
-}
-
-async fn teacher_dashboard(
-    Extension(user): Extension<AuthenticatedUser>,
-) -> Result<Json<RoleResponse>, StatusCode> {
-    require_role(&user, "teacher")?;
-    Ok(Json(RoleResponse {
-        message: "teacher access granted",
-        user: user.into(),
-    }))
-}
-
 async fn admin_dashboard(
     Extension(user): Extension<AuthenticatedUser>,
 ) -> Result<Json<RoleResponse>, StatusCode> {
@@ -578,7 +559,7 @@ fn router(app_state: AppState) -> Router {
             "/api/admin/message-reports/{id}",
             axum::routing::patch(communication::resolve),
         )
-        .route("/api/student/dashboard", get(student_dashboard))
+        .route("/api/student/dashboard", get(dashboard::student))
         .route("/api/student/courses", get(list_student_courses))
         .route("/api/student/courses/{course_id}", get(get_student_course))
         .route(
@@ -658,7 +639,12 @@ fn router(app_state: AppState) -> Router {
             "/api/teacher/curricula/{id}/courses",
             post(curricula::reuse),
         )
-        .route("/api/teacher/dashboard", get(teacher_dashboard))
+        .route("/api/teacher/dashboard", get(dashboard::teacher))
+        .route("/api/teacher/comments", post(dashboard::save_comment))
+        .route(
+            "/api/teacher/comments/{id}",
+            axum::routing::delete(dashboard::remove_comment),
+        )
         .route(
             "/api/teacher/courses",
             get(courses::list).post(courses::create),

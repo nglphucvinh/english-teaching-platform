@@ -166,13 +166,26 @@ After sign-in, **Courses** shows **Course library** for teachers and **My course
 | Start a class as a teacher | **Courses → New course** for a blank draft or **Curricula → Published curricula** for a template |
 | Enroll a student as a teacher | Open a draft or active course and choose **Students → Enroll student** |
 | Find homework, assessments or progress | Open an active course and choose **Assignments**, **Assessments** or **Progress** |
+| Review submissions across classes | **Grading** in the teacher navigation |
 | Read messages or check the schedule | **Inbox → Messages** or **Calendar** in the main navigation |
 
-- **Up next** shows up to three events over the next seven calendar days, including ongoing sessions. Students see assignment deadlines here until they submit, or again when a correction is requested. Choose an event to open that day in **Calendar**.
+- **Today’s schedule** shows teachers the current local day. **Upcoming lessons** shows students ongoing and upcoming events over the next seven calendar days. Choose an event to open that day in **Calendar**.
 - **Recent activity** previews the first three notifications from **Inbox**, with unread items first.
 - **Assignments** prioritizes unsubmitted work and corrections for students, and pending submissions for teachers. The badge counts outstanding tasks for students and submissions awaiting review for teachers.
 
 **Protect unfinished work.** Switching sections in the same course keeps forms open in memory. Editing the course title or description also preserves an unfinished assignment. Save or submit before changing courses, changing course status, reloading or signing out. Leaving **Assignments** stops an active speaking recording.
+
+### Personalized dashboards and centralized grading
+
+**Students** can open an item in **Your work** to resume an assessment, submit homework or make a correction. A running timed assessment comes first, followed by homework in deadline order and other open assessments. Overdue work stays visible until submitted. **Recent feedback** previews the five most recent teacher returns. Select one to open the full review and history.
+
+**Teachers** can start with the oldest submission in **Teaching today** or open **Grading** to filter by class, student, skill and local submission date. Choose a skill when assigning homework. Speaking recordings use Speaking automatically. Existing untagged assignments use Homework completion. A mixed assessment matches each of its skills and counts once. Fully auto-scored papers remain accessible in **Assessments**. **Follow up** lists missing overdue homework and outstanding correction requests separately.
+
+1. Select a submission to open the course review. **Load recording** plays speaking homework. Corrections include the learner’s earlier attempts.
+2. Expand **Saved comments** to save a reusable comment of up to 500 characters. **Insert** appends it to your private feedback draft. Review the wording before returning the work.
+3. Choose **Return feedback** or **Return grade** to release feedback. A requested correction re-enters the queue when the student submits it. **Next submission** follows the filtered queue. **Back to grading queue** keeps the filters. Use **Refresh** to see changes made in other sessions.
+
+The backend applies `0023_grading.sql` at startup. Upgrade the API before the frontend. The authenticated `GET /api/student/dashboard` and `GET /api/teacher/dashboard` routes derive access from the current account. Teachers can add and remove their own comments with `POST /api/teacher/comments` and `DELETE /api/teacher/comments/{id}`. Students never receive the comment library or private drafts.
 
 ## Teacher course API
 
