@@ -1,0 +1,19 @@
+.practice .practice-bar, .question-map { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 12px 0; }
+.practice .practice-bar { padding: 14px; background: var(--action-soft); border-radius: 12px; color: var(--brand); }
+.practice .practice-bar [role=timer] { font-variant-numeric: tabular-nums; margin-left: auto; }
+.practice .practice-bar button { margin: 0; }
+.practice .question-map { gap: 6px; margin: 0; }
+.question-map button { min-width: 42px; min-height: 42px; background: white; color: var(--action); border: 1px solid var(--control-border); border-radius: 9px; font-weight: bold; }
+.question-map [aria-current] { background: var(--brand); color: white; box-shadow: inset 0 -4px #eba338; }
+.practice .task-layout, .practice-settings { display: grid; gap: 18px; grid-template-columns: minmax(0,1fr); align-items: start; }
+.practice .task-layout>div { min-width: 0; }
+.practice .task-layout .exam-card { margin-top: 0; }
+.practice .task-layout .course-actions { margin: 12px 0; }
+.practice .reading-copy { line-height: 1.8; max-height: 62vh; overflow-y: auto; padding: 12px; border-left: 3px solid #eba338; }
+.practice .reading-copy mark { background: #ffe0a6; color: var(--brand); }
+.practice [role=alert]:empty { display: none; }
+.practice .bank-picker:has(.bank) { flex: 1 1 100%; }
+@media (min-width: 800px) {
+    .practice .task-layout.with-passage { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .practice-settings { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}

@@ -2,6 +2,7 @@
 mod account_tests;
 mod accounts;
 mod assessments;
+use assessments::practice;
 mod assignments;
 mod attendance;
 mod calendar;
@@ -562,6 +563,18 @@ fn router(app_state: AppState) -> Router {
             axum::routing::patch(communication::resolve),
         )
         .route("/api/student/dashboard", get(dashboard::student))
+        .route(
+            "/api/courses/{course}/practice",
+            get(practice::list).post(practice::publish),
+        )
+        .route(
+            "/api/courses/{course}/practice/{id}",
+            get(practice::detail).post(practice::action),
+        )
+        .route(
+            "/api/courses/{course}/drafts/practice/{id}/{number}",
+            get(practice::read).put(practice::save),
+        )
         .route("/api/student/courses", get(list_student_courses))
         .route("/api/student/courses/{course_id}", get(get_student_course))
         .route(

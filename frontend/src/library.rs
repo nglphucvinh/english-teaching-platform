@@ -59,6 +59,14 @@ pub(super) struct Entry {
     pub content: Content,
 }
 
+impl Content {
+    pub fn passage(&self) -> Option<String> {
+        let r = self.resource.as_ref()?;
+        (matches!(r.kind.as_str(), "document" | "passage") && !r.text.trim().is_empty())
+            .then(|| format!("{}\n\n{}\n\nSource · {}", self.title, r.text, self.source))
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub(super) struct Attached {
     pub id: i64,

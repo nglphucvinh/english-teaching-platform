@@ -1,3 +1,5 @@
+#[path = "practice.rs"]
+pub(crate) mod practice;
 use super::*;
 use accounts::database_error;
 use courses::access;
