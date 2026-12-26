@@ -39,7 +39,7 @@ flowchart TD
 | [09 · Messages](learning.md#09--reporting-a-message) | Who can see a report or hide a message? | [Step 17](../../checklist.md#step-17--messaging-and-notifications) |
 | [10 · Staging services](staging.md#10--tracing-a-staging-request) | Which requests reach Neon, R2 or Resend? | [Step 18](../../checklist.md#step-18--production-deployment) · [Idle checks](../../deploy/render.md#check-idle-usage) |
 | [11 · Practice and timed mocks](learning.md#11--practice-and-timed-mock-sections) | What happens when time runs out or a student retries? | [Step 23](../../checklist.md#step-23--ielts-simulator-and-practice) |
-| [12 · Speaking Transcriber](learning.md#12--reviewing-a-recording-from-class) | Who can see a recording, allow transcription and release feedback? | [Step 23A](../../checklist.md#step-23a--speaking-transcriber) |
+| [12 · Speaking Transcriber](learning.md#12--reviewing-a-recording-from-class) | Who can see a recording, authorize external processing and release feedback? | [Step 23B](../../checklist.md#step-23b--speaking-feedback) |
 
 ## Keep the maps current
 

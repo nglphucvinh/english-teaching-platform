@@ -1,5 +1,7 @@
 //! Private teacher uploads. A learner sees a permission request or a finished review.
 use super::*;
+#[path = "speaking_preview.rs"]
+mod preview;
 use accounts::database_error;
 use courses::access;
 use ielts_feedback::Marking;
@@ -16,6 +18,13 @@ pub(super) struct New {
     questions: Vec<String>,
     permission_requested: bool,
     storage_confirmed: bool,
+    #[serde(default)]
+    ai_mode: Option<String>,
+    #[serde(default)]
+    openai_permission: bool,
+    speech_provider: Option<String>,
+    #[serde(default)]
+    provider_permission: bool,
 }
 
 fn valid(text: &str, limit: usize) -> bool {
@@ -29,6 +38,22 @@ pub(super) async fn create(
     Json(new): Json<New>,
 ) -> Result<(StatusCode, Json<i64>), StatusCode> {
     require_role(&user, "teacher")?;
+    // A legacy transcription grant never implies permission for automatic feedback.
+    let mode = new.ai_mode.as_deref().unwrap_or("manual");
+    let provider = new.speech_provider.as_deref().unwrap_or("OpenAI");
+    if new.openai_permission && provider != "OpenAI" {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let status = match (
+        mode,
+        new.permission_requested,
+        new.provider_permission || new.openai_permission,
+    ) {
+        ("manual", _, false) => "none",
+        ("private", false, true) => "working",
+        ("request", true, false) => "waiting",
+        _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
+    };
     if !new.storage_confirmed
         || !matches!(new.part.as_str(), "1" | "2" | "3" | "mock")
         || new.title.trim().is_empty()
@@ -55,7 +80,7 @@ pub(super) async fn create(
     .ok_or(StatusCode::NOT_FOUND)?;
     // The staged file is the retry key. Never reassign it to another learner.
     let prior: Option<bool> = sqlx::query_scalar(
-        "SELECT student_id=$3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7
+        "SELECT student_id=$3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8 AND speech_provider=$9
          FROM speaking_reviews WHERE file_id=$1 AND course_id=$2",
     )
     .bind(new.file_id)
@@ -65,6 +90,8 @@ pub(super) async fn create(
     .bind(&new.part)
     .bind(DbJson(&new.questions))
     .bind(new.permission_requested)
+    .bind(mode)
+    .bind(provider)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -75,8 +102,14 @@ pub(super) async fn create(
             Err(StatusCode::CONFLICT)
         };
     }
-    if new.permission_requested && state.transcriber.is_none() {
+    if (new.permission_requested || mode == "private") && state.transcriber.is_none() {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    if !matches!(provider, "Groq" | "OpenAI")
+        || ((new.permission_requested || mode == "private")
+            && state.speech_provider() != Some(provider))
+    {
+        return Err(StatusCode::CONFLICT);
     }
     assignments::files::link(&mut tx, user.id, course, None, Some(new.file_id)).await?;
     let (name, size): (String, i64) =
@@ -92,8 +125,10 @@ pub(super) async fn create(
     }
     sqlx::query(
         "INSERT INTO speaking_reviews(file_id,course_id,teacher_id,student_id,
-        title,part,questions,permission_requested)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+        title,part,questions,permission_requested,ai_mode,ai_status,ai_authorized_at,draft_started_at,ai_tries,speech_provider)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
+            CASE WHEN $9='private' THEN now() END,CASE WHEN $9='private' THEN now() END,
+            CASE WHEN $9='private' THEN 1 ELSE 0 END,$11)",
     )
     .bind(new.file_id)
     .bind(course)
@@ -103,10 +138,21 @@ pub(super) async fn create(
     .bind(new.part)
     .bind(DbJson(new.questions))
     .bind(new.permission_requested)
+    .bind(mode)
+    .bind(status)
+    .bind(provider)
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
     tx.commit().await.map_err(database_error)?;
+    if mode == "private" {
+        preview::Job {
+            course,
+            id: new.file_id,
+            generation: 0,
+        }
+        .start(state, user);
+    }
     Ok((StatusCode::CREATED, Json(new.file_id)))
 }
 
@@ -119,7 +165,9 @@ pub(super) async fn list(
     let items: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',r.file_id,'student',u.display_name,'title',r.title,
          'part',r.part,'requested',r.permission_requested,'allowed',r.allow_transcription,
-         'returned',r.released IS NOT NULL)
+         'ai_status',CASE WHEN r.teacher_id=$2 THEN CASE WHEN r.ai_status='working'
+             AND r.draft_started_at<now()-interval '4 minutes' THEN 'failed' ELSE r.ai_status END END,
+         'ai_mode',r.ai_mode,'speech_provider',r.speech_provider,'returned',r.released IS NOT NULL)
          FROM speaking_reviews r JOIN app_users u ON u.id=r.student_id
          JOIN enrollments e USING(course_id,student_id)
          WHERE r.course_id=$1 AND e.status='active' AND u.is_active
@@ -133,7 +181,7 @@ pub(super) async fn list(
     .await
     .map_err(database_error)?;
     Ok(Json(
-        json!({"items":items,"enabled":state.transcriber.is_some()}),
+        json!({"items":items,"enabled":state.transcriber.is_some(),"speech_provider":state.speech_provider()}),
     ))
 }
 
@@ -146,7 +194,12 @@ pub(super) async fn detail(
     let data: Value = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',r.file_id,'student',u.display_name,'title',r.title,
          'part',r.part,'questions',r.questions,'requested',r.permission_requested,'allowed',r.allow_transcription,
-         'consent_version',r.consent_version,'released',r.released,
+         'consent_version',r.consent_version,'released',r.released,'ai_mode',r.ai_mode,'speech_provider',r.speech_provider,
+         'ai_status',CASE WHEN r.teacher_id=$3 THEN CASE WHEN r.ai_status='working'
+             AND r.draft_started_at<now()-interval '4 minutes' THEN 'failed' ELSE r.ai_status END END,
+         'generation',CASE WHEN r.teacher_id=$3 THEN r.draft_generation END,
+         'cancelled',r.ai_status='cancelled',
+         'can_retry',r.teacher_id=$3 AND r.ai_tries<3 AND (r.allow_transcription OR r.ai_mode='private'),
          'generated',CASE WHEN r.teacher_id=$3 THEN r.draft_transcript END)
          FROM speaking_reviews r JOIN app_users u ON u.id=r.student_id
          JOIN enrollments e USING(course_id,student_id)
@@ -169,6 +222,9 @@ pub(super) async fn detail(
 pub(super) struct Consent {
     version: i64,
     allow: bool,
+    #[serde(default)]
+    feedback: bool,
+    speech_provider: Option<String>,
 }
 
 pub(super) async fn consent(
@@ -180,24 +236,91 @@ pub(super) async fn consent(
     require_role(&user, "student")?;
     let mut tx = access(&state.database, &user, course, true, false).await?;
     // Invalidate in-flight generation even if permission is later restored.
-    let row = sqlx::query(
+    let (generation, working): (i64, bool) = sqlx::query_as(
         "UPDATE speaking_reviews SET allow_transcription=$4,consent_version=consent_version+1,
-        draft_generation=draft_generation+1,draft_started_at=NULL
-        WHERE course_id=$1 AND file_id=$2 AND student_id=$3 AND permission_requested
-        AND consent_version=$5 AND released IS NULL",
+         draft_generation=draft_generation+1,
+         ai_authorized_at=CASE WHEN $4 AND ai_mode='request' THEN now() ELSE ai_authorized_at END,
+         ai_status=CASE WHEN ai_status='waiting' AND $4 THEN 'working'
+                    WHEN ai_status='working' THEN 'failed' ELSE ai_status END,
+         ai_tries=ai_tries+CASE WHEN ai_status='waiting' AND $4 THEN 1 ELSE 0 END,
+         draft_started_at=CASE WHEN ai_status='waiting' AND $4 THEN now() END
+         WHERE course_id=$1 AND file_id=$2 AND student_id=$3 AND permission_requested
+         AND consent_version=$5 AND released IS NULL AND ai_status<>'cancelled'
+         AND allow_transcription<>$4 AND (NOT $4 OR ((ai_mode='request')=$6 AND speech_provider=$7 AND speech_provider=$8))
+         RETURNING draft_generation,ai_status='working'",
     )
     .bind(course)
     .bind(id)
     .bind(user.id)
     .bind(input.allow)
     .bind(input.version)
-    .execute(&mut *tx)
+    .bind(input.feedback)
+    .bind(input.speech_provider.as_deref().unwrap_or("OpenAI"))
+    .bind(state.speech_provider())
+    .fetch_optional(&mut *tx)
     .await
-    .map_err(database_error)?;
-    if row.rows_affected() != 1 {
-        return Err(StatusCode::CONFLICT);
-    }
+    .map_err(database_error)?
+    .ok_or(StatusCode::CONFLICT)?;
     tx.commit().await.map_err(database_error)?;
+    if working {
+        preview::Job {
+            course,
+            id,
+            generation,
+        }
+        .start(state, user);
+    }
+    Ok(Json(id))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PreviewAction {
+    retry: bool,
+    generation: i64,
+}
+
+pub(super) async fn preview_action(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path((course, id)): Path<(i64, i64)>,
+    Json(action): Json<PreviewAction>,
+) -> Result<Json<i64>, StatusCode> {
+    require_role(&user, "teacher")?;
+    let mut tx = access(&state.database, &user, course, true, false).await?;
+    locked(&mut tx, course, id).await?;
+    if action.retry && state.transcriber.is_none() {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let generation = sqlx::query_scalar(
+        "UPDATE speaking_reviews SET draft_generation=draft_generation+1,
+         draft_started_at=CASE WHEN $3 THEN now() END,
+         ai_status=CASE WHEN $3 THEN 'working' ELSE 'cancelled' END,
+         ai_tries=ai_tries+CASE WHEN $3 THEN 1 ELSE 0 END
+         WHERE course_id=$1 AND file_id=$2 AND released IS NULL AND content IS NULL
+           AND draft_generation=$4 AND ai_status IN ('waiting','working','failed')
+           AND (NOT $3 OR ((ai_status='failed' OR draft_started_at<now()-interval '4 minutes')
+                AND speech_provider=$5 AND ai_tries<3 AND (ai_mode='private' OR allow_transcription)))
+         RETURNING draft_generation",
+    )
+    .bind(course)
+    .bind(id)
+    .bind(action.retry)
+    .bind(action.generation)
+    .bind(state.speech_provider())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?
+    .ok_or(StatusCode::CONFLICT)?;
+    tx.commit().await.map_err(database_error)?;
+    if action.retry {
+        preview::Job {
+            course,
+            id,
+            generation,
+        }
+        .start(state, user);
+    }
     Ok(Json(id))
 }
 
@@ -215,6 +338,8 @@ struct Review {
     answers: Vec<Answer>,
     feedback: String,
     #[serde(default)]
+    criteria: [String; 4],
+    #[serde(default)]
     marking: Marking,
 }
 
@@ -228,6 +353,7 @@ pub(super) struct Save {
 #[derive(FromRow)]
 struct Stored {
     count: i32,
+    ai_status: String,
     version: i64,
     saved_at: i64,
     content: Option<DbJson<Review>>,
@@ -236,7 +362,7 @@ struct Stored {
 
 async fn locked(tx: &mut sqlx::PgConnection, course: i64, id: i64) -> Result<Stored, StatusCode> {
     sqlx::query_as(
-        "SELECT jsonb_array_length(r.questions) AS count,r.version,
+        "SELECT jsonb_array_length(r.questions) AS count,r.version,r.ai_status,
         extract(epoch FROM r.saved_at)::bigint AS saved_at,r.content,r.release_request
         FROM speaking_reviews r JOIN enrollments e USING(course_id,student_id)
         JOIN app_users u ON u.id=r.student_id
@@ -281,18 +407,10 @@ pub(super) async fn save(
         return Err(StatusCode::CONFLICT);
     }
     let c = input.content;
-    if c.answers.len() != row.count as usize
-        || !valid(&c.feedback, 5000)
-        || c.answers.iter().any(|a| {
-            !valid(&a.transcript, 50000)
-                || !valid(&a.note, 2000)
-                || a.seconds.is_some_and(|s| !(0..=86400).contains(&s))
-        })
-        || c.answers
-            .iter()
-            .map(|a| a.transcript.chars().count())
-            .sum::<usize>()
-            > 50000
+    if !matches!(row.ai_status.as_str(), "none" | "cancelled" | "ready") {
+        return Err(StatusCode::CONFLICT);
+    }
+    if !c.valid_for(row.count as usize)
         || !c.marking.valid_for(id, false, true, &[])
         || !c.marking.annotations.is_empty()
     {
@@ -323,6 +441,12 @@ pub(super) struct Release {
     version: i64,
     share_transcript: bool,
     approved: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    reviewed_ai: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 pub(super) async fn release(
@@ -346,7 +470,9 @@ pub(super) async fn release(
         return Err(StatusCode::CONFLICT);
     }
     let DbJson(mut c) = row.content.ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
-    if c.feedback.trim().is_empty()
+    let assisted = row.ai_status == "ready";
+    if (assisted && !input.reviewed_ai)
+        || c.feedback.trim().is_empty()
         || (input.share_transcript && c.answers.iter().all(|a| a.transcript.trim().is_empty()))
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
@@ -357,7 +483,7 @@ pub(super) async fn release(
             a.transcript.clear();
         }
     }
-    let released = json!({"answers":c.answers,"feedback":c.feedback,"report":report});
+    let released = json!({"answers":c.answers,"feedback":c.feedback,"criteria":c.criteria,"assisted":assisted,"report":report});
     sqlx::query(
         "UPDATE speaking_reviews SET released=$2,release_request=$3,content=NULL,
         draft_transcript=NULL,draft_started_at=NULL,draft_generation=draft_generation+1 WHERE file_id=$1",
@@ -370,4 +496,23 @@ pub(super) async fn release(
     .map_err(database_error)?;
     tx.commit().await.map_err(database_error)?;
     Ok(Json(id))
+}
+
+impl Review {
+    fn valid_for(&self, count: usize) -> bool {
+        self.answers.len() == count
+            && valid(&self.feedback, 5000)
+            && self.criteria.iter().all(|s| valid(s, 2000))
+            && self.answers.iter().all(|a| {
+                valid(&a.transcript, 50000)
+                    && valid(&a.note, 2000)
+                    && a.seconds.is_none_or(|s| (0..=86400).contains(&s))
+            })
+            && self
+                .answers
+                .iter()
+                .map(|a| a.transcript.chars().count())
+                .sum::<usize>()
+                <= 50000
+    }
 }

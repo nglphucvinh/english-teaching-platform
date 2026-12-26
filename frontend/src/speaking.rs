@@ -309,7 +309,7 @@ pub(super) fn Transcript(
     id: i64,
     attempt: i64,
     allowed: bool,
-    enabled: bool,
+    provider: Option<SpeechProvider>,
     has_draft: bool,
     text: RwSignal<String>,
     include: RwSignal<bool>,
@@ -348,12 +348,12 @@ pub(super) fn Transcript(
             <strong>"Transcript review"</strong>
             {if !allowed{
                 view!{<small>"The student did not opt in to AI transcription. You can write a transcript manually."</small>}.into_any()
-            }else if !enabled && !has_draft{
+            }else if provider.is_none() && !has_draft{
                 view!{<small>"Automatic transcription is unavailable. You can write a transcript manually."</small>}.into_any()
             }else{
                 view!{
                     <Show when=move||!saved.get()>
-                        <small>"Generate a draft by sending this recording to OpenAI. Check it against the audio before sharing."</small>
+                        <small>{format!("Generate a draft by sending this recording to {}. Check it against the audio before sharing.",provider.unwrap_or_default().name())}</small>
                         <button type="button" class="secondary-button" disabled=move||generating.get() || !text.with(String::is_empty)
                             on:click=generate>{move||if generating.get(){"Generating draft…"}else{"Generate draft"}}</button>
                     </Show>

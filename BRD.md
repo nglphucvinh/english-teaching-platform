@@ -11,7 +11,7 @@
 
 The initial product is intended for one English tutor and their adult students. It will be a free, web-based platform focused on IELTS learning, including courses, exams, and mock exams. The first phase will support offline/in-person teaching and help the tutor and students track scheduled activities through a shared calendar. Current one-to-one online lessons may continue to use Google Meet, but built-in live classes are not part of the MVP.
 
-The tutor may propose course content and lesson plans. The platform administrator can review successful proposals and convert them into approved curricula for future students. AI will initially be limited to helping transcribe student speaking homework.
+The tutor may propose course content and lesson plans. The platform administrator can review successful proposals and convert them into approved curricula for future students. Teachers may use Groq or OpenAI to prepare private transcripts and draft Speaking feedback with permission. Teachers control correction, scoring and release.
 
 **Technology direction:** The platform uses Leptos for the Rust web interface, Axum for the Rust API and PostgreSQL for relational data.
 
@@ -193,7 +193,7 @@ Students should be able to revisit released mistakes, see explanations and try r
 
 Students should be able to record or upload speaking homework, listen to their own recordings, and submit audio files to the teacher. Teachers should be able to listen to submissions, add comments, and review an automatically generated transcript.
 
-The MVP may use AI to generate a draft transcript with the student's consent. The teacher reviews and corrects it before release and remains responsible for final feedback and evaluation. See [AI scope](#ai-scope) for later proposals.
+Speaking homework allows optional transcription with student consent. The teacher reviews and corrects it before release and remains responsible for final feedback and evaluation. See [AI scope](#ai-scope) for later proposals.
 
 **Approved 26 December 2026** — [Speaking Transcriber](docs/speaking-transcriber.md) starts before Listening. Teachers can bring a private recording from class, enter numbered questions, review the transcript by question and optionally release a teacher-scored Speaking practice estimate.
 
@@ -471,7 +471,7 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 | 21 | High | F08 Criterion-based rubrics and F15 inline writing corrections, revised drafts and reusable feedback |
 | 22 | High | F05 Versioned question bank and F14 searchable teaching resources |
 | 23 | High | F06 Four-skill exam simulator and F07 repeatable practice with controlled explanations |
-| 23A–C | 23A first | [Speaking Transcriber](#speaking-transcriber-sequence) before Listening, then teacher-reviewed feedback drafts and a private validation pilot |
+| 23A–C | 23B in progress | [Speaking Transcriber](#speaking-transcriber-sequence) and editable AI previews before Listening, then a private scoring pilot |
 | 24 | High | F03 Diagnostic assessment, F04 weekly plans, F23 exam countdown and F31 rule-based recommendations |
 | 25 | High | F09 Mistake notebook, F11 flashcards, F12 spaced repetition and F13 focused grammar practice |
 | 26 | Medium | F16 Skill trends and target gaps, F21 PDF and CSV reports, F22 student portfolios |
@@ -481,12 +481,12 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 
 ### Speaking Transcriber sequence
 
-The owner prioritized this extension to Step 23 on 26 December 2026. Start Step 23A before Listening. The remaining Step 23 simulator tasks and formal assessment policies stay open.
+The owner prioritized this extension to Step 23 on 26 December 2026. Step 23A is on staging. The owner requested automatic AI previews for Step 23B before Listening. The remaining Step 23 simulator tasks and formal assessment policies stay open.
 
 | Phase | Deliverable | Decision |
 | --- | --- | --- |
-| 23A · Speaking Transcriber | Private teacher uploads, exercise questions, permission, playback, optional draft transcription, correction and teacher-scored practice estimates | Implement first using F26 and Step 21 rubrics |
-| 23B · Feedback assistant | F27 suggestions tied to a verified transcript and specific questions | Teacher checks, edits or rejects every suggestion before sharing |
+| 23A · Speaking Transcriber | Private teacher uploads, exercise questions, permission, playback, optional draft transcription, correction and teacher-scored practice estimates | Delivered through [PR #51](deploy/render.md#staging-results-for-pr-51) using F26 and Step 21 rubrics |
+| 23B · Speaking feedback | F27 defaults to a private transcript, notes by question and qualitative feedback on all four criteria from authorized audio and exercise text after **Save private preview** | Teacher checks the recording, corrects or removes suggestions and decides what to share. Manual review remains available |
 | 23C · Scoring pilot | Compare F33 and F34 with independent raters using consented audio | Private evaluation only, no automatic final grading |
 
 ### AI scope
@@ -494,7 +494,7 @@ The owner prioritized this extension to Step 23 on 26 December 2026. Start Step 
 - **Existing and planned enhancements.** F26 keeps optional speaking transcription and teacher review. F27 drafts feedback for the teacher. F28 offers grammar and spelling suggestions during practice. F29 explains vocabulary with examples. F30 drafts questions from authorized materials for teacher approval.
 - **Controls.** Label generated suggestions, obtain consent where applicable, set usage and spending limits and keep core workflows usable with AI disabled. Teachers approve feedback and questions before release. Disable AI writing assistance during formal assessments and timed simulations.
 - **Personalization.** F31 starts with transparent rules based on skill gaps and recent attempts in Step 24. A teacher can override a suggestion. No AI service is required.
-- **Pilot only.** F33 pronunciation analysis and F34 AI band estimates move to a private 23C evaluation. Require independent validation and a separate release decision before learner use. F32 conversation practice remains deferred.
+- **Pilot only.** F33 automated pronunciation scoring and F34 AI band estimates move to a private 23C evaluation. Require independent validation and a separate release decision before learner use. F32 conversation practice remains deferred.
 - **Excluded.** F35 automated final grading of Writing or Speaking. Objective answers can still use defined answer keys.
 
 ### Design references
@@ -503,7 +503,7 @@ The owner prioritized this extension to Step 23 on 26 December 2026. Start Step 
 
 ## 15. Confirmed Decisions and Remaining Questions
 
-The product remains free, web-first and IELTS-focused for one tutor and adult learners. Support in-person teaching, optional Google Meet links and administrator-approved curriculum templates. Teachers may also create a blank course directly. The MVP limits AI to optional transcription. Additional exams and commercial services require separate decisions.
+The product remains free, web-first and IELTS-focused for one tutor and adult learners. Support in-person teaching, optional Google Meet links and administrator-approved curriculum templates. Teachers may also create a blank course directly. AI previews require permission and teacher review. Any scores come from the teacher. Additional exams and commercial services require separate decisions.
 
 Before building the relevant steps, decide draft retention and conflict handling, timed exam recovery and accommodations, content licensing, diagnostic calibration, notification defaults, recording retention and AI spending limits.
 

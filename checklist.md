@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · [Step 23](#step-23--ielts-simulator-and-practice) part 1 merged in [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50). [Staging checks](deploy/render.md#staging-results-for-pr-50) passed. **Step 23A — Speaking Transcriber** comes before Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). [PR #51](deploy/render.md#staging-results-for-pr-51) added the Speaking Transcriber on staging. [Step 23B](#step-23b--speaking-feedback) is in development before Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -266,17 +266,26 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 #### Step 23A — Speaking Transcriber
 
-**In progress before Listening** · [Teacher workflow](README.md#speaking-transcriber) · [Local verification](PROJECT_STATUS.md#step-23a-local-implementation)
+[PR #51](https://github.com/nglphucvinh/english-teaching-platform/pull/51) merged and deployed on 26 December 2026. [Local verification](PROJECT_STATUS.md#step-23a-local-implementation) covered 99 active tests and a two-role walkthrough with synthetic audio and simulated transcription.
 
-The local build passed 99 active tests and a two-role Chrome walkthrough with synthetic audio. Transcription used a simulated provider. Leave acceptance open until merge and staging checks.
+- [x] Start in Grading or a course. Select one enrolled student, upload private audio, choose the Speaking part or a full mock and enter the exercise questions.
+- [x] Require student permission per recording before external transcription. Test withdrawal, independent manual review, retry handling, revoked access and private playback.
+- [x] Correct the transcript by question and add timestamps and feedback. Restore saved work without restoring approval.
+- [x] Verify optional teacher-approved Speaking practice estimates, feedback-only release and student access to their own returned work. Preserve formal grades.
+- [x] Verify [Render health, frontend controls and Neon migration 0027](deploy/render.md#staging-results-for-pr-51).
+- [ ] Verify both roles on staging with synthetic audio.
 
-- [ ] Start in Grading or a course. Select one enrolled student, upload private audio, choose the Speaking part or a full mock and enter the exercise questions.
-- [ ] Require student permission per recording before external transcription. Test withdrawal, independent manual review, retry handling, revoked access and private playback.
-- [ ] Correct the transcript by question and add timestamps and feedback. Restore saved work without restoring approval.
-- [ ] Verify optional teacher-approved Speaking practice estimates, feedback-only release and student access to their own returned work. Preserve formal grades.
-- [ ] Verify both roles on staging after merge and deployment.
+#### Step 23B — Speaking feedback
 
-**Next phases** · 23B covers teacher-reviewed feedback drafts (F27). 23C is a private validation pilot for audio analysis and estimated bands (F33 and F34). Both require validation before learner-facing use. Keep the remaining simulator and formal assessment checks open.
+**In progress** · [Teacher workflow](README.md#speaking-transcriber) · [Local verification](PROJECT_STATUS.md#step-23b-local-implementation). 104 active tests passed locally. The two-role walkthrough used a simulated provider. A separate live Groq check used synthetic speech. Keep delivery open until merge and staging verification.
+
+- [ ] Prefer Groq when configured and support switching to OpenAI. Keep permissions specific to the provider. **Save private preview** starts processing immediately with separate authorization. Support in-app permission, manual work and legacy transcription-only consent.
+- [ ] Draft a transcript and note per question, overall feedback and editable comments on fluency and coherence, lexical resource, grammatical range and accuracy, and pronunciation.
+- [ ] Check draft privacy, autosave recovery, review after edits, optional transcript release, teacher-only scores, duplicate saves, withdrawn consent, retries and late responses.
+- [ ] Deploy the API through migration 0029 before the frontend. Verify the default and manual workflows with both roles on staging.
+- [ ] With budget and permission confirmed, validate live provider output with the tutor. Check short and full exercises, mixed speakers, missing answers, transcription mistakes, noisy audio, cost and latency.
+
+**Step 23C** · Keep automated pronunciation scoring and band estimates (F33 and F34) in a private validation pilot. The remaining simulator and formal assessment checks stay open.
 
 ### Step 24 — Diagnostics and weekly plans
 
@@ -316,7 +325,8 @@ The local build passed 99 active tests and a two-role Chrome walkthrough with sy
 
 The [approved transcriber sequence](#step-23a--speaking-transcriber) brings F26 and the speaking portion of F27 forward. Step 28 retains other AI assistance and spending controls.
 
-- [ ] **F26, F27** Extend the existing consent-based speaking transcript workflow and add feedback drafts. Verify that teachers can edit, reject or approve suggestions before release.
+- [x] **F26** Extend consent-based speaking transcripts to teacher recordings in [Step 23A](#step-23a--speaking-transcriber).
+- [ ] **F27** Verify editable and teacher-approved feedback drafts in [Step 23B](#step-23b--speaking-feedback).
 - [ ] **F28, F29, F30** Offer grammar, spelling and vocabulary help in practice. Let teachers generate draft questions from authorized materials. Require teacher approval before publication.
 - [ ] Test consent, labeling, usage limits, spending controls, provider failure and a fully usable AI-off experience. Disable writing help in timed simulations and formal assessments. Preserve teacher grading authority.
 

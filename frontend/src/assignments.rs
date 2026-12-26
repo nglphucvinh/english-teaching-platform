@@ -11,6 +11,33 @@ mod speaking;
 #[path = "transcriber.rs"]
 pub(crate) mod transcriber;
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, Default)]
+enum SpeechProvider {
+    #[default]
+    OpenAI,
+    Groq,
+}
+
+impl SpeechProvider {
+    fn name(self) -> &'static str {
+        match self {
+            Self::OpenAI => "OpenAI",
+            Self::Groq => "Groq",
+        }
+    }
+
+    fn preview_info(self) -> &'static str {
+        match self {
+            Self::OpenAI => {
+                "OpenAI uses the recording and questions to draft a transcript and comments on all four Speaking criteria."
+            }
+            Self::Groq => {
+                "Groq transcribes the recording, then uses the transcript and questions for feedback. Check pronunciation and pace by listening."
+            }
+        }
+    }
+}
+
 #[derive(Clone, Deserialize)]
 struct Task {
     id: i64,
@@ -24,7 +51,7 @@ struct Task {
     speaking: bool,
     #[serde(default)]
     skill: String,
-    transcription_enabled: bool,
+    speech_provider: Option<SpeechProvider>,
 }
 
 impl Task {
@@ -56,6 +83,8 @@ struct Attempt {
     reviewed_at: Option<i64>,
     ielts_feedback: Option<ielts_feedback::Released>,
     allow_transcription: bool,
+    #[serde(default)]
+    speech_provider: SpeechProvider,
     draft_transcript: Option<String>,
     transcript: Option<String>,
 }
@@ -285,7 +314,7 @@ pub(super) fn Assignments(api: Api, course: i64, teacher: bool, active: bool) ->
             <Show when=move ||!busy() && panel.focus.get().is_some_and(|target|panel.tasks.with(|ts|ts.as_ref().is_some_and(|ts|!ts.iter().any(|t|t.id==target.item))))>
                 <p role="status">"This assignment is no longer available."</p>
             </Show>
-            <For each=tasks key=|t|(t.id,t.latest.clone(),t.recipient.clone(),t.transcription_enabled)
+            <For each=tasks key=|t|(t.id,t.latest.clone(),t.recipient.clone(),t.speech_provider)
                 children=move |task|view!{<TaskCard panel=panel task=task />} />
         </section>
     }
@@ -296,7 +325,7 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
     let id = task.id;
     let speaking = task.speaking;
     let writing = !speaking && matches!(task.skill.as_str(), "writing" | "homework");
-    let enabled = task.transcription_enabled;
+    let provider = task.speech_provider;
     let open = move || panel.selected.get() == Some(id);
     // New submissions can change the count during a refresh. Keep the feedback form mounted.
     let count = Memo::new(move |_| {
@@ -373,7 +402,7 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
                                 None=>Some(1),
                                 Some(last) if last.revision_requested=>last.attempt.checked_add(1),
                                 _=>None,
-                            }) key=|n|*n children=move|attempt|view!{<Answer panel=panel id=id attempt=attempt speaking=speaking enabled=enabled />} />
+                            }) key=|n|*n children=move|attempt|view!{<Answer panel=panel id=id attempt=attempt speaking=speaking provider=provider />} />
                         })}
                         <Show when=move ||attempts().next().is_none()>
                             {panel.teacher.then(||view!{<p>"No submissions yet."</p>})}
@@ -382,7 +411,7 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
                             <h3>{if panel.teacher {"Submissions"}else{"Submission history"}}</h3>
                         </Show>
                         <For each=attempts key=|a|(a.id,a.reviewed_at,a.draft_transcript.is_some())
-                            children=move |item|view!{<AttemptCard panel=panel id=id item=item speaking=speaking writing=writing enabled=enabled />} />
+                            children=move |item|view!{<AttemptCard panel=panel id=id item=item speaking=speaking writing=writing provider=provider />} />
                     </Show>
                 </Show>
             </div>
@@ -592,7 +621,13 @@ fn TaskEditor(panel: Panel) -> impl IntoView {
 }
 
 #[component]
-fn Answer(panel: Panel, id: i64, attempt: i32, speaking: bool, enabled: bool) -> impl IntoView {
+fn Answer(
+    panel: Panel,
+    id: i64,
+    attempt: i32,
+    speaking: bool,
+    provider: Option<SpeechProvider>,
+) -> impl IntoView {
     let consent = RwSignal::new(false);
     let recording = RwSignal::new(false);
     let answer = RwSignal::new(String::new());
@@ -620,7 +655,7 @@ fn Answer(panel: Panel, id: i64, attempt: i32, speaking: bool, enabled: bool) ->
         }
         panel.save(
             Request::post(&panel.history(id)),
-            json!({"draft_version":draft.version(),"attempt":attempt,"answer":answer.get_untracked(),"allow_transcription":consent.get_untracked()}),
+            json!({"draft_version":draft.version(),"attempt":attempt,"answer":answer.get_untracked(),"allow_transcription":consent.get_untracked(),"speech_provider":provider}),
             Some(file),
             Some(id),
             "Work submitted.",
@@ -642,9 +677,9 @@ fn Answer(panel: Panel, id: i64, attempt: i32, speaking: bool, enabled: bool) ->
                 {if speaking{
                     view!{
                         <speaking::AudioInput file=file recording=recording consent=consent />
-                        {enabled.then(||view!{
+                        {provider.map(|service|view!{
                             <label class="toggle"><input type="checkbox" prop:checked=move||consent.get() disabled=move||file.audio.with(Option::is_none) on:change=move|e|consent.set(event_target_checked(&e)) />
-                                "Allow my teacher to send this recording to OpenAI for a draft transcript (optional)."</label>
+                                {format!("Allow my teacher to send this recording to {} for a draft transcript (optional).",service.name())}</label>
                             <small>"You can submit without transcription. Your teacher reviews and grades your work."</small>
                         })}
                     }.into_any()
@@ -662,12 +697,13 @@ fn AttemptCard(
     item: Attempt,
     speaking: bool,
     writing: bool,
-    enabled: bool,
+    provider: Option<SpeechProvider>,
 ) -> impl IntoView {
     let transcript = RwSignal::new(item.draft_transcript.clone().unwrap_or_default());
     let include = RwSignal::new(false);
     let generating = RwSignal::new(false);
     let allowed = item.allow_transcription;
+    let provider = provider.filter(|p| *p == item.speech_provider);
     let has_draft = item.draft_transcript.is_some();
     let feedback = RwSignal::new(String::new());
     let score = RwSignal::new(String::new());
@@ -777,7 +813,7 @@ fn AttemptCard(
                     <fieldset class="account-form" disabled=move||panel.busy.get() || !draft.editable()>
                         <legend>{format!("Private feedback for attempt {}", item.attempt)}</legend>
                         {speaking.then(||view!{
-                            <speaking::Transcript panel=panel id=id attempt=attempt allowed=allowed enabled=enabled has_draft=has_draft
+                            <speaking::Transcript panel=panel id=id attempt=attempt allowed=allowed provider=provider has_draft=has_draft
                                 text=transcript include=include generating=generating />
                         })}
                         {annotate.then(||view!{<feedback::Annotate editor=editor source=attempt answer=0 text=item.answer />})}

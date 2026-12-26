@@ -142,25 +142,29 @@ flowchart TD
 
 ## 12 · Reviewing a recording from class
 
-[Speaking Transcriber](../../README.md#speaking-transcriber) is in local development. The teacher owns the review. The student controls external processing of that recording.
+[Speaking Transcriber](../../README.md#speaking-transcriber) keeps the draft private. Step 23A on staging requires a separate teacher action for transcription after student opt-in. The diagram shows Step 23B for new reviews.
 
 ```mermaid
 flowchart TD
-    A["Teacher selects student and exercise, checks recording and confirms permission to store it"] --> B{"Ask for transcription permission?"}
-    B -->|No| C["Teacher reviews privately"]
-    B -->|Yes| D["Share the recording and questions with the selected student"]
-    D --> E{"Student allows transcription?"}
-    E -->|No or waiting| C
-    E -->|Yes| F["Teacher requests a private draft"]
-    F -->|Failure or withdrawal| C
-    F -->|Successful and still allowed| G["Assign transcript selections to questions"]
-    G --> H["Check each answer, mark playback times and write feedback"]
-    C --> H
-    H --> I{"Enough evidence for all four criteria?"}
+    A["Select student and exercise, check recording and confirm storage permission"] --> B{"How should the review start?"}
+    B -->|AI with prior permission| C["Confirm authorization and save private preview"]
+    B -->|Ask first| D["Share the recording and questions with the selected student"]
+    B -->|Manual or no key| M["Teacher transcribes and writes feedback"]
+    D --> E{"Student allows transcription and feedback?"}
+    E -->|Waiting| W["Wait or continue manually"]
+    W -->|Continue manually| M
+    E -->|Yes| F["Provider drafts answers, notes, four comments and a practice goal"]
+    C --> F
+    F -->|Failed or withdrawn| R{"Retry permitted and requested?"}
+    R -->|Yes| F
+    R -->|Continue manually| M
+    F -->|Ready| G["Listen, edit and confirm the draft was checked"]
+    G --> I{"Enough evidence for all four scores?"}
+    M --> I
     I -->|Yes| J["Teacher enters scores and approves estimate"]
     J --> K["Choose whether to share corrected transcripts"]
     I -->|No| K
     K --> L["Preview and return feedback to the selected student"]
 ```
 
-**Check** A student who receives a permission request can hear the audio and read the questions. Private drafts stay with the teacher. Withdrawal prevents further external requests and invalidates pending responses. Returning feedback clears drafts and leaves course points unchanged.
+**Check** Withdrawal or a switch to manual work discards pending responses. Returning feedback clears drafts and leaves course points unchanged.
