@@ -5,6 +5,9 @@ impl Class {
         format!("/api/courses/{}/transcriber", self.course)
     }
     async fn audio_review(&self, request: bool) -> (String, String, String) {
+        self.make_review(request, "manual").await
+    }
+    async fn make_review(&self, request: bool, mode: &str) -> (String, String, String) {
         let response = self
             .client
             .raw(
@@ -22,12 +25,19 @@ impl Class {
         let id: Value =
             serde_json::from_slice(&to_bytes(response.into_body(), 100).await.unwrap()).unwrap();
         let data = json!({"student_id":self.student_id,"permission_requested":request,"file_id":id,
-            "part":"1","questions":["Are you interested in fashion?","What clothes do you wear?"],"title":"Fashion","storage_confirmed":true});
+            "ai_mode":mode,"openai_permission":mode=="private","part":"1","questions":["Are you interested in fashion?","What clothes do you wear?"],"title":"Fashion","storage_confirmed":true});
         let mut bad = data.clone();
         bad["storage_confirmed"] = json!(false);
         self.client
             .call("POST", &self.reviews(), &self.teacher, bad, 422)
             .await;
+        if mode == "private" {
+            let mut denied = data.clone();
+            denied["openai_permission"] = json!(false);
+            self.client
+                .call("POST", &self.reviews(), &self.teacher, denied, 422)
+                .await;
+        }
         for _ in 0..2 {
             assert_eq!(
                 self.client
@@ -262,5 +272,241 @@ async fn withdrawal_disallows_a_pending_provider_result(pool: PgPool) {
         .await;
     assert!(result["generated"].is_null());
     assert_eq!(result["allowed"], false);
+    server.abort();
+}
+
+fn suggestions() -> Value {
+    json!({
+        "answers":[{"transcript":"A little.","note":"Give a reason."},{"transcript":"I wear jeans.","note":"Name an occasion."}],
+        "feedback":"Add a reason.",
+        "fluency_and_coherence":"Connect the two ideas.",
+        "lexical_resource":"Name a fabric.",
+        "grammatical_range_and_accuracy":"Try a because clause.",
+        "pronunciation":"Check the final sound in jeans."
+    })
+}
+
+async fn preview_fixture(
+    pool: &PgPool,
+    gate: Option<Arc<tokio::sync::Notify>>,
+    fail_once: bool,
+) -> (Class, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let app=Router::new().route("/v1/responses",post(move |headers:HeaderMap,Json(data):Json<Value>|async move{
+        assert_eq!(headers["authorization"],"Bearer test-key");
+        assert_eq!(data["store"],false);
+        assert_eq!(data["text"]["format"]["strict"],true);
+        assert_eq!(data["text"]["format"]["schema"]["properties"]["answers"]["maxItems"],2);
+        let input=&data["input"][0]["content"];
+        assert!(input[0]["text"].as_str().unwrap().contains("Are you interested in fashion?"));
+        assert_eq!(input[1]["type"],"input_audio");
+        assert!(input[1]["audio_url"].as_str().unwrap().starts_with("data:audio/wav;base64,UklG"));
+        for private in ["@example.com","name.wav","test-key"] {assert!(!data.to_string().contains(private));}
+        let n=counter.fetch_add(1,Ordering::SeqCst);
+        if let Some(notify)=gate{
+            tokio::time::timeout(std::time::Duration::from_secs(8),notify.notified()).await.unwrap();
+        }
+        let mut response=suggestions();
+        if fail_once && n==0{response["pronunciation"]=json!("");}
+        Json(json!({"status":"completed","output":[{"type":"reasoning"},{"type":"message","content":[
+            {"type":"output_text","text":response.to_string()}]}]}))
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let provider = Provider::local(listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let c = class_with_client(pool, Client::with_transcriber(pool, Some(provider))).await;
+    (c, calls, server)
+}
+
+async fn wait_for(c: &Class, path: &str, status: &str) -> Value {
+    tokio::time::timeout(std::time::Duration::from_secs(6), async {
+        loop {
+            let data = c
+                .client
+                .call("GET", path, &c.teacher, Value::Null, 200)
+                .await;
+            if data["ai_status"] == status {
+                return data;
+            }
+            if status == "ready" && data["ai_status"] == "failed" {
+                panic!("preview generation failed")
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[sqlx::test]
+async fn save_automatically_creates_one_private_editable_preview(pool: PgPool) {
+    let (c, calls, server) = preview_fixture(&pool, None, false).await;
+    let (path, save, audio) = c.make_review(false, "private").await;
+    wait_for(&c, &path, "ready").await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    c.client
+        .call("GET", &path, &c.student, Value::Null, 404)
+        .await;
+    c.client
+        .call("GET", &audio, &c.student, Value::Null, 404)
+        .await;
+    c.client
+        .call("GET", &save, &c.student, Value::Null, 403)
+        .await;
+    let mut draft = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(
+        draft["content"]["answers"][1]["transcript"],
+        "I wear jeans."
+    );
+    assert_eq!(
+        draft["content"]["criteria"],
+        json!([
+            "Connect the two ideas.",
+            "Name a fabric.",
+            "Try a because clause.",
+            "Check the final sound in jeans."
+        ])
+    );
+    assert!(draft["content"]["marking"]["speaking"].is_null());
+    let mut release = json!({"version":1,"share_transcript":true,"approved":false});
+    c.client
+        .call("POST", &path, &c.teacher, release.clone(), 422)
+        .await;
+    draft["content"]["answers"][1]["transcript"] = json!("I usually wear jeans.");
+    draft["content"]["criteria"][3] = json!("Teacher correction.");
+    draft.as_object_mut().unwrap().remove("saved_at");
+    c.client.call("PUT", &save, &c.teacher, draft, 200).await;
+    release["reviewed_ai"] = json!(true);
+    c.client
+        .call("POST", &path, &c.teacher, release.clone(), 409)
+        .await;
+    release["version"] = json!(2);
+    c.client.call("POST", &path, &c.teacher, release, 200).await;
+    let result = c
+        .client
+        .call("GET", &path, &c.student, Value::Null, 200)
+        .await;
+    assert_eq!(result["released"]["criteria"][3], "Teacher correction.");
+    assert_eq!(
+        result["released"]["answers"][1]["transcript"],
+        "I usually wear jeans."
+    );
+    assert!(result["released"]["report"].is_null());
+    assert!(!result.to_string().contains("final sound"));
+    c.client.call("GET", &path, &c.peer, Value::Null, 404).await;
+    server.abort();
+}
+
+#[sqlx::test]
+async fn in_app_permission_is_specific_and_partial_output_is_retryable(pool: PgPool) {
+    let (c, calls, server) = preview_fixture(&pool, None, true).await;
+    let (path, save, _) = c.make_review(true, "request").await;
+    let consent = format!("{path}/consent");
+    wait_for(&c, &path, "waiting").await;
+    c.client
+        .call(
+            "PUT",
+            &consent,
+            &c.student,
+            json!({"version":0,"allow":true}),
+            409,
+        )
+        .await;
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    c.client
+        .call(
+            "PUT",
+            &consent,
+            &c.student,
+            json!({"version":0,"allow":true,"feedback":true}),
+            200,
+        )
+        .await;
+    let failed = wait_for(&c, &path, "failed").await;
+    assert!(
+        c.client
+            .call("GET", &save, &c.teacher, Value::Null, 200)
+            .await
+            .is_null()
+    );
+    let retry = format!("{path}/preview");
+    let body = json!({"generation":failed["generation"],"retry":true});
+    c.client
+        .call("POST", &retry, &c.student, body.clone(), 403)
+        .await;
+    c.client
+        .call("POST", &retry, &c.teacher, body.clone(), 200)
+        .await;
+    c.client.call("POST", &retry, &c.teacher, body, 409).await;
+    wait_for(&c, &path, "ready").await;
+    let result = c
+        .client
+        .call("GET", &path, &c.student, Value::Null, 200)
+        .await;
+    assert!(
+        result["released"].is_null()
+            && result["generated"].is_null()
+            && result["ai_status"].is_null()
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    server.abort();
+}
+
+#[sqlx::test]
+async fn cancelled_preview_cannot_overwrite_teacher_work(pool: PgPool) {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (c, calls, server) = preview_fixture(&pool, Some(gate.clone()), false).await;
+    let (path, save, _) = c.make_review(true, "request").await;
+    let consent = format!("{path}/consent");
+    c.client
+        .call(
+            "PUT",
+            &consent,
+            &c.student,
+            json!({"version":0,"allow":true,"feedback":true}),
+            200,
+        )
+        .await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while calls.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await
+        }
+    })
+    .await
+    .unwrap();
+    c.client.call("PUT", &save, &c.teacher, draft(), 409).await;
+    c.client
+        .call(
+            "PUT",
+            &consent,
+            &c.student,
+            json!({"version":1,"allow":false}),
+            200,
+        )
+        .await;
+    let failed = wait_for(&c, &path, "failed").await;
+    let retry = format!("{path}/preview");
+    let mut body = json!({"generation":failed["generation"],"retry":true});
+    c.client
+        .call("POST", &retry, &c.teacher, body.clone(), 409)
+        .await;
+    body["retry"] = json!(false);
+    c.client.call("POST", &retry, &c.teacher, body, 200).await;
+    c.client.call("PUT", &save, &c.teacher, draft(), 200).await;
+    gate.notify_one();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let saved = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(
+        saved["content"]["answers"][0]["transcript"],
+        "Private draft"
+    );
+    assert_eq!(saved["version"], 1);
     server.abort();
 }

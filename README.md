@@ -18,7 +18,7 @@ Full Rust web platform for an IELTS tutor and adult students.
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #50 deployment record](deploy/render.md#staging-results-for-pr-50) for the latest staging checks. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #51 deployment record](deploy/render.md#staging-results-for-pr-51) for the latest staging checks. Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -169,7 +169,7 @@ After sign-in, **Courses** shows **Course library** for teachers and **My course
 | Enroll a student as a teacher | Open a draft or active course and choose **Students → Enroll student** |
 | Find homework, assessments or progress | Open an active course and choose **Assignments**, **Assessments** or **Progress** |
 | Practise Reading or Writing | Open an active course and choose [Practice](#ielts-simulator-and-practice) |
-| Review a recording from class locally | [Grading → Speaking transcriber](#speaking-transcriber) |
+| Review a recording from class | [Grading → Speaking transcriber](#speaking-transcriber) |
 | Review submissions across classes | **Grading** in the teacher navigation |
 | Read messages or check the schedule | **Inbox → Messages** or **Calendar** in the main navigation |
 
@@ -377,32 +377,40 @@ Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignmen
 
 ## Speaking Transcriber
 
-**Step 23A · local development.** The teacher can review a recording from class without creating homework or changing course grades. Open **Grading → Speaking transcriber**, choose an active course and select **Open transcriber**. Both roles can also open a course and choose **Speaking**.
+**On staging** · [Step 23A](deploy/render.md#staging-results-for-pr-51) supports **Save private review** for manual work. With a configured provider, **Save and request permission** lets the student allow transcription. Reopen the review, choose **Generate draft**, select a passage and use **Copy to question**. Earlier permissions cover transcription alone.
 
-1. Choose **New speaking review**, the enrolled student, a title and Part 1, 2, 3 or Full mock. Paste one question or cue per line. Check the preview and student before saving. One review accepts up to 30 questions and a single WAV, MP3, WebM or M4A file up to 24 MB.
-2. Listen to the recording. Confirm permission to store it and share it with this student. **Save private review** keeps the recording and exercise private until you return feedback. The student and questions are fixed when you save.
-3. For optional transcription, select the permission request **before** saving. **Save and request permission** immediately shares the questions and recording with that student. The student opens **Speaking → Open review → Allow transcription**. They can withdraw permission before return. Withdrawal prevents future requests and discards a pending response. It cannot undo audio already sent.
-4. Reopen the review to see the latest permission. Choose **Generate draft** to request a private OpenAI transcript. Select a passage in the draft, choose its destination and select **Copy to question**. Check each answer against the recording. You can always type answers yourself.
-5. Use **Load recording → Mark current time** to set a question’s start. **Play answer** starts playback there. Correct the transcript, add feedback by question and write overall feedback. Wait for **Last saved** before leaving. See the [example review](docs/speaking-transcriber.md#example-review).
-6. For sufficient evidence, select **Speaking** in the [rubric](#how-practice-estimates-work), score all four criteria and approve the practice estimate. For a short sample, leave it unchecked. Choose separately whether to include the corrected transcripts. **Preview feedback** shows the student copy. **Return feedback** is final and discards private drafts.
+**Step 23B · local development** adds editable, private OpenAI previews for new teacher uploads. Open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. Both roles can also open **Speaking** in a course.
 
-The student can replay their own recording and read returned feedback in **Speaking**. Only approved transcripts and estimates are included. Step 23A uses teacher scoring. Feedback suggestions and the private AI scoring pilot are separate [later phases](BRD.md#speaking-transcriber-sequence).
+1. Choose **New speaking review**, an enrolled student, a title and Part 1, 2, 3 or Full mock. Enter up to 30 questions or cues, one per line. Check the recording and confirm permission to store and share it with that student. The student and exercise are fixed on save.
+2. With OpenAI configured, **OpenAI · Private preview** is selected by default. Confirm separately that the student authorized sending this recording and exercise to OpenAI for transcription and feedback. Choose **Save private preview**. Processing starts immediately. You can leave and reopen the review.
+3. Listen and correct the transcript and notes under each question. Use **Load recording → Mark current time** to set a playback point. Check and edit the overall practice goal and the four comments on fluency and coherence, lexical resource, grammatical range and accuracy, and pronunciation. Check the audio especially carefully for unclear words, pauses and speaker changes.
+4. Optionally enter all four scores in the [Speaking rubric](#how-practice-estimates-work) and approve a practice estimate. For a short sample, give feedback alone. Choose separately whether to share the transcript. OpenAI does not set scores.
+5. Wait for **Last saved** and confirm you checked the generated draft against the recording. Edits or a reload require a fresh check. **Preview feedback** shows the student copy. **Return feedback** is final, clears private drafts and leaves course grades unchanged. The student can replay the recording and read the reviewed feedback under **Speaking**.
+
+If permission is pending, select **OpenAI · Ask the student first** and **Save and request permission**. The selected student can hear the recording and see the questions. **Allow transcription and feedback** starts the private draft. Withdrawal blocks further requests and discards a pending response. Audio already sent cannot be recalled.
+
+**Manual review** works without OpenAI. If processing fails, use **Check status**, **Retry preview** or **Continue manually**. Switching to manual work discards late results. Reopening or repeating a save reuses the same review. Explicit retries may incur another charge.
 
 ### Transcriber API and deployment
 
-Deploy the API and [migration 0027](backend/migrations/0027_speaking_reviews.sql) before the frontend. The [existing transcription settings](#speaking-api-and-deployment) apply. Leaving the provider off keeps the manual workflow available. Use synthetic data on staging. Include the review table and private recording storage in backups. Unfinished reviews persist outside the 30-day work draft cleanup. Set retention and deletion policies before production.
+Deploy all API replicas with [migration 0027](backend/migrations/0027_speaking_reviews.sql) and [migration 0028](backend/migrations/0028_speaking_previews.sql) before the Step 23B frontend. Set `OPENAI_API_KEY` only on the backend, with access to [gpt-6.3-astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra). An existing homework key also enables this option. Check permissions, budget and billing alerts before deployment. An empty key keeps new reviews manual.
+
+Use one WAV, MP3, WebM or M4A file up to 24 MB. Keep OpenAI inputs within the [20-minute audio limit](https://developers.openai.com/api/docs/guides/audio-understanding). The API sends the audio, Speaking part and questions together in one Responses request with `store: false`. The recording and questions may identify people. Remove unrelated voices and identifying details. The API omits account and course fields and the original filename. Two concurrent calls per replica are shared with transcription. Each review allows three attempts total. After an interrupted job, check again after four minutes.
+
+Use synthetic data on staging. Include review records and private audio in backups. Unfinished reviews persist outside the 30-day work draft cleanup. Decide retention and deletion before production.
 
 All routes require bearer authentication under `/api/courses/{course}`.
 
 | Method and path | Purpose |
 | --- | --- |
 | `POST /assignment-files?speaking=true` | Stage a teacher recording using the private upload headers and a unique retry key. |
-| `POST /transcriber` | Save the exercise with `file_id`, `student_id`, `title`, `part` (string 1, 2, 3 or mock), `questions`, `storage_confirmed` and `permission_requested`. The file ID identifies this review and protects retries. |
-| `GET /transcriber` and `GET /transcriber/{id}` | List accessible reviews or open one. Students see their own requests and returned results only. |
-| `PUT /transcriber/{id}/consent` | The student sends `allow` and the current consent `version` for this recording. |
-| `POST /transcriber/{id}/transcript` | The teacher requests the private transcript after opt-in. Repeat requests reuse a saved transcript. |
-| `GET` and `PUT /drafts/transcriber/{id}` | Restore or save a versioned teacher draft with answers, timestamps, feedback and optional rubric. |
-| `POST /transcriber/{id}` | Return the saved `version` with `share_transcript` and rubric `approved`. Permission and approval controls are separate. |
+| `POST /transcriber` | Save `file_id`, `student_id`, `title`, `part` (string 1, 2, 3 or mock), `questions` and `storage_confirmed: true`. Set `ai_mode` to `private` with `openai_permission: true`, `request` with `permission_requested: true` or `manual`. Send false for unused permission flags. Reuse the file ID for retries. |
+| `GET /transcriber` and `GET /transcriber/{id}` | List or open accessible reviews. Students see their own requests and returned results only. |
+| `PUT /transcriber/{id}/consent` | Send `allow` and the consent `version`. Combined permission requires `feedback: true`. |
+| `POST /transcriber/{id}/preview` | Send the current `generation` and `retry` (true to retry, false to continue manually). |
+| `POST /transcriber/{id}/transcript` | Generate or reuse a legacy transcript after transcription-only opt-in. |
+| `GET` and `PUT /drafts/transcriber/{id}` | Restore or save a versioned teacher draft with answers, timestamps, criterion comments, overall feedback and optional rubric. |
+| `POST /transcriber/{id}` | Return the saved `version` with `share_transcript` and rubric `approved`. Generated drafts also require `reviewed_ai: true`. |
 
 ## Speaking homework
 

@@ -7,7 +7,7 @@
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Full Rust  
-**Current phase:** [Step 23 — IELTS simulator and practice](checklist.md#step-23--ielts-simulator-and-practice) is in progress. [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50) merged Reading and Writing practice and timed mock sections. The [staging checks](deploy/render.md#staging-results-for-pr-50) confirmed migration 0026. Both Render entry points now serve the updated frontend. [Step 23A — Speaking Transcriber](checklist.md#step-23a--speaking-transcriber) is in progress before Listening. Step 18 launch checks remain open and production remains disabled.
+**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice shipped in PR #50. [PR #51](deploy/render.md#staging-results-for-pr-51) deployed the Speaking Transcriber to Render staging with migration 0027. [Step 23B](#step-23b-local-implementation) adds automatic private OpenAI previews locally, ahead of Listening. Step 18 launch checks remain open and production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -37,10 +37,10 @@ On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independe
 | 20 | [Personalized home pages and grading](README.md#personalized-dashboards-and-centralized-grading) use existing course permissions, audio, drafts and correction history. | Deployed to Render. Neon confirmed migration 0023. |
 | 21 | [IELTS rubrics and feedback](README.md#ielts-rubrics-and-feedback) are live on staging. | Neon confirmed migration 0024. |
 | 22 | The [teaching library](README.md#teaching-resources) combines versioned questions, materials and existing curricula. | Deployed to Render. Neon confirmed migration 0025. |
-| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) use published questions and private attempts. See [staging checks](deploy/render.md#staging-results-for-pr-50). | [Speaking Transcriber](#step-23a-local-implementation) is in local development before Listening. Keep the simulator and formal release policies open. |
+| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) and [teacher-uploaded recordings](README.md#speaking-transcriber) are on staging. | Finish [OpenAI previews](#step-23b-local-implementation) before Listening. Preserve the [remaining Step 23 work](#remaining-step-23-work). |
 | 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
 | 26–27 | Class reports and in-app notifications already exist. | Add skill trends, exports, portfolios, private tutor notes, lesson planning, safe copying, bulk actions and configurable reminders. |
-| 28 | Speaking transcription is optional and teacher-reviewed. | Add controlled drafting and practice assistance under the [AI limits](BRD.md#ai-scope). |
+| 28 | F26 transcription is on staging. Speaking feedback drafts move to [Step 23B](#step-23b-local-implementation). | Add other drafting, spending controls and practice assistance under the [AI limits](BRD.md#ai-scope). |
 | 29 | The current scope is free IELTS preparation. | Decide separately whether additional exams or commercial features justify investment. No implementation commitment. |
 
 **Design decisions to preserve**
@@ -75,7 +75,7 @@ Step 11 merged in [PR #23](https://github.com/nglphucvinh/english-teaching-platf
 
 ## 4. AI Direction
 
-AI in the current implementation is limited to optional draft transcription of speaking homework and teacher-uploaded recordings. See the [Speaking transcriber request](#speaking-transcriber-request) for the approved sequence.
+Staging offers optional transcription of speaking homework and teacher uploads. The owner wants OpenAI selected by default for new teacher reviews whenever configured. [Step 23B](#step-23b-local-implementation) sends authorized audio and questions for a private transcript and editable comments on all four criteria. The teacher decides what to return and enters any scores.
 
 The teacher approves transcripts, feedback and final Writing and Speaking grades. Step 24 starts with explainable recommendations that work without AI. Step 28 covers optional feedback and question drafts plus practice-only language support. Require appropriate consent, usage limits and cost controls. Disable writing assistance in timed simulations and formal assessments.
 
@@ -93,7 +93,7 @@ The project will use a Full Rust implementation:
 - Argon2 for password hashing.
 - JWT bearer tokens for authentication.
 - Docker Compose through OrbStack for local PostgreSQL development.
-- Optional OpenAI API for teacher-requested speaking homework drafts.
+- Optional backend OpenAI API for speaking transcription and private feedback previews.
 
 The MVP remains web-first. Keep application secrets in the API service environment and out of Git and frontend builds.
 
@@ -105,7 +105,7 @@ The project uses Cloudflare for `ourenglishdesk.fyi` and [Resend in Tokyo](deplo
 
 The initial [Render deployment](https://dashboard.render.com/) of `360342f` passed HTTPS and database health checks. Anonymous requests to the current-user, admin user list and material endpoints returned 401. The deployed worker consumed an isolated Neon cleanup job and removed its synthetic R2 object. The API is public and student registration is open. Use test data only.
 
-Verified pooled and direct Neon connections with read-only queries, including a direct SQLx TLS check. All 19 migrations through 0020 and a synthetic admin bootstrap passed on an isolated local PostgreSQL 18 instance. The first 19 migration checksums matched on staging. On 26 December 2026 Neon reported 25 successful migrations through 0026. Verified one active administrator and its bootstrap audit entry. Administrator sign-in, session reload and sign-out passed in Chrome. Local development and CI continue to use PostgreSQL 19.
+Verified pooled and direct Neon connections with read-only queries, including a direct SQLx TLS check. All 19 migrations through 0020 and a synthetic admin bootstrap passed on an isolated local PostgreSQL 18 instance. The first 19 migration checksums matched on staging. On 26 December 2026 Neon reported 26 successful migrations through 0027. Verified one active administrator and its bootstrap audit entry. Administrator sign-in, session reload and sign-out passed in Chrome. Local development and CI continue to use PostgreSQL 19.
 
 The staging administrator now uses a separate address from the Neon sign-in. The change was audited and previous sessions were revoked. [Preview Teacher and Preview Student](deploy/render.md#test-as-a-teacher-and-student) are synthetic staging accounts retained for manual testing. Same-origin login, profile and role-specific course list requests passed for both. The teacher already had a password, so this check did not exercise email setup. Keep credentials and invitation links out of project files.
 
@@ -498,6 +498,8 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
+[PR #51](https://github.com/nglphucvinh/english-teaching-platform/pull/51) merged Step 23A into `main` at `2fcf79a` on 26 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51925531539) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51926681968) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner deployed to Render. [Read-only checks](deploy/render.md#staging-results-for-pr-51) confirmed both health endpoints, the Step 23A frontend at both entry points and migration 0027. Step 23B is local on `codex/step-23b-openai-speaking-feedback`.
+
 [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50) merged the first part of Step 23 into `main` at `9c2f80f` on 26 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51920476840) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51921476333) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner reported deploying to Render. The [staging checks](deploy/render.md#staging-results-for-pr-50) confirmed API health and migration 0026. After the frontend redeploy, both public entry points served the Step 23 build with the expected controls.
 
 [PR #49](https://github.com/nglphucvinh/english-teaching-platform/pull/49) merged Step 22 into `main` at `0c469d3` on 26 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51890939419) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51892158125) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner deployed to Render. [Staging checks](deploy/render.md#staging-results-for-pr-49) confirmed both health endpoints, the teaching library controls and migration 0025.
@@ -514,7 +516,7 @@ cargo fmt --all
 
 ## 12. Next Recommended Work
 
-1. Prioritize [Step 23A — Speaking Transcriber](#speaking-transcriber-request) before Listening. Repeat the two-account practice walkthrough on staging. Preserve the [remaining Step 23 work](#remaining-step-23-work).
+1. Finish [Step 23B](checklist.md#step-23b--openai-speaking-feedback) before Listening. Test both roles on staging with synthetic data, including the earlier Reading and Writing walkthrough. Check a budgeted OpenAI sample before real use. Preserve the [remaining Step 23 work](#remaining-step-23-work).
 2. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
 3. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
 4. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
@@ -596,7 +598,7 @@ Step 23B brings the Speaking portion of F27 forward for teacher-reviewed feedbac
 
 ### Step 23A local implementation
 
-Branch `codex/step-23a-speaking-transcriber` starts from `9c2f80f`. [Step 23A](checklist.md#step-23a--speaking-transcriber) is in development before Listening. [PR #50](deploy/render.md#staging-results-for-pr-50) is verified on Render. The new [Speaking Transcriber](README.md#speaking-transcriber) is local only.
+[Step 23A](checklist.md#step-23a--speaking-transcriber) shipped in [PR #51](deploy/render.md#staging-results-for-pr-51). The following checks describe the original build.
 
 - [Migration 0027](backend/migrations/0027_speaking_reviews.sql) links one teacher recording to one active enrollment and a fixed exercise. Course access and enrollment are checked on playback, processing, saving and return. The review does not create homework or affect grades.
 - A private review stays hidden until return. A permission request shares the audio and questions with the selected student. Only that student can opt in. The teacher explicitly requests generation. Permission withdrawal stops future requests and invalidates results still in flight. Manual transcription works with the provider disabled.
@@ -604,4 +606,15 @@ Branch `codex/step-23a-speaking-transcriber` starts from `9c2f80f`. [Step 23A](c
 - The locked suite passed 99 active tests (87 backend, 10 frontend and two shared). The direct storage test was ignored locally. Formatting, Clippy with warnings denied, WebAssembly and Trunk passed. PostgreSQL tests covered opt-in, withdrawal during generation, retries, draft privacy, enrollment removal, independent release choices and grade isolation.
 - Local Chrome checked the two-question fashion exercise with synthetic accounts and a test WAV. Manual review, permission changes, mapping a simulated transcript, autosave recovery, approval reset, preview and student playback passed. Axe found no violations or horizontal overflow in the tested upload, editor, preview and result screens at 1280 and simulated 320 CSS pixels. No real student audio or paid provider call was used.
 
-Next, verify the migration and both roles on staging after merge. Keep the provider disabled unless a consented, budgeted live test is arranged. Validate short and longer recordings with the tutor and decide retention and deletion before production. The full Speaking simulator, Listening and both formal assessment policies remain open.
+The staging migration and frontend are verified. Test both roles on staging and decide retention and deletion before production.
+
+### Step 23B local implementation
+
+On 26 December 2026 the owner requested OpenAI transcription and feedback by default immediately after **Save private preview**, with teacher corrections before sharing. [Workflow](README.md#speaking-transcriber) · [Decision and example](docs/speaking-transcriber.md) · [Open checks](checklist.md#step-23b--openai-speaking-feedback).
+
+- Based on `2fcf79a`. [Migration 0028](backend/migrations/0028_speaking_previews.sql) records the processing mode, status, attempts and authorization time. Existing reviews and transcription-only permissions retain their original scope.
+- With `OPENAI_API_KEY`, private preview is the default. Storage and external processing require separate confirmations. Teachers can request permission in the app instead, or work manually without a key. Only the in-app request exposes the exercise and recording before return.
+- One [OpenAI request](backend/src/speaking_preview.rs) uses the recording and exercise to draft transcripts and notes by question, four qualitative comments including pronunciation and an overall practice goal. The teacher can edit everything. Checking the draft is required for release. Sharing a transcript and approving a teacher-scored estimate remain separate. F33 and F34 scoring experiments stay private.
+- The API starts work after save or student opt-in. Duplicate saves reuse the review. Three total attempts, two shared provider slots per replica and stale-job recovery limit repeat calls. Manual fallback and withdrawn permission invalidate pending results. There is no durable worker or account-wide spending cap.
+- Local checks passed with 102 active tests (90 backend, 10 frontend and two shared). The direct storage test was ignored. Formatting, Clippy with warnings denied, WebAssembly and Trunk passed. Local Chrome with synthetic audio and a mock provider verified automatic generation, privacy, four comments, corrected transcript and pronunciation after reload, renewed review, teacher scoring and student playback. Axe and overflow checks passed on four screens at 1280 and simulated 320 CSS pixels.
+- Pending deployment and live quality checks. No real student data or paid request was used. Deploy the API with 0028 before the frontend. Verify key access, cost alerts, audio quality and tutor review on short and full samples before classroom use. Listening, the full Speaking simulator, formal attempt limits and teacher-controlled result release remain open.

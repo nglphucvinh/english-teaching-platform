@@ -573,6 +573,10 @@ fn router(app_state: AppState) -> Router {
             get(transcriber::detail).post(transcriber::release),
         )
         .route(
+            "/api/courses/{course}/transcriber/{id}/preview",
+            post(transcriber::preview_action),
+        )
+        .route(
             "/api/courses/{course}/transcriber/{id}/consent",
             axum::routing::put(transcriber::consent),
         )

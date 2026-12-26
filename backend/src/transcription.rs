@@ -4,7 +4,7 @@ use reqwest::{Client, multipart};
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
-const ENDPOINT: &str = "https://api.openai.com/v1/audio/transcriptions";
+const ENDPOINT: &str = "https://api.openai.com/v1";
 const UNAVAILABLE: StatusCode = StatusCode::SERVICE_UNAVAILABLE;
 
 #[derive(Clone)]
@@ -12,7 +12,7 @@ pub(super) struct Provider {
     client: Client,
     endpoint: String,
     key: Arc<str>,
-    slots: Arc<Semaphore>,
+    pub(super) slots: Arc<Semaphore>,
 }
 
 #[derive(Deserialize)]
@@ -43,11 +43,14 @@ impl Provider {
 
     #[cfg(test)]
     pub(super) fn local(addr: SocketAddr) -> Self {
-        Self::new(
-            &format!("http://{addr}/v1/audio/transcriptions"),
-            "test-key",
-        )
-        .unwrap()
+        Self::new(&format!("http://{addr}/v1"), "test-key").unwrap()
+    }
+
+    pub(super) fn preview_request(&self) -> reqwest::RequestBuilder {
+        self.client
+            .post(format!("{}/responses", self.endpoint))
+            .bearer_auth(&*self.key)
+            .timeout(Duration::from_secs(150))
     }
 
     async fn transcribe(&self, audio: Vec<u8>, filename: &str) -> Result<String, StatusCode> {
@@ -73,7 +76,7 @@ impl Provider {
             .part("file", part);
         let result = self
             .client
-            .post(&self.endpoint)
+            .post(format!("{}/audio/transcriptions", self.endpoint))
             .bearer_auth(&*self.key)
             .multipart(form)
             .send()
@@ -145,7 +148,7 @@ impl Attempt {
                  FROM speaking_reviews r JOIN assignment_files f ON f.id=r.file_id
                  JOIN enrollments e ON e.course_id=r.course_id AND e.student_id=r.student_id
                  JOIN app_users u ON u.id=r.student_id
-                 WHERE r.course_id=$1 AND r.file_id=$2 AND r.allow_transcription
+                 WHERE r.course_id=$1 AND r.file_id=$2 AND r.allow_transcription AND r.ai_mode='manual'
                  AND r.released IS NULL AND e.status='active' AND u.is_active
                  FOR SHARE OF e,u FOR UPDATE OF r",
             )
