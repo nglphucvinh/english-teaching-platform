@@ -169,6 +169,13 @@ async fn speaking_requires_private_audio_and_supports_manual_review(pool: PgPool
 
 // A local HTTP server checks the actual multipart request. Never send test recordings externally.
 async fn mock(pool: &PgPool) -> (Class, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    mock_with_gate(pool, None).await
+}
+
+async fn mock_with_gate(
+    pool: &PgPool,
+    gate: Option<Arc<tokio::sync::Notify>>,
+) -> (Class, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
     let router = Router::new().route(
@@ -189,7 +196,13 @@ async fn mock(pool: &PgPool) -> (Class, Arc<AtomicUsize>, tokio::task::JoinHandl
                     Json(json!({"error":"private error"})),
                 );
             }
-            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            if let Some(gate) = gate {
+                tokio::time::timeout(std::time::Duration::from_secs(10), gate.notified())
+                    .await
+                    .unwrap();
+            } else {
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            }
             (StatusCode::OK, Json(json!({"text":" Draft only. "})))
         }),
     );
@@ -352,3 +365,6 @@ async fn speaking_homework_accepts_only_speaking_rubric(pool: PgPool) {
     );
     assert!(history[0]["score"].is_null());
 }
+
+#[path = "transcriber_tests.rs"]
+mod transcriber_tests;

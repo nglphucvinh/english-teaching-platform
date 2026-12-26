@@ -74,6 +74,9 @@ pub(super) fn Icon(name: &'static str) -> impl IntoView {
             "M12 8A4 4 0 1 1 4 8A4 4 0 1 1 12 8ZM2 20Q2 15 8 15T14 20M16 4Q22 8 16 12M17 15Q22 16 22 20"
         }
         "Assignments" | "Grading" => "M9 5H5V21H19V5H15M9 3H15V7H9ZM9 13L11 15L15 11",
+        "Speaking" => {
+            "M9 5A3 3 0 0 1 15 5V11A3 3 0 0 1 9 11ZM5 10V11A7 7 0 0 0 19 11V10M12 18V22M8 22H16"
+        }
         "Practice" => "M5 3V21M6 4H20L16 9L20 14H6",
         "Assessments" => "M5 3H19V21H5ZM9 8H15M9 12H15M9 16H12",
         _ => "",
@@ -324,7 +327,13 @@ pub(super) fn CourseSections(
         tabs.push("Students");
     }
     if !draft {
-        tabs.extend(["Assignments", "Practice", "Assessments", "Progress"]);
+        tabs.extend([
+            "Assignments",
+            "Practice",
+            "Speaking",
+            "Assessments",
+            "Progress",
+        ]);
     }
     let selected = nav.section;
     view! {
@@ -341,6 +350,7 @@ pub(super) fn CourseSections(
         })}
         {(!draft).then(||view!{
             <Tool visible=Signal::derive(move ||selected.get()=="Assignments")><assignments::Assignments api=api course=id teacher=teacher active=active /></Tool>
+            <Tool visible=Signal::derive(move ||selected.get()=="Speaking")><assignments::transcriber::Reviews api=api course=id teacher=teacher active=active /></Tool>
             <Tool visible=Signal::derive(move ||selected.get()=="Practice")><assessments::practice::Practice api=api course=id teacher=teacher active=active /></Tool>
             <Tool visible=Signal::derive(move ||selected.get()=="Assessments")><assessments::Assessments api=api course=id teacher=teacher active=active /></Tool>
             <Tool visible=Signal::derive(move ||selected.get()=="Progress")><progress::Progress api=api course=id teacher=teacher active=active /></Tool>

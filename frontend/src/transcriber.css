@@ -1,0 +1,17 @@
+.voice-shortcut, .voice-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px; padding:16px; border:1px solid #dbe3ee; border-radius:14px; margin:14px 0; }
+.voice-shortcut { background:var(--action-faint); align-items:end; }
+.voice-shortcut label { display:grid; gap:8px; min-width:0; flex:1 1 235px; color:var(--brand); font-weight:700; }
+.voice-shortcut select { width:100%; min-width:0; border-radius:8px; padding:10px; border:1px solid var(--control-border); background:white; font:inherit; }
+.voice-shortcut button, .voice-row button, .voice-row h3, .voice-card h4 { margin:0; }
+.voice-row div { display:grid; min-width:0; gap:5px; }
+.voice-row span, .voice-row small { font-size:14px; color:var(--muted); }
+.voice-grid, .voice-card, .voice .account-form > fieldset:not(.ielts) { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; min-width:0; }
+.voice-card { background:white; border:1px solid #dbe3ee; border-radius:12px; padding:16px; margin:12px 0; }
+.voice-card h4 { line-height:1.55; color:var(--brand); }
+.voice .voice-card .course-actions { align-items:end; }
+.voice-editor, .voice .account-form > fieldset:not(.ielts) { border:0; margin:0; padding:0; min-width:0; }
+.voice legend { font-weight:bold; margin-bottom:12px; }
+.voice .voice-preview { margin:0; color:var(--muted); line-height:1.6; }
+.voice-preview:empty, .voice [hidden] { display:none !important; }
+.voice small { line-height:1.55; }
+@media(min-width:760px){.voice-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}

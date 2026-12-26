@@ -5,6 +5,8 @@ use axum::extract::Query;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Upload {
     assignment_id: Option<i64>,
+    #[serde(default)]
+    speaking: bool,
 }
 
 async fn check<'a>(
@@ -45,7 +47,7 @@ pub(crate) async fn upload(
         &state,
         headers,
         body,
-        if speaking {
+        if speaking || input.speaking {
             materials::UploadKind::Speaking
         } else {
             materials::UploadKind::Homework
@@ -139,7 +141,7 @@ pub(crate) async fn upload(
     }).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?
 }
 
-pub(super) async fn link(
+pub(crate) async fn link(
     conn: &mut PgConnection,
     owner: i64,
     course: i64,
@@ -177,14 +179,29 @@ pub(crate) async fn download(
     Path((course, id)): Path<(i64, i64)>,
 ) -> Result<Response, StatusCode> {
     let mut tx = access(&state.database, &user, course, false, false).await?;
-    let (key,name,size):(String,String,i64)=sqlx::query_as(
-        "SELECT f.object_key,f.filename,f.size_bytes FROM assignment_files f
-         WHERE f.course_id=$1 AND f.id=$2 AND ($3 OR EXISTS (
+    let (key, name, size): (String, String, i64) = sqlx::query_as(
+        "SELECT f.object_key,CASE WHEN r.file_id IS NOT NULL AND NOT $3
+         THEN 'recording.' || reverse(split_part(reverse(f.filename),'.',1)) ELSE f.filename END,
+         f.size_bytes FROM assignment_files f
+         LEFT JOIN speaking_reviews r ON r.file_id=f.id
+         WHERE f.course_id=$1 AND f.id=$2 AND CASE WHEN r.file_id IS NOT NULL THEN
+           (r.teacher_id=$4 OR (r.student_id=$4 AND (r.permission_requested OR r.released IS NOT NULL)))
+           AND EXISTS (SELECT 1 FROM enrollments e JOIN app_users u ON u.id=e.student_id
+              WHERE e.course_id=$1 AND e.student_id=r.student_id AND e.status='active' AND u.is_active)
+         ELSE ($3 OR EXISTS (
            SELECT 1 FROM assignments a WHERE a.resource_id=f.id AND a.course_id=$1
              AND (a.student_id IS NULL OR a.student_id=$4))
-           OR EXISTS (SELECT 1 FROM assignment_attempts t WHERE t.file_id=f.id AND t.student_id=$4 AND f.uploader_id=$4 AND t.assignment_id=f.assignment_id))")
-        .bind(course).bind(id).bind(user.role=="teacher").bind(user.id)
-        .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(StatusCode::NOT_FOUND)?;
+           OR EXISTS (SELECT 1 FROM assignment_attempts t WHERE t.file_id=f.id AND t.student_id=$4
+             AND f.uploader_id=$4 AND t.assignment_id=f.assignment_id)) END",
+    )
+    .bind(course)
+        .bind(id)
+        .bind(user.role=="teacher",
+    )
+        .bind(user.id)
+    .fetch_optional(&mut *tx)
+        .await
+        .map_err(database_error)?.ok_or(StatusCode::NOT_FOUND)?;
     tx.commit().await.map_err(database_error)?;
     materials::serve(&state.materials, key, name, size).await
 }

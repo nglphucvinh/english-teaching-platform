@@ -7,7 +7,7 @@
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Full Rust  
-**Current phase:** [Step 23 — IELTS simulator and practice](checklist.md#step-23--ielts-simulator-and-practice) is in progress. [Reading and Writing practice and timed mocks](#step-23-local-implementation) are available locally. Step 22 merged in [PR #49](https://github.com/nglphucvinh/english-teaching-platform/pull/49) and is [on Render staging](deploy/render.md#staging-results-for-pr-49). Step 18 launch checks remain open and production remains disabled.
+**Current phase:** [Step 23 — IELTS simulator and practice](checklist.md#step-23--ielts-simulator-and-practice) is in progress. [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50) merged Reading and Writing practice and timed mock sections. The [staging checks](deploy/render.md#staging-results-for-pr-50) confirmed migration 0026. Both Render entry points now serve the updated frontend. [Step 23A — Speaking Transcriber](checklist.md#step-23a--speaking-transcriber) is in progress before Listening. Step 18 launch checks remain open and production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -37,7 +37,7 @@ On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independe
 | 20 | [Personalized home pages and grading](README.md#personalized-dashboards-and-centralized-grading) use existing course permissions, audio, drafts and correction history. | Deployed to Render. Neon confirmed migration 0023. |
 | 21 | [IELTS rubrics and feedback](README.md#ielts-rubrics-and-feedback) are live on staging. | Neon confirmed migration 0024. |
 | 22 | The [teaching library](README.md#teaching-resources) combines versioned questions, materials and existing curricula. | Deployed to Render. Neon confirmed migration 0025. |
-| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) use published questions and private attempts locally. | Add Listening and Speaking, then extend formal attempt limits and teacher controls for releasing results. |
+| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) use published questions and private attempts. See [staging checks](deploy/render.md#staging-results-for-pr-50). | [Speaking Transcriber](#step-23a-local-implementation) is in local development before Listening. Keep the simulator and formal release policies open. |
 | 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
 | 26–27 | Class reports and in-app notifications already exist. | Add skill trends, exports, portfolios, private tutor notes, lesson planning, safe copying, bulk actions and configurable reminders. |
 | 28 | Speaking transcription is optional and teacher-reviewed. | Add controlled drafting and practice assistance under the [AI limits](BRD.md#ai-scope). |
@@ -75,11 +75,11 @@ Step 11 merged in [PR #23](https://github.com/nglphucvinh/english-teaching-platf
 
 ## 4. AI Direction
 
-AI is limited in the MVP to draft transcription of student speaking homework.
+AI in the current implementation is limited to optional draft transcription of speaking homework and teacher-uploaded recordings. See the [Speaking transcriber request](#speaking-transcriber-request) for the approved sequence.
 
 The teacher approves transcripts, feedback and final Writing and Speaking grades. Step 24 starts with explainable recommendations that work without AI. Step 28 covers optional feedback and question drafts plus practice-only language support. Require appropriate consent, usage limits and cost controls. Disable writing assistance in timed simulations and formal assessments.
 
-Conversation practice, pronunciation analysis and AI band estimates remain deferred. AI band estimates need independent validation before reconsideration. Exclude automated final grading of essays and speaking. Existing objective answer scoring stays in place.
+Conversation practice remains deferred. Step 23C permits private evaluation of pronunciation analysis and AI band estimates with independent validation before any release decision. Exclude automated final grading of essays and speaking. Existing objective answer scoring stays in place.
 
 ## 5. Selected Technology
 
@@ -105,7 +105,7 @@ The project uses Cloudflare for `ourenglishdesk.fyi` and [Resend in Tokyo](deplo
 
 The initial [Render deployment](https://dashboard.render.com/) of `360342f` passed HTTPS and database health checks. Anonymous requests to the current-user, admin user list and material endpoints returned 401. The deployed worker consumed an isolated Neon cleanup job and removed its synthetic R2 object. The API is public and student registration is open. Use test data only.
 
-Verified pooled and direct Neon connections with read-only queries, including a direct SQLx TLS check. All 19 migrations through 0020 and a synthetic admin bootstrap passed on an isolated local PostgreSQL 18 instance. The first 19 migration checksums matched on staging. On 26 December 2026 Neon reported 24 successful migrations through 0025. Verified one active administrator and its bootstrap audit entry. Administrator sign-in, session reload and sign-out passed in Chrome. Local development and CI continue to use PostgreSQL 19.
+Verified pooled and direct Neon connections with read-only queries, including a direct SQLx TLS check. All 19 migrations through 0020 and a synthetic admin bootstrap passed on an isolated local PostgreSQL 18 instance. The first 19 migration checksums matched on staging. On 26 December 2026 Neon reported 25 successful migrations through 0026. Verified one active administrator and its bootstrap audit entry. Administrator sign-in, session reload and sign-out passed in Chrome. Local development and CI continue to use PostgreSQL 19.
 
 The staging administrator now uses a separate address from the Neon sign-in. The change was audited and previous sessions were revoked. [Preview Teacher and Preview Student](deploy/render.md#test-as-a-teacher-and-student) are synthetic staging accounts retained for manual testing. Same-origin login, profile and role-specific course list requests passed for both. The teacher already had a password, so this check did not exercise email setup. Keep credentials and invitation links out of project files.
 
@@ -498,6 +498,8 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
+[PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50) merged the first part of Step 23 into `main` at `9c2f80f` on 26 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51920476840) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51921476333) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner reported deploying to Render. The [staging checks](deploy/render.md#staging-results-for-pr-50) confirmed API health and migration 0026. After the frontend redeploy, both public entry points served the Step 23 build with the expected controls.
+
 [PR #49](https://github.com/nglphucvinh/english-teaching-platform/pull/49) merged Step 22 into `main` at `0c469d3` on 26 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51890939419) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51892158125) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner deployed to Render. [Staging checks](deploy/render.md#staging-results-for-pr-49) confirmed both health endpoints, the teaching library controls and migration 0025.
 
 [PR #48](https://github.com/nglphucvinh/english-teaching-platform/pull/48) merged Step 21 into `main` at `60b3399` on 26 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51886787952) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51887691743) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner deployed to Render. [Staging checks](deploy/render.md#staging-results-for-pr-48) confirmed both health endpoints, the feedback controls and migration 0024.
@@ -512,14 +514,14 @@ cargo fmt --all
 
 ## 12. Next Recommended Work
 
-1. Continue the [remaining Step 23 work](#remaining-step-23-work) with Listening, then Speaking and the two formal assessment controls. Keep [Step 23](checklist.md#step-23--ielts-simulator-and-practice) open after the Reading and Writing PR merges.
+1. Prioritize [Step 23A — Speaking Transcriber](#speaking-transcriber-request) before Listening. Repeat the two-account practice walkthrough on staging. Preserve the [remaining Step 23 work](#remaining-step-23-work).
 2. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
 3. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
 4. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
 
 ### Step 19 local implementation
 
-[Autosave and recovery](README.md#autosave-and-recovery) covers assessment answers, homework and corrections, and both teacher review forms. The server keeps the latest private copy for a provisional 30 days. Stale tabs retain local edits and offer to load the saved version. Submission and release consume the draft. No attachments or consent choices are restored. [Optional timing](README.md#timing-and-extra-time) freezes the learner’s allowance at start. Expiry closes formal assessments. The [Step 23 local build](#step-23-local-implementation) automatically submits timed practice and mock sections at expiry.
+[Autosave and recovery](README.md#autosave-and-recovery) covers assessment answers, homework and corrections, and both teacher review forms. The server keeps the latest private copy for a provisional 30 days. Stale tabs retain local edits and offer to load the saved version. Submission and release consume the draft. No attachments or consent choices are restored. [Optional timing](README.md#timing-and-extra-time) freezes the learner’s allowance at start. Expiry closes formal assessments. The [Step 23 practice workflow](#step-23-local-implementation) automatically submits timed practice and mock sections at expiry.
 
 The local Rust suite passed 69 backend and 7 frontend tests with the separate direct storage test ignored. PostgreSQL tests covered concurrent writers, permissions, retention, finality and expiry. Headless Chrome exercised interrupted student and teacher work, lost save responses, two tabs, cross-account isolation and keyboard playback with a synthetic WAV. Axe reported no violations on the tested roster, audio, homework, assessment and grading views at desktop and simulated mobile widths. The 200% root text check found no page overflow at 320, 375 and 1280 CSS pixels.
 
@@ -565,7 +567,7 @@ In local Chrome, a synthetic teacher created, searched and revised a question, c
 
 ### Step 23 local implementation
 
-Branch `codex/step-23-ielts-simulator-practice` starts from `0c469d3`. The [practice guide](README.md#ielts-simulator-and-practice) and [flowchart](docs/flows/learning.md#11--practice-and-timed-mock-sections) cover the first part of F06 and F07. Staging verification is pending. Deploy the API with migration 0026 before the frontend.
+[PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50) merged the first increment. The [practice guide](README.md#ielts-simulator-and-practice) and [flowchart](docs/flows/learning.md#11--practice-and-timed-mock-sections) cover the first part of F06 and F07. See the [staging checks](deploy/render.md#staging-results-for-pr-50) for deployment evidence.
 
 - Teachers publish one skill per section using their current published bank versions. Publication freezes the questions, keys, passage and rules. The API removes bank explanations and marking notes from the copy. Teachers write student hints and explanations separately.
 - Practice supports optional timing, hints, pauses, retries and review after each attempt. A timed mock runs continuously and reserves item marks and explanations for the final allowed attempt. Reading awards points. Writing supports self-review with a word count. Neither mode creates course grades.
@@ -577,9 +579,29 @@ In Chrome, a synthetic teacher published Reading practice and a timed Writing mo
 
 ### Remaining Step 23 work
 
-The Reading and Writing PR covers practice and timed mock sections. These four items remain open under [F06 and F07](checklist.md#step-23--ielts-simulator-and-practice).
+[PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50) covers Reading and Writing practice and timed mock sections. These four items remain open under [F06 and F07](checklist.md#step-23--ielts-simulator-and-practice).
 
 - [ ] **Listening** — Enforce playback limits by mode, permit replay in practice, support map and diagram tasks, and release transcripts only when allowed.
 - [ ] **Speaking** — Cover all three parts, including timed cue card preparation, recording, microphone permission denial, playback, timestamped feedback and approved transcripts.
 - [ ] **Formal assessment attempt limits** — Formal assessments currently allow one submission and close on expiry. Let teachers configure attempts and preserve earlier submissions and grades across retries, reconnects and duplicate requests.
 - [ ] **Teacher-controlled result release** — Let teachers decide when students can see formal results, explanations and answers. Enforce release on the server and keep unreleased material out of practice, feedback and exports.
+
+### Speaking transcriber request
+
+On 26 December 2026 the teacher requested a way to upload student audio with a numbered IELTS exercise, see the transcript first, then receive feedback and an estimated Speaking band. The [approved sequence and fashion exercise example](docs/speaking-transcriber.md) record the request for evaluation. The owner approved [the phased roadmap](BRD.md#speaking-transcriber-sequence) and prioritized Step 23A before Listening.
+
+Step 23A extends the Step 16 transcript workflow and Step 21 practice calculation to teacher-uploaded recordings. Keep exercise coverage separate from the four criteria. Short samples can receive feedback without an overall estimate.
+
+Step 23B brings the Speaking portion of F27 forward for teacher-reviewed feedback drafts. Step 23C permits private F33 and F34 validation only. Require independent validation and an explicit release decision before learner-facing AI estimates. F35 automated final grading remains excluded.
+
+### Step 23A local implementation
+
+Branch `codex/step-23a-speaking-transcriber` starts from `9c2f80f`. [Step 23A](checklist.md#step-23a--speaking-transcriber) is in development before Listening. [PR #50](deploy/render.md#staging-results-for-pr-50) is verified on Render. The new [Speaking Transcriber](README.md#speaking-transcriber) is local only.
+
+- [Migration 0027](backend/migrations/0027_speaking_reviews.sql) links one teacher recording to one active enrollment and a fixed exercise. Course access and enrollment are checked on playback, processing, saving and return. The review does not create homework or affect grades.
+- A private review stays hidden until return. A permission request shares the audio and questions with the selected student. Only that student can opt in. The teacher explicitly requests generation. Permission withdrawal stops future requests and invalidates results still in flight. Manual transcription works with the provider disabled.
+- The teacher can assign transcript selections to questions, set playback timestamps and save feedback with optional Speaking scores. Approval choices reset on reload. Returning a previewed review clears private drafts. [Workflow map](docs/flows/learning.md#12--reviewing-a-recording-from-class).
+- The locked suite passed 99 active tests (87 backend, 10 frontend and two shared). The direct storage test was ignored locally. Formatting, Clippy with warnings denied, WebAssembly and Trunk passed. PostgreSQL tests covered opt-in, withdrawal during generation, retries, draft privacy, enrollment removal, independent release choices and grade isolation.
+- Local Chrome checked the two-question fashion exercise with synthetic accounts and a test WAV. Manual review, permission changes, mapping a simulated transcript, autosave recovery, approval reset, preview and student playback passed. Axe found no violations or horizontal overflow in the tested upload, editor, preview and result screens at 1280 and simulated 320 CSS pixels. No real student audio or paid provider call was used.
+
+Next, verify the migration and both roles on staging after merge. Keep the provider disabled unless a consented, budgeted live test is arranged. Validate short and longer recordings with the tutor and decide retention and deletion before production. The full Speaking simulator, Listening and both formal assessment policies remain open.

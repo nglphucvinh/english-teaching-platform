@@ -102,12 +102,13 @@ struct Source {
     draft_transcript: Option<String>,
     busy: bool,
     enrollment_version: i64,
+    draft_generation: i64,
 }
 
 #[derive(Clone, Copy)]
 struct Attempt {
     course: i64,
-    assignment: i64,
+    assignment: Option<i64>,
     id: i64,
 }
 
@@ -118,22 +119,41 @@ impl Attempt {
         user: &AuthenticatedUser,
     ) -> Result<(courses::Tx<'a>, Source), StatusCode> {
         let mut tx = courses::access(pool, user, self.course, true, false).await?;
-        let source = sqlx::query_as(
-            "SELECT f.object_key,f.filename,f.size_bytes,t.draft_transcript,e.version AS enrollment_version,
-                COALESCE(t.draft_started_at>clock_timestamp()-INTERVAL '3 minutes',false) AS busy
-             FROM assignment_attempts t JOIN assignments a ON a.id=t.assignment_id
-             JOIN assignment_files f ON f.id=t.file_id
-             JOIN enrollments e ON e.course_id=t.course_id AND e.student_id=t.student_id
-             JOIN app_users u ON u.id=t.student_id
-             WHERE t.course_id=$1 AND t.assignment_id=$2 AND t.id=$3 AND a.speaking
-             AND t.allow_transcription AND t.reviewed_at IS NULL AND e.status='active' AND u.is_active
-             FOR SHARE OF e,u FOR UPDATE OF t",
-        )
-        .bind(self.course)
-        .bind(self.assignment)
-        .bind(self.id)
-        .fetch_optional(&mut *tx)
-        .await
+        let source = if let Some(assignment) = self.assignment {
+            sqlx::query_as(
+                "SELECT f.object_key,f.filename,f.size_bytes,t.draft_transcript,
+                    t.draft_generation,e.version AS enrollment_version,
+                    COALESCE(t.draft_started_at>clock_timestamp()-INTERVAL '3 minutes',false) AS busy
+                 FROM assignment_attempts t JOIN assignments a ON a.id=t.assignment_id
+                 JOIN assignment_files f ON f.id=t.file_id
+                 JOIN enrollments e ON e.course_id=t.course_id AND e.student_id=t.student_id
+                 JOIN app_users u ON u.id=t.student_id
+                 WHERE t.course_id=$1 AND t.assignment_id=$2 AND t.id=$3 AND a.speaking
+                 AND t.allow_transcription AND t.reviewed_at IS NULL
+                 AND e.status='active' AND u.is_active FOR SHARE OF e,u FOR UPDATE OF t",
+            )
+            .bind(self.course)
+            .bind(assignment)
+            .bind(self.id)
+            .fetch_optional(&mut *tx)
+            .await
+        } else {
+            sqlx::query_as(
+                "SELECT f.object_key,f.filename,f.size_bytes,r.draft_transcript,
+                    r.draft_generation,e.version AS enrollment_version,
+                    COALESCE(r.draft_started_at>clock_timestamp()-INTERVAL '3 minutes',false) AS busy
+                 FROM speaking_reviews r JOIN assignment_files f ON f.id=r.file_id
+                 JOIN enrollments e ON e.course_id=r.course_id AND e.student_id=r.student_id
+                 JOIN app_users u ON u.id=r.student_id
+                 WHERE r.course_id=$1 AND r.file_id=$2 AND r.allow_transcription
+                 AND r.released IS NULL AND e.status='active' AND u.is_active
+                 FOR SHARE OF e,u FOR UPDATE OF r",
+            )
+            .bind(self.course)
+            .bind(self.id)
+            .fetch_optional(&mut *tx)
+            .await
+        }
         .map_err(database_error)?
         .ok_or(StatusCode::NOT_FOUND)?;
         Ok((tx, source))
@@ -154,14 +174,18 @@ impl Attempt {
         let provider = state.transcriber.as_ref().ok_or(UNAVAILABLE)?;
         let _slot = provider.slots.try_acquire().map_err(|_| UNAVAILABLE)?;
         // Commit a recoverable reservation before object storage and external I/O.
-        let generation: i64 = sqlx::query_scalar(
+        let reserve = if self.assignment.is_some() {
             "UPDATE assignment_attempts SET draft_generation=draft_generation+1,
-             draft_started_at=clock_timestamp() WHERE id=$1 RETURNING draft_generation",
-        )
-        .bind(self.id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(database_error)?;
+             draft_started_at=clock_timestamp() WHERE id=$1 RETURNING draft_generation"
+        } else {
+            "UPDATE speaking_reviews SET draft_generation=draft_generation+1,
+             draft_started_at=clock_timestamp() WHERE file_id=$1 RETURNING draft_generation"
+        };
+        let generation: i64 = sqlx::query_scalar(reserve)
+            .bind(self.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(database_error)?;
         tx.commit().await.map_err(database_error)?;
 
         let result = async {
@@ -171,25 +195,33 @@ impl Attempt {
                 .await?;
             // The teacher may have signed out, or the roster may have changed during download.
             let (tx, current) = self.open(&state.database, &user).await?;
-            if current.enrollment_version != source.enrollment_version {
+            if current.enrollment_version != source.enrollment_version
+                || current.draft_generation != generation
+            {
                 return Err(StatusCode::CONFLICT);
             }
             tx.commit().await.map_err(database_error)?;
             let text = provider.transcribe(audio, &source.filename).await?;
             let (mut tx, current) = self.open(&state.database, &user).await?;
-            if current.enrollment_version != source.enrollment_version {
+            if current.enrollment_version != source.enrollment_version
+                || current.draft_generation != generation
+            {
                 return Err(StatusCode::CONFLICT);
             }
-            let saved = sqlx::query(
+            let save = if self.assignment.is_some() {
                 "UPDATE assignment_attempts SET draft_transcript=$3,draft_started_at=NULL
-                 WHERE id=$1 AND draft_generation=$2 AND draft_started_at IS NOT NULL",
-            )
-            .bind(self.id)
-            .bind(generation)
-            .bind(&text)
-            .execute(&mut *tx)
-            .await
-            .map_err(database_error)?;
+                 WHERE id=$1 AND draft_generation=$2 AND draft_started_at IS NOT NULL"
+            } else {
+                "UPDATE speaking_reviews SET draft_transcript=$3,draft_started_at=NULL
+                 WHERE file_id=$1 AND draft_generation=$2 AND draft_started_at IS NOT NULL"
+            };
+            let saved = sqlx::query(save)
+                .bind(self.id)
+                .bind(generation)
+                .bind(&text)
+                .execute(&mut *tx)
+                .await
+                .map_err(database_error)?;
             if saved.rows_affected() != 1 {
                 return Err(StatusCode::CONFLICT);
             }
@@ -198,8 +230,17 @@ impl Attempt {
         }
         .await;
         if result.is_err() {
-            sqlx::query("UPDATE assignment_attempts SET draft_started_at=NULL WHERE id=$1 AND draft_generation=$2")
-                .bind(self.id).bind(generation).execute(&state.database).await.map_err(database_error)?;
+            let clear = if self.assignment.is_some() {
+                "UPDATE assignment_attempts SET draft_started_at=NULL WHERE id=$1 AND draft_generation=$2"
+            } else {
+                "UPDATE speaking_reviews SET draft_started_at=NULL WHERE file_id=$1 AND draft_generation=$2"
+            };
+            sqlx::query(clear)
+                .bind(self.id)
+                .bind(generation)
+                .execute(&state.database)
+                .await
+                .map_err(database_error)?;
         }
         result
     }
@@ -215,7 +256,25 @@ pub(super) async fn generate(
     tokio::spawn(
         Attempt {
             course,
-            assignment,
+            assignment: Some(assignment),
+            id,
+        }
+        .run(state, user),
+    )
+    .await
+    .map_err(|_| UNAVAILABLE)?
+}
+
+pub(super) async fn generate_review(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path((course, id)): Path<(i64, i64)>,
+) -> Result<Json<String>, StatusCode> {
+    require_role(&user, "teacher")?;
+    tokio::spawn(
+        Attempt {
+            course,
+            assignment: None,
             id,
         }
         .run(state, user),

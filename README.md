@@ -18,7 +18,7 @@ Full Rust web platform for an IELTS tutor and adult students.
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [Step 22 deployment record](deploy/render.md#staging-results-for-pr-49) for the latest staging checks. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #50 deployment record](deploy/render.md#staging-results-for-pr-50) for the latest staging checks. Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -168,7 +168,8 @@ After sign-in, **Courses** shows **Course library** for teachers and **My course
 | Reuse a question or teaching material | [Resources → Question bank or Materials](#teaching-resources) |
 | Enroll a student as a teacher | Open a draft or active course and choose **Students → Enroll student** |
 | Find homework, assessments or progress | Open an active course and choose **Assignments**, **Assessments** or **Progress** |
-| Practise Reading or Writing locally | Open an active course and choose [Practice](#ielts-simulator-and-practice) |
+| Practise Reading or Writing | Open an active course and choose [Practice](#ielts-simulator-and-practice) |
+| Review a recording from class locally | [Grading → Speaking transcriber](#speaking-transcriber) |
 | Review submissions across classes | **Grading** in the teacher navigation |
 | Read messages or check the schedule | **Inbox → Messages** or **Calendar** in the main navigation |
 
@@ -374,7 +375,38 @@ Migration `0014_assignments.sql` runs at API startup. Upgrade all API replicas b
 
 Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignment or attempt, up to 200 MiB. The existing 2 GiB and 200-file course limits include lessons, assignment files and pending uploads. A student can use up to 400 MiB and 40 files per course. Unlinked uploads expire after an hour. The file checks inspect headers and Office package entries only. Add malware scanning and quarantine before accepting untrusted production uploads.
 
+## Speaking Transcriber
+
+**Step 23A · local development.** The teacher can review a recording from class without creating homework or changing course grades. Open **Grading → Speaking transcriber**, choose an active course and select **Open transcriber**. Both roles can also open a course and choose **Speaking**.
+
+1. Choose **New speaking review**, the enrolled student, a title and Part 1, 2, 3 or Full mock. Paste one question or cue per line. Check the preview and student before saving. One review accepts up to 30 questions and a single WAV, MP3, WebM or M4A file up to 24 MB.
+2. Listen to the recording. Confirm permission to store it and share it with this student. **Save private review** keeps the recording and exercise private until you return feedback. The student and questions are fixed when you save.
+3. For optional transcription, select the permission request **before** saving. **Save and request permission** immediately shares the questions and recording with that student. The student opens **Speaking → Open review → Allow transcription**. They can withdraw permission before return. Withdrawal prevents future requests and discards a pending response. It cannot undo audio already sent.
+4. Reopen the review to see the latest permission. Choose **Generate draft** to request a private OpenAI transcript. Select a passage in the draft, choose its destination and select **Copy to question**. Check each answer against the recording. You can always type answers yourself.
+5. Use **Load recording → Mark current time** to set a question’s start. **Play answer** starts playback there. Correct the transcript, add feedback by question and write overall feedback. Wait for **Last saved** before leaving. See the [example review](docs/speaking-transcriber.md#example-review).
+6. For sufficient evidence, select **Speaking** in the [rubric](#how-practice-estimates-work), score all four criteria and approve the practice estimate. For a short sample, leave it unchecked. Choose separately whether to include the corrected transcripts. **Preview feedback** shows the student copy. **Return feedback** is final and discards private drafts.
+
+The student can replay their own recording and read returned feedback in **Speaking**. Only approved transcripts and estimates are included. Step 23A uses teacher scoring. Feedback suggestions and the private AI scoring pilot are separate [later phases](BRD.md#speaking-transcriber-sequence).
+
+### Transcriber API and deployment
+
+Deploy the API and [migration 0027](backend/migrations/0027_speaking_reviews.sql) before the frontend. The [existing transcription settings](#speaking-api-and-deployment) apply. Leaving the provider off keeps the manual workflow available. Use synthetic data on staging. Include the review table and private recording storage in backups. Unfinished reviews persist outside the 30-day work draft cleanup. Set retention and deletion policies before production.
+
+All routes require bearer authentication under `/api/courses/{course}`.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /assignment-files?speaking=true` | Stage a teacher recording using the private upload headers and a unique retry key. |
+| `POST /transcriber` | Save the exercise with `file_id`, `student_id`, `title`, `part` (string 1, 2, 3 or mock), `questions`, `storage_confirmed` and `permission_requested`. The file ID identifies this review and protects retries. |
+| `GET /transcriber` and `GET /transcriber/{id}` | List accessible reviews or open one. Students see their own requests and returned results only. |
+| `PUT /transcriber/{id}/consent` | The student sends `allow` and the current consent `version` for this recording. |
+| `POST /transcriber/{id}/transcript` | The teacher requests the private transcript after opt-in. Repeat requests reuse a saved transcript. |
+| `GET` and `PUT /drafts/transcriber/{id}` | Restore or save a versioned teacher draft with answers, timestamps, feedback and optional rubric. |
+| `POST /transcriber/{id}` | Return the saved `version` with `share_transcript` and rubric `approved`. Permission and approval controls are separate. |
+
 ## Speaking homework
+
+For a recording collected by a teacher outside homework, see [Speaking Transcriber](#speaking-transcriber).
 
 1. In an active course, open **Assignments → New assignment**. Check **Speaking homework (audio required)**, select the class or an individual student, add instructions and a deadline, then assign the work.
 2. Students can **Record audio** for up to ten minutes in a supported browser on localhost or HTTPS, or upload a WAV, MP3, WebM or M4A recording up to 24 MB (24,000,000 bytes). Preview before submitting. Use **Remove recording** to replace it. Closing the form discards unsent recordings. Microphone permission is optional for file uploads.
@@ -510,7 +542,7 @@ Send the current version as `draft_version` with the final submission, grade or 
 
 ## IELTS simulator and practice
 
-The [first part of Step 23](PROJECT_STATUS.md#step-23-local-implementation) is available locally. Open **Practice** in an active course. These sections have their own attempt history. They do not contribute to grades, progress percentages or the teacher’s grading queue.
+[PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50) added Reading and Writing practice and timed mock sections. The [staging checks](deploy/render.md#staging-results-for-pr-50) confirmed the updated frontend and migration 0026. Open **Practice** in an active course. These sections have their own attempt history. They do not contribute to grades, progress percentages or the teacher’s grading queue.
 
 ### Publish a section
 
