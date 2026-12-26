@@ -18,7 +18,7 @@ Full Rust web platform for an IELTS tutor and adult students.
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [Step 20 deployment record](deploy/render.md#staging-results-for-pr-47) for the latest staging checks. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [Step 21 deployment record](deploy/render.md#staging-results-for-pr-48) for the latest staging checks. Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -34,7 +34,7 @@ Outside development, supply `DATABASE_URL` and a new random `JWT_SECRET` of at l
 
 Outside development, configure [private lesson storage](#private-lesson-storage) before starting the API.
 
-The current schema includes users, teacher and student profiles, curriculum proposals, approved curricula, courses, lessons, enrollments, assignments, calendar events, assessments, attendance and lesson progress.
+The current schema includes users, teacher and student profiles, curriculum proposals, approved curricula, versioned teaching resources, courses, lessons, enrollments, assignments, calendar events, assessments, attendance and lesson progress.
 
 ## Run the backend
 
@@ -164,7 +164,8 @@ After sign-in, **Courses** shows **Course library** for teachers and **My course
 
 | To do this | Choose |
 | --- | --- |
-| Start a class as a teacher | **Courses → New course** for a blank draft or **Curricula → Published curricula** for a template |
+| Start a class as a teacher | **Courses → New course** for a blank draft or **Resources → Curricula → Published curricula** for a template |
+| Reuse a question or teaching material | [Resources → Question bank or Materials](#teaching-resources) on the Step 22 branch |
 | Enroll a student as a teacher | Open a draft or active course and choose **Students → Enroll student** |
 | Find homework, assessments or progress | Open an active course and choose **Assignments**, **Assessments** or **Progress** |
 | Review submissions across classes | **Grading** in the teacher navigation |
@@ -225,9 +226,42 @@ GET /api/student/courses
 GET /api/student/courses/:course_id
 ```
 
+## Teaching resources
+
+Step 22 is available locally. Teachers open **Resources** for the **Question bank**, **Materials** and **Curricula**. On the [Step 21 staging build](deploy/render.md#staging-results-for-pr-48), choose **Curricula** directly.
+
+### Create and find items
+
+1. Choose **New question** or **New resource**. Enter a title, topic and level. Optional tags help you find related work later.
+2. For a question, choose the skill, scoring method and points. Enter the prompt and either the answer key or a student-facing rubric. Use **Private teacher notes** for explanations and marking instructions. Students never receive those notes or the answer key.
+3. For a resource, choose a document, passage, model answer, audio, image, video or link. Documents, passages and models accept up to 20,000 characters of text, an HTTPS link or both. Other types require an HTTPS link. Use stable URLs without credentials, private tokens or student data. For private PDF and slide uploads, use [lesson materials](#lessons-and-materials).
+4. Credit the source and select original or licensed work. Record reuse conditions for licensed items. Students can see attribution on attached materials. The licence notes stay private. Include any required question attribution in the prompt.
+5. Choose **Save draft** to keep an item private or select **Publish this version for reuse** and choose **Publish version**. Only the owner can search, preview and edit their library. Publication makes the current version selectable in course editors. Students gain access when the teacher publishes the paper or lesson.
+
+Search by title, tags, source, prompt or resource text. Combine filters for type, level, topic, status and question skill. Open a result to preview it. Use **Previous version** and **Next version** to inspect saved revisions. **Edit version** starts from the latest revision. Each save adds a version. Saving a new draft withdraws the item from the picker and keeps previous course copies intact.
+
+### Reuse and release
+
+- **Assessment** In a new or draft paper, choose **Add from question bank**, preview a result and select **Copy question**. An untouched first question is replaced. Further copies are appended. You can edit the copy independently. Save and [publish the assessment](#assessments-and-grades). Changes to the bank leave the paper, its scoring rules and previous results intact.
+- **Lesson** On a draft lesson, choose **Attach from library**, preview a result and select **Attach resource**. Publish the lesson to share that version with enrolled students. To replace it, return the lesson to draft, remove the old resource, attach the new version and republish. An external link preserves the saved URL. The external host controls the content behind it and access to it.
+
+### Library API and rollout
+
+Deploy the API and verify `0025_teaching_library.sql` before updating the frontend. Include the new tables in PostgreSQL backups. All library requests require the owning teacher's session.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/teacher/library?kind=question` | Use `question` or `resource`. Filter with `query`, `skill`, `format`, `topic`, `level` and `published`. Display 20 summaries at a time. A 21st row signals more results. Pass the last displayed ID as `before`. |
+| `GET /api/teacher/library/{id}` | Read current content or use `?version=1` for a specific revision. |
+| `POST /api/teacher/library` | Send a unique `Idempotency-Key`, `version: 0`, `published` and `content`. Identical retries return the original ID. |
+| `PUT /api/teacher/library/{id}` | Send the current version, publication choice and replacement content. A stale version returns 409. |
+| `PATCH /api/teacher/courses/{course}/lessons/{lesson}` | Send `action` of `attach` or `detach`, the current lesson `version` and library `item` ID. Attach also requires the published `revision`. |
+
+Content includes `title`, `topic`, `level`, optional `tags`, `source`, `rights` (`original` or `licensed`) and `license` for licensed work. Include one [assessment question](#assessment-api-and-rollout) under `question` with optional `explanation` and `marking_notes`, or a `resource` containing `kind`, `text` and `url`. Use `model` for model answers.
+
 ## Curriculum proposals
 
-1. In the teacher workspace, choose **Curricula → New proposal**. Enter the course overview, learning objectives and duration in whole months. Add lessons in teaching order and submit the plan.
+1. In the teacher workspace, choose **Resources → Curricula → New proposal**. Enter the course overview, learning objectives and duration in whole months. Add lessons in teaching order and submit the plan.
 2. In the admin workspace, choose **Review proposals** and expand the submission. Enter feedback to request a revision. The teacher can open the returned plan, edit it and resubmit. Use **Refresh list** to see changes made in another session.
 3. Choose **Approve curriculum** to save a snapshot. Reopen the approved item and choose **Publish curriculum** to share it with all teachers. Review notes stay private to the author and administrators.
 4. Under **Published curricula**, a teacher can name a new course and choose **Create draft from curriculum**. This copies the overview and objectives into the course description and creates ordered draft lessons. Edit, enroll and publish through the existing course tools. Changes to a class leave the template and other classes intact.
@@ -411,7 +445,7 @@ Omit `student_id` for the class. Set it to an enrolled student ID for a private 
 
 ## IELTS rubrics and feedback
 
-Step 21 is available locally. [Render staging](deploy/render.md#staging-results-for-pr-47) runs Step 20.
+Step 21 is [deployed on Render staging](deploy/render.md#staging-results-for-pr-48).
 
 1. Open a submission from [Grading](#personalized-dashboards-and-centralized-grading) or its course. For a Writing answer or text homework, select a passage and choose **Comment on selection**. Pick an **Error category** and type an **Inline comment** or use **Insert saved comment**. Each submission allows up to 50 non-overlapping selections of up to 500 characters each. Each comment can contain up to 1,000 characters.
 2. Under **IELTS practice estimates (optional)**, select the tasks you assessed. You can mark Writing on Writing papers and written assignments, including general homework. Speaking is available for speaking homework and papers with Speaking questions. Each submission has one set of scores per selected task. The teacher chooses which Writing tasks the submission covers.
@@ -489,7 +523,7 @@ Leave **Time limit** blank for untimed work or set 1–480 minutes before publis
 
 ### Assessment API and rollout
 
-Follow the [feedback rollout](#feedback-api-and-rollout) before deploying the frontend. Set an optional integer `minutes` on a paper. Update an allowance with `PATCH /api/courses/{course_id}/enrollments/{student_id}` and the roster member’s `version` and `extra_minutes`. PostgreSQL holds the papers, answers and grades. Include these private records in the database backup. All routes below use the prefix `/api/courses/{course_id}/assessments` and bearer authentication.
+Follow the [library rollout](#library-api-and-rollout) before deploying the Step 22 frontend. Set an optional integer `minutes` on a paper. Update an allowance with `PATCH /api/courses/{course_id}/enrollments/{student_id}` and the roster member’s `version` and `extra_minutes`. PostgreSQL holds the papers, answers and grades. Include these private records in the database backup. All routes below use the prefix `/api/courses/{course_id}/assessments` and bearer authentication.
 
 | Method and suffix | Behavior |
 | --- | --- |

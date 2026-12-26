@@ -1,0 +1,35 @@
+.teaching h1 { font: 500 clamp(32px, 4vw, 46px)/1.1 var(--serif); color: var(--brand); margin: 0 0 20px; }
+.bank-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.bank-tabs button { border: 1px solid var(--line); background: white; color: var(--brand); font-size: 15px; font-weight: 650; border-radius: 12px; padding: 12px 18px; }
+.bank-tabs button[aria-pressed=true] { color: white; background: var(--brand); border-color: var(--brand); box-shadow: inset 0 -4px #eba338; }
+.bank.assessments { margin: 0; border-top: 0; padding: 0; }
+.bank .library-heading { margin: 0 0 20px; }
+.bank h2 { margin: 0 0 6px; }
+.bank small, .resource-copy small { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.bank .bank-filters { grid-template-columns: repeat(auto-fit,minmax(min(185px,100%),1fr)); align-items: end; padding: 16px; background: #f3f6fb; border-radius: 12px; margin-bottom: 18px; }
+.bank-filters .secondary-button { margin: 0; min-height: 44px; }
+.bank input, .bank textarea { width: 100%; }
+.bank .toggle input { width: 18px; }
+.bank .bank-row { grid-template-columns: minmax(0,1fr) auto; align-items: center; padding: 16px; }
+.bank-row span:last-child { grid-column: 1 / -1; color: var(--muted); }
+.bank [role]:empty { display: none; }
+.bank [role=status] { color: var(--action); font-weight: 650; }
+.bank-picker { margin: 16px 0; }
+.bank-picker .bank { padding: 16px; border-left: 4px solid #eba338; background: white; }
+.resource-copy { display: grid; gap: 8px; background: var(--action-faint); border-radius: 12px; padding: 16px; margin: 10px 0; overflow-wrap: anywhere; }
+.resource-copy p { margin: 0; white-space: pre-wrap; line-height: 1.6; }
+.resource-copy a { color: var(--action); }
+.bank-filters { container-type: inline-size; }
+@container (min-width: 400px) {
+  .bank-query { grid-column: span 2; }
+}
+@container (min-width: 900px) {
+  .bank-query { grid-column: span 3; }
+}
+@media (max-width: 600px) {
+  .bank-tabs button { font-size: 13px; padding: 12px 6px; }
+  .bank-tabs { gap: 4px; }
+  .bank-picker .bank, .bank .bank-filters { padding: 10px; }
+  .bank .exam-fields, .bank .bank-row { grid-template-columns: minmax(0,1fr); }
+  .bank .course-status { justify-self: start; }
+}

@@ -7,7 +7,7 @@
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Full Rust  
-**Current phase:** [Step 21 — IELTS rubrics and feedback](checklist.md#step-21--ielts-rubrics-and-feedback) has [passed local checks](#step-21-local-implementation) and awaits review. Step 20 merged in [PR #47](https://github.com/nglphucvinh/english-teaching-platform/pull/47) and is [on Render staging](deploy/render.md#staging-results-for-pr-47). Step 18 launch checks remain open and production remains disabled.
+**Current phase:** [Step 22 — Questions and teaching resources](checklist.md#step-22--questions-and-teaching-resources) has [passed local checks](#step-22-local-implementation) and awaits review. Step 21 merged in [PR #48](https://github.com/nglphucvinh/english-teaching-platform/pull/48) and is [on Render staging](deploy/render.md#staging-results-for-pr-48). Step 18 launch checks remain open and production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -35,8 +35,9 @@ On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independe
 | --- | --- | --- |
 | 19 | [Private drafts](README.md#autosave-and-recovery) and fixed deadlines with extra time are live on staging. [Both roles recovered saved work](#step-19-staging-verification). | The owner confirmed completion after PR #46. |
 | 20 | [Personalized home pages and grading](README.md#personalized-dashboards-and-centralized-grading) use existing course permissions, audio, drafts and correction history. | Deployed to Render. Neon confirmed migration 0023. |
-| 21 | [IELTS rubrics and feedback](README.md#ielts-rubrics-and-feedback) passed local tests. | Review, merge and verify the teacher and student workflows on staging. |
-| 22–23 | Curriculum templates and basic exams already exist. Listening currently uses classroom audio. | Reuse versioned content in practice, timed mocks and formal assessments. Keep playback, attempts, feedback release and grades separate by mode. |
+| 21 | [IELTS rubrics and feedback](README.md#ielts-rubrics-and-feedback) are live on staging. | Neon confirmed migration 0024. |
+| 22 | The [teaching library](README.md#teaching-resources) combines versioned questions, materials and existing curricula. | Review F05 and F14, then verify the two-role workflow on staging. |
+| 23 | Curriculum templates and basic exams already exist. Listening currently uses classroom audio. | Reuse versioned content in practice, timed mocks and formal assessments. Keep playback, attempts, feedback release and grades separate by mode. |
 | 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
 | 26–27 | Class reports and in-app notifications already exist. | Add skill trends, exports, portfolios, private tutor notes, lesson planning, safe copying, bulk actions and configurable reminders. |
 | 28 | Speaking transcription is optional and teacher-reviewed. | Add controlled drafting and practice assistance under the [AI limits](BRD.md#ai-scope). |
@@ -104,7 +105,7 @@ The project uses Cloudflare for `ourenglishdesk.fyi` and [Resend in Tokyo](deplo
 
 The initial [Render deployment](https://dashboard.render.com/) of `360342f` passed HTTPS and database health checks. Anonymous requests to the current-user, admin user list and material endpoints returned 401. The deployed worker consumed an isolated Neon cleanup job and removed its synthetic R2 object. The API is public and student registration is open. Use test data only.
 
-Verified pooled and direct Neon connections with read-only queries, including a direct SQLx TLS check. All 19 migrations through 0020 and a synthetic admin bootstrap passed on an isolated local PostgreSQL 18 instance. The first 19 migration checksums matched on staging. On 26 December 2026 Neon reported 22 successful migrations through 0023. Verified one active administrator and its bootstrap audit entry. Administrator sign-in, session reload and sign-out passed in Chrome. Local development and CI continue to use PostgreSQL 19.
+Verified pooled and direct Neon connections with read-only queries, including a direct SQLx TLS check. All 19 migrations through 0020 and a synthetic admin bootstrap passed on an isolated local PostgreSQL 18 instance. The first 19 migration checksums matched on staging. On 26 December 2026 Neon reported 23 successful migrations through 0024. Verified one active administrator and its bootstrap audit entry. Administrator sign-in, session reload and sign-out passed in Chrome. Local development and CI continue to use PostgreSQL 19.
 
 The staging administrator now uses a separate address from the Neon sign-in. The change was audited and previous sessions were revoked. [Preview Teacher and Preview Student](deploy/render.md#test-as-a-teacher-and-student) are synthetic staging accounts retained for manual testing. Same-origin login, profile and role-specific course list requests passed for both. The teacher already had a password, so this check did not exercise email setup. Keep credentials and invitation links out of project files.
 
@@ -497,6 +498,8 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
+[PR #48](https://github.com/nglphucvinh/english-teaching-platform/pull/48) merged Step 21 into `main` at `60b3399` on 26 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51886787952) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51887691743) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner deployed to Render. [Staging checks](deploy/render.md#staging-results-for-pr-48) confirmed both health endpoints, the feedback controls and migration 0024.
+
 [PR #47](https://github.com/nglphucvinh/english-teaching-platform/pull/47) merged Step 20 into `main` at `91b543b` on 26 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51791274993) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51883895149) passed. Sourcery skipped the review because its monthly allowance was exhausted. The owner deployed to Render. [Staging checks](deploy/render.md#staging-results-for-pr-47) confirmed health, frontend controls and migration 0023.
 
 [PR #46](https://github.com/nglphucvinh/english-teaching-platform/pull/46) merged the Step 19 staging record into `main` at `450b8a6`.
@@ -507,7 +510,7 @@ cargo fmt --all
 
 ## 12. Next Recommended Work
 
-1. Review [Step 21](#step-21-local-implementation) through a PR, check CI and Sourcery, then merge and [deploy the API before the frontend](README.md#feedback-api-and-rollout). Verify migration 0024, draft privacy, approval and correction history on staging with synthetic accounts.
+1. Review [Step 22](#step-22-local-implementation) through a PR, check CI and Sourcery, then merge and deploy the API before the frontend. Verify migration 0025, question reuse, teacher privacy and lesson release with synthetic accounts on staging.
 2. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
 3. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
 4. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
@@ -536,7 +539,7 @@ Headless Chrome used two synthetic accounts and two courses. It exercised all fo
 
 ### Step 21 local implementation
 
-Branch `codex/step-21-ielts-rubrics-feedback` starts from `91b543b`. The [review guide](README.md#ielts-rubrics-and-feedback) covers F08 and F15. PR, CI, Sourcery and staging verification are pending.
+The [review guide](README.md#ielts-rubrics-and-feedback) covers F08 and F15. See the [Step 21 staging record](deploy/render.md#staging-results-for-pr-48) for deployment evidence.
 
 - Teachers choose the assessed tasks per submission. Each selected rubric requires all four scores and explicit approval on return. A draft can be incomplete. Approval clears on score changes and reload.
 - The shared Rust crate calculates [practice estimates](README.md#how-practice-estimates-work). Use unrounded means for the 1:2 Writing calculation and round estimates to the nearest half band with ties up. Course points and the optional teacher-entered overall band remain independent.
@@ -545,3 +548,15 @@ Branch `codex/step-21-ielts-rubrics-feedback` starts from `91b543b`. The [review
 Local PostgreSQL and Rust checks passed 75 backend, 9 frontend and 2 shared tests. The direct-storage test remained ignored. Coverage includes teacher isolation, private drafts, partial marks, missing approval, stale or overlapping selections, Unicode, weighting, speaking homework and correction history. Formatting, Clippy with warnings denied, the WebAssembly check and Trunk build passed.
 
 Headless Chrome exercised teacher and student accounts against the local API. The teacher selected the second repeated word after an emoji, reused a saved comment, edited a score and recovered a private draft. Returning the correction kept the highlight on the original. A mixed paper showed Writing 7.0 and Speaking 6.5 separately from 9/15 course points. Axe reported no violations and the browser measured no horizontal overflow in the writing review, version comparison, mixed grading and result views at 1280 and 320 CSS pixels. The narrow viewport was simulated.
+
+### Step 22 local implementation
+
+Branch `codex/step-22-questions-teaching-resources` starts from `60b3399`. The [library guide](README.md#teaching-resources) covers F05 and F14. The Step 22 PR, CI, Sourcery review and staging deployment are pending.
+
+- Teachers open **Resources** for their private question bank, materials and existing curriculum workflow. Migration 0025 adds teacher-owned items, immutable versions and lesson attachments. Publishing a library version makes it available for reuse. The course teacher separately releases the lesson or paper.
+- Assessments copy question content into the paper, including scoring rules. The student payload excludes keys, explanations and private marking notes. Teachers can still display a separate rubric to students.
+- Draft lessons can reference a specific published resource version. A later library edit preserves that version. Source attribution travels with the material. Licence notes stay private. Text and stable HTTPS links cover the seven categories. External hosts control linked content. Private PDF and presentation uploads remain in the lesson workflow.
+
+The locked workspace suite passed 79 backend, 9 frontend and 2 shared tests. The direct-storage test remained ignored locally. The four new PostgreSQL tests cover access, filtering, version history, stale edits, frozen grades, attribution, publication, attachment checks, link validation, retry safety and pagination. Formatting, Clippy with warnings denied, WebAssembly and Trunk builds passed.
+
+In local Chrome, a synthetic teacher created, searched and revised a question, checked the prior answer, copied it into a quiz and published it. A synthetic student received 1/1 using the revised key and saw the passage attached to the published lesson. The quiz hid teacher notes. Axe found no violations and the browser measured no horizontal overflow on the question editor, bank results and student lesson at 1280 and 320 CSS pixels. The narrow viewport was simulated.

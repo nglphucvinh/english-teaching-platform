@@ -7,7 +7,7 @@ pub(super) enum Page {
     Grading,
     Calendar,
     Inbox,
-    Curricula,
+    Resources,
     Profile,
     Course,
     Create,
@@ -63,7 +63,7 @@ pub(super) fn Icon(name: &'static str) -> impl IntoView {
             "M5 5H19Q21 5 21 7V19Q21 21 19 21H5Q3 21 3 19V7Q3 5 5 5ZM3 10H21M8 3V7M16 3V7M8 15H11"
         }
         "Inbox" => "M3 5H21V19H3ZM3 6L12 13L21 6",
-        "Curricula" => "M3 3H8V21H3ZM8 6H13V21H8ZM14 5L18 4L22 20L18 21ZM4 16H7",
+        "Resources" => "M3 3H8V21H3ZM8 6H13V21H8ZM14 5L18 4L22 20L18 21ZM4 16H7",
         "Search" => "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10ZM15 15L21 21",
         "Add" => "M12 4V20M4 12H20",
         "Next" => "M4 12H20M14 6L20 12L14 18",
@@ -133,7 +133,7 @@ pub(super) fn Workspace(
         (Page::Grading, "Grading"),
         (Page::Calendar, "Calendar"),
         (Page::Inbox, "Inbox"),
-        (Page::Curricula, "Curricula"),
+        (Page::Resources, "Resources"),
     ];
     let home = move || nav.page.get() == Page::Courses;
     let profile = StoredValue::new(session);
@@ -147,7 +147,7 @@ pub(super) fn Workspace(
                 <div class="mast-inner">
                     <Brand />
                     <nav aria-label="Workspace">
-                        {pages.into_iter().filter(move |(page,_)|teacher || !matches!(page,Page::Curricula|Page::Grading)).map(|(page,label)|{
+                        {pages.into_iter().filter(move |(page,_)|teacher || !matches!(page,Page::Resources|Page::Grading)).map(|(page,label)|{
                             let active = move || nav.page.get()==page || (page==Page::Courses && matches!(nav.page.get(),Page::Course|Page::Create));
                             view! {
                                 <button aria-current=move || active().then_some("page") on:click=move |_|nav.go(page)>
@@ -187,8 +187,10 @@ pub(super) fn Workspace(
                             <profile::ProfilePanel session=profile.get_value() on_logout=on_logout />
                         </Tool>
                         {on_course.map(|changed|view!{
-                            <Tool visible=Signal::derive(move ||nav.page.get()==Page::Curricula)>
-                                <curricula::Panel api=api on_course=changed />
+                            <Tool visible=Signal::derive(move ||nav.page.get()==Page::Resources)>
+                                <library::Hub api=api>
+                                    <curricula::Panel api=api on_course=changed />
+                                </library::Hub>
                             </Tool>
                         })}
                         <Tool visible=Signal::derive(move ||nav.page.get()==Page::Calendar)>
@@ -246,7 +248,7 @@ pub(super) fn Library(
                 </div>
             </div>
             <Show when=move ||courses.with(Vec::is_empty)>
-                <p class="empty-state">{if teacher {"Choose New course to create your first draft, or start with a template in Curricula."}else{"When your teacher enrolls you in an active course, it will appear here."}}</p>
+                <p class="empty-state">{if teacher {"Choose New course to create your first draft, or start with a template in Resources."}else{"When your teacher enrolls you in an active course, it will appear here."}}</p>
             </Show>
             <Show when=move ||!courses.with(Vec::is_empty) && filtered.with(Vec::is_empty)>
                 <p class="empty-state" role="status">"No courses match your filters. "

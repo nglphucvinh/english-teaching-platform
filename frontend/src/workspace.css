@@ -308,6 +308,8 @@ h2, h3 { letter-spacing: -.025em; }
     .queue-filters input[type=date] { appearance: none; }
 }
 @media (max-width: 400px) {
+    .teacher-courses .mast-inner nav button:nth-child(4) { flex-basis: 42px; }
+    .teacher-courses .mast-inner nav button:last-child { flex-basis: 66px; }
     .queue-filters { grid-template-columns: minmax(0,1fr); }
 }
 .daily h1 { font: 600 32px/1.2 var(--serif); margin: 0; }

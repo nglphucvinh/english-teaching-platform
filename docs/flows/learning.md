@@ -24,7 +24,7 @@ flowchart TD
     G -->|No| I["Student reads the final feedback"]
 ```
 
-**Step 21 locally** [Inline comments](../../README.md#ielts-rubrics-and-feedback) stay on the reviewed attempt. Open **Compare with original** on a revision to see both versions.
+**Corrections** [Inline comments](../../README.md#ielts-rubrics-and-feedback) stay on the reviewed attempt. Open **Compare with original** on a revision to see both versions.
 
 **Drafts** Homework text and teacher comments save privately. Wait for **Last saved** before closing. Reattach files and recordings after reopening.
 
@@ -40,7 +40,8 @@ The teacher prepares a paper in an active course. Publishing locks the paper and
 
 ```mermaid
 flowchart TD
-    A["Teacher saves and reviews a draft"] --> B["Publish the assessment"]
+    L["Copy a published question from the bank or write a new one"] --> A["Teacher saves and reviews a draft"]
+    A --> B["Publish the assessment"]
     B --> C["Student answers and submits once"]
     C --> D["System scores objective questions"]
     D --> E{"Any rubric items?"}
@@ -54,7 +55,9 @@ flowchart TD
     H --> I
 ```
 
-**Step 21 locally** The teacher can open the submission from [Grading](../../README.md#personalized-dashboards-and-centralized-grading) and use [Writing or Speaking criteria](../../README.md#how-practice-estimates-work). The student sees approved estimates separately from course points.
+**Step 22 locally** A [copied question](../../README.md#reuse-and-release) keeps its own key and scoring rules. The student sees the prompt and any public rubric. Explanations, keys and marking notes stay private after grading.
+
+**Practice estimates** The teacher can open the submission from [Grading](../../README.md#personalized-dashboards-and-centralized-grading) and use [Writing or Speaking criteria](../../README.md#how-practice-estimates-work). The student sees approved estimates separately from course points.
 
 **Check** A teacher may add feedback to an automatically scored paper. Answer keys remain private. Only graded submissions contribute to progress percentages.
 

@@ -89,7 +89,8 @@ impl Client {
         if let Some((name, value)) = extra {
             request = request.header(name, value);
         } else if method == "POST"
-            && (path.ends_with("/lessons") || path == "/api/teacher/proposals")
+            && (path.ends_with("/lessons")
+                || matches!(path, "/api/teacher/proposals" | "/api/teacher/library"))
         {
             request = request.header("Idempotency-Key", random_hex_token().unwrap());
         }

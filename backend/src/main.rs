@@ -16,6 +16,7 @@ mod enrollments;
 mod feedback;
 mod invitations;
 mod lessons;
+mod library;
 mod materials;
 mod profiles;
 mod progress;
@@ -622,6 +623,14 @@ fn router(app_state: AppState) -> Router {
         )
         .route("/api/calendar", get(calendar::list).post(calendar::create))
         .route("/api/calendar/{id}", axum::routing::patch(calendar::change))
+        .route(
+            "/api/teacher/library",
+            get(library::list).post(library::create),
+        )
+        .route(
+            "/api/teacher/library/{id}",
+            get(library::detail).put(library::revise),
+        )
         .route("/api/curriculum-workspace", get(curricula::workspace))
         .route("/api/teacher/proposals", post(curricula::submit))
         .route(
