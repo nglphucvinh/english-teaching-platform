@@ -13,6 +13,7 @@ mod curricula;
 mod dashboard;
 mod drafts;
 mod enrollments;
+mod feedback;
 mod invitations;
 mod lessons;
 mod materials;

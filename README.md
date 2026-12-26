@@ -5,6 +5,7 @@ Full Rust web platform for an IELTS tutor and adult students.
 ## Current workspace
 
 - `backend/` — Axum HTTP API.
+- `feedback/` — shared IELTS practice scoring and text selection rules.
 - `frontend/` — Leptos WebAssembly web interface.
 - `docker-compose.yml` — PostgreSQL development service for OrbStack/Docker.
 - `BRD.md` — business requirements.
@@ -17,7 +18,7 @@ Full Rust web platform for an IELTS tutor and adult students.
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [staging record](deploy/render.md#staging-results-for-pr-45) for deployed versions and test coverage. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [Step 20 deployment record](deploy/render.md#staging-results-for-pr-47) for the latest staging checks. Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -408,6 +409,48 @@ Example of a weekly class schedule
 
 Omit `student_id` for the class. Set it to an enrolled student ID for a private event. Only a private lesson accepts `meet_url`. Supported kinds are `lesson`, `exam`, `mock_exam`, `homework`, `activity`, `availability` and `break`. Use one occurrence for non-lesson events. Duration is 1–1,440 minutes and an optional reminder is 1–10,080 minutes before the event.
 
+## IELTS rubrics and feedback
+
+Step 21 is available locally. [Render staging](deploy/render.md#staging-results-for-pr-47) runs Step 20.
+
+1. Open a submission from [Grading](#personalized-dashboards-and-centralized-grading) or its course. For a Writing answer or text homework, select a passage and choose **Comment on selection**. Pick an **Error category** and type an **Inline comment** or use **Insert saved comment**. Each submission allows up to 50 non-overlapping selections of up to 500 characters each. Each comment can contain up to 1,000 characters.
+2. Under **IELTS practice estimates (optional)**, select the tasks you assessed. You can mark Writing on Writing papers and written assignments, including general homework. Speaking is available for speaking homework and papers with Speaking questions. Each submission has one set of scores per selected task. The teacher chooses which Writing tasks the submission covers.
+3. Enter all four scores for each selected task from 0 to 9 in half steps. You can leave partial scores and comments in a private draft. Review the estimates and tick **I approve these practice estimates for release**. Changing scores or tasks, or reloading a draft, clears approval.
+4. Return the review or grade. The student sees the released scores and highlighted comments. Course points, progress percentages and any separately entered assessment band stay independent of these practice estimates.
+5. For homework, select **Request correction** before returning the review to allow another attempt. The student can choose **Start with my previous answer** in an empty draft. After resubmission, **Compare with original** shows the first attempt alongside the revision. Each keeps its own highlights.
+
+### How practice estimates work
+
+The four criteria have [equal weight within each task](https://ielts.org/take-a-test/your-results/ielts-scoring-in-detail). The platform displays a combined Writing estimate only when both tasks are marked. [Task 2 counts twice](https://ielts.org/take-a-test/test-types/ielts-academic-test/ielts-academic-format-writing). For example, task means of 5 and 8 give `(5 + 2 × 8) / 3 = 7`. We use the unrounded means and round each displayed estimate to the nearest half band, with ties going up. This rounding is a classroom convention. Only IELTS can issue official results.
+
+| Rubric | Criteria in score order |
+| --- | --- |
+| Writing Task 1 | Task achievement, coherence and cohesion, lexical resource, grammatical range and accuracy |
+| Writing Task 2 | Task response, coherence and cohesion, lexical resource, grammatical range and accuracy |
+| Speaking | Fluency and coherence, lexical resource, grammatical range and accuracy, pronunciation |
+
+### Feedback API and rollout
+
+Upgrade the API through `0024_ielts_feedback.sql` before deploying the frontend. Reopen old grading tabs after upgrading. The migration adds nullable snapshots to attempts and submissions. Earlier results remain readable.
+
+The teacher's [review](#assignment-api) and [grade](#assessment-api-and-rollout) PATCH requests accept these additional fields. This example marks Task 2 and comments on the first word of answer zero.
+
+```json
+{
+  "marking": {
+    "task2": [6, 6.5, 7, 6.5],
+    "annotations": [
+      {"source": 41, "answer": 0, "start": 0, "end": 3, "quote": "bad", "category": "Vocabulary", "comment": "Use a more specific adjective."}
+    ]
+  },
+  "approve_estimates": true
+}
+```
+
+Use the attempt or submission database ID as `source`. Use zero for homework and the zero-based question index for a Writing answer. The server matches the exact quote at UTF-8 byte offsets from `start` up to but excluding `end`, after converting line endings to LF. Categories are Grammar, Vocabulary, Coherence, Task response, Spelling, Punctuation and Other.
+
+Private drafts accept `marking` with optional `task1`, `task2`, `speaking` and `annotations`. Use `null` for blanks in a selected task's four scores. Send `approve_estimates` only on return. Invalid selections or scores fail with 400. Incomplete criteria, blank comments or missing approval for selected tasks fail with 422. The server computes and saves `ielts_feedback` with `marking` and `estimates` when the teacher returns the work. It stays null for unreturned work and reviews without IELTS feedback.
+
 ## Autosave and recovery
 
 [Teacher and student draft recovery passed on staging](deploy/render.md#staging-results-for-pr-45). For a new deployment, deploy the API with migration `0022_work_drafts.sql` before updating the frontend.
@@ -425,8 +468,8 @@ Use authenticated `GET` and `PUT` at `/api/courses/{course}/drafts/{kind}/{item}
 | --- | --- | --- | --- |
 | `answers` | Assessment ID | 1 | `answers` in question order, with empty strings for blanks |
 | `homework` | Assignment ID | Next permitted attempt number | `answer` |
-| `grade` | Assessment ID | Submission ID | `marks` with nulls for blanks, `feedback`, `band` as text |
-| `review` | Assignment ID | Attempt ID | `feedback`, `score` as text, `revision_requested`, `transcript` |
+| `grade` | Assessment ID | Submission ID | `marks` with nulls for blanks, `feedback`, `band` as text, optional [`marking`](#feedback-api-and-rollout) |
+| `review` | Assignment ID | Attempt ID | `feedback`, `score` as text, `revision_requested`, `transcript`, optional [`marking`](#feedback-api-and-rollout) |
 
 Send the current version as `draft_version` with the final submission, grade or review. Omission means zero. Identical draft retries return the saved copy. A stale draft PUT returns 412, a stale final form or closed attempt returns 409 and an expired timer returns 410.
 
@@ -446,7 +489,7 @@ Leave **Time limit** blank for untimed work or set 1–480 minutes before publis
 
 ### Assessment API and rollout
 
-Apply migrations through `0022_work_drafts.sql` before deploying the frontend. Set an optional integer `minutes` on a paper. Update an allowance with `PATCH /api/courses/{course_id}/enrollments/{student_id}` and the roster member’s `version` and `extra_minutes`. PostgreSQL holds the papers, answers and grades. Include these private records in the database backup. All routes below use the prefix `/api/courses/{course_id}/assessments` and bearer authentication.
+Follow the [feedback rollout](#feedback-api-and-rollout) before deploying the frontend. Set an optional integer `minutes` on a paper. Update an allowance with `PATCH /api/courses/{course_id}/enrollments/{student_id}` and the roster member’s `version` and `extra_minutes`. PostgreSQL holds the papers, answers and grades. Include these private records in the database backup. All routes below use the prefix `/api/courses/{course_id}/assessments` and bearer authentication.
 
 | Method and suffix | Behavior |
 | --- | --- |

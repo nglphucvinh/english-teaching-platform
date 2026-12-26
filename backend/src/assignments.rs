@@ -2,7 +2,8 @@ use super::*;
 use accounts::database_error;
 use courses::{Tx, access};
 use drafts::{Kind, Target};
-use sqlx::PgConnection;
+use ielts_feedback::{Marking, Released};
+use sqlx::{PgConnection, types::Json as DbJson};
 
 #[path = "assignment_files.rs"]
 pub(super) mod files;
@@ -25,6 +26,7 @@ pub(super) struct Assignment {
     pending: i64,
     latest: Option<String>,
     speaking: bool,
+    skill: String,
     transcription_enabled: bool,
 }
 
@@ -36,7 +38,7 @@ pub(super) async fn list(
     let mut tx = access(&state.database, &user, course, false, false).await?;
     let teacher = user.role == "teacher";
     let items = sqlx::query_as(
-        "SELECT a.id,a.title,a.instructions,a.speaking,$4::boolean AS transcription_enabled,extract(epoch FROM a.due_at)::bigint AS due_at,
+        "SELECT a.id,a.title,a.instructions,a.speaking,a.skill,$4::boolean AS transcription_enabled,extract(epoch FROM a.due_at)::bigint AS due_at,
             CASE WHEN $2 THEN u.display_name || ' · ' || u.email END AS recipient,
             CASE WHEN f.id IS NOT NULL THEN jsonb_build_object('id',f.id,'filename',f.filename,
               'size_bytes',f.size_bytes) END AS resource,
@@ -171,6 +173,7 @@ pub(super) struct Attempt {
     score: Option<i32>,
     revision_requested: bool,
     reviewed_at: Option<i64>,
+    ielts_feedback: Option<DbJson<Released>>,
     allow_transcription: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     draft_transcript: Option<String>,
@@ -212,7 +215,7 @@ pub(super) async fn attempts(
               'size_bytes',f.size_bytes) END AS file,
             t.allow_transcription,t.transcript,
             CASE WHEN $2 IS NULL THEN t.draft_transcript END AS draft_transcript,
-            t.feedback,t.score,t.revision_requested,extract(epoch FROM t.reviewed_at)::bigint AS reviewed_at
+            t.feedback,t.score,t.revision_requested,t.ielts_feedback,extract(epoch FROM t.reviewed_at)::bigint AS reviewed_at
          FROM assignment_attempts t JOIN assignments a ON a.id=t.assignment_id
          JOIN app_users u ON u.id=t.student_id LEFT JOIN assignment_files f ON f.id=t.file_id
          WHERE t.assignment_id=$1 AND ($2 IS NULL OR t.student_id=$2)
@@ -318,11 +321,47 @@ pub(super) async fn submit(
 #[serde(deny_unknown_fields)]
 pub(super) struct Review {
     #[serde(default)]
+    marking: Marking,
+    #[serde(default)]
+    approve_estimates: bool,
+    #[serde(default)]
     draft_version: i64,
     transcript: Option<String>,
     feedback: String,
     score: Option<i32>,
     revision_requested: bool,
+}
+
+async fn validate_marking(
+    db: &mut PgConnection,
+    assignment: i64,
+    attempt: i64,
+    marking: &Marking,
+) -> Result<(), StatusCode> {
+    if marking == &Marking::default() {
+        return Ok(());
+    }
+    let (speaking, skill, answer): (bool, String, String) = sqlx::query_as(
+        "SELECT a.speaking,a.skill,t.answer FROM assignments a
+         JOIN assignment_attempts t ON t.assignment_id=a.id WHERE a.id=$1 AND t.id=$2",
+    )
+    .bind(assignment)
+    .bind(attempt)
+    .fetch_optional(db)
+    .await
+    .map_err(database_error)?
+    .ok_or(StatusCode::NOT_FOUND)?;
+    // Untagged homework includes essays created before skill tagging.
+    let writing = !speaking && matches!(skill.as_str(), "writing" | "homework");
+    if !marking.valid_for(
+        attempt,
+        writing,
+        speaking,
+        &[writing.then_some(answer.as_str())],
+    ) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(())
 }
 
 pub(super) async fn review(
@@ -346,13 +385,15 @@ pub(super) async fn review(
     if !speaking && transcript.is_some() {
         return Err(StatusCode::BAD_REQUEST);
     }
+    validate_marking(&mut tx, assignment, attempt, &input.marking).await?;
+    let released = feedback::release(input.marking, input.approve_estimates)?;
     let target = Target::new(course, Kind::Review, assignment, attempt);
     target.lock(&mut tx, user.id).await?;
     target.finish(&mut tx, user.id, input.draft_version).await?;
     let saved = sqlx::query(
         "UPDATE assignment_attempts SET feedback=$3,score=$4,
         revision_requested=$5,reviewed_at=clock_timestamp(),transcript=$6,
-        draft_transcript=NULL,draft_started_at=NULL
+        draft_transcript=NULL,draft_started_at=NULL,ielts_feedback=$7
         WHERE assignment_id=$1 AND id=$2 AND reviewed_at IS NULL",
     )
     .bind(assignment)
@@ -361,6 +402,7 @@ pub(super) async fn review(
     .bind(input.score)
     .bind(input.revision_requested)
     .bind(transcript)
+    .bind(released)
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -380,6 +422,8 @@ struct HomeworkDraft {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReviewDraft {
+    #[serde(default)]
+    marking: Marking,
     feedback: String,
     score: String,
     #[serde(rename = "revision_requested")]
@@ -428,7 +472,7 @@ pub(super) async fn check_draft(
         )
         .bind(assignment)
         .bind(part)
-        .fetch_optional(db)
+        .fetch_optional(&mut *db)
         .await
         .map_err(database_error)?
         .ok_or(StatusCode::NOT_FOUND)?;
@@ -437,6 +481,7 @@ pub(super) async fn check_draft(
         }
         if let Some(data) = content {
             let draft = ReviewDraft::deserialize(data).map_err(|_| StatusCode::BAD_REQUEST)?;
+            validate_marking(db, assignment, part, &draft.marking).await?;
             if [&draft.feedback, &draft.score, &draft.transcript]
                 .iter()
                 .any(|text| text.contains('\0'))

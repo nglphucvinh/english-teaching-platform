@@ -569,3 +569,26 @@ mod tests {
         assert!(!Filters::default().matches(&row));
     }
 }
+
+#[component]
+pub(super) fn CommentPicker(comment: Signal<String>, insert: Callback<String>) -> impl IntoView {
+    let board = expect_context::<Board>();
+    view! {
+        <Show when=move||board.data.with(|d|!d.comments.is_empty())>
+            <label>"Insert saved comment"
+                <select on:change=move|e|{
+                    let select=event_target::<web_sys::HtmlSelectElement>(&e);
+                    let value=select.value();
+                    select.set_selected_index(0);
+                    if !value.is_empty(){insert.run(value);}
+                }>
+                    <option value="">"Choose a comment"</option>
+                    {move||board.data.with(|d|d.comments.iter().map(|c|{
+                        let len=c.body.encode_utf16().count();
+                        view!{<option value=c.body.clone() disabled=move||comment.with(|s|s.encode_utf16().count()+usize::from(!s.is_empty())+len>1000)>{c.body.clone()}</option>}
+                    }).collect_view())}
+                </select>
+            </label>
+        </Show>
+    }
+}

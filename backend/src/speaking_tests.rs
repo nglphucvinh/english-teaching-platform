@@ -331,3 +331,24 @@ async fn oversized_recording_without_content_length_never_reserves_storage(pool:
             .unwrap();
     assert_eq!(count, 0);
 }
+
+#[sqlx::test]
+async fn speaking_homework_accepts_only_speaking_rubric(pool: PgPool) {
+    let c = class(&pool).await;
+    let (path, review) = c.submit_audio(false).await;
+    let mut body = json!({"feedback":"Good","revision_requested":false,"approve_estimates":true,"marking":{"task1":[7,7,7,7]}});
+    c.client
+        .call("PATCH", &review, &c.teacher, body.clone(), 400)
+        .await;
+    body["marking"] = json!({"speaking":[6.5,7,7.5,7]});
+    c.client.call("PATCH", &review, &c.teacher, body, 200).await;
+    let history = c
+        .client
+        .call("GET", &path, &c.student, Value::Null, 200)
+        .await;
+    assert_eq!(
+        history[0]["ielts_feedback"]["estimates"]["speaking"],
+        json!(7.0)
+    );
+    assert!(history[0]["score"].is_null());
+}

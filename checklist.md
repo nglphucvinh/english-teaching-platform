@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 20 in progress** · Step 19 is complete. [Step 20 passed local checks](PROJECT_STATUS.md#step-20-local-implementation) and awaits merge and staging verification. Step 18 launch checks remain open. Production remains disabled.
+**Steps 18 and 21 in progress** · Step 20 merged in [PR #47](https://github.com/nglphucvinh/english-teaching-platform/pull/47) and is [on Render staging](deploy/render.md#staging-results-for-pr-47). [Step 21](#step-21--ielts-rubrics-and-feedback) passed local checks and awaits review. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -200,7 +200,7 @@ Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use syntheti
 
 ## IELTS learning roadmap
 
-The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvinh/english-teaching-platform/pull/46) merged. Step 20 is in progress. Steps 21–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
+The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvinh/english-teaching-platform/pull/46) merged. Step 20 is complete. Step 21 is in progress. Steps 22–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
 
 ### Step 19 — Autosave, recovery and accessibility
 
@@ -219,15 +219,17 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 **High** · [Local implementation and test results](PROJECT_STATUS.md#step-20-local-implementation) · [Workspace guide](README.md#personalized-dashboards-and-centralized-grading)
 
-The items below await merge into `main`.
+[PR #47](https://github.com/nglphucvinh/english-teaching-platform/pull/47) merged at `91b543b` on 26 December 2026. [Deployment checks](deploy/render.md#staging-results-for-pr-47) confirmed staging health and migration 0023. Functional checks used the local API.
 
-- [ ] **F02** Show students the next activity, overdue work, upcoming lessons and recent feedback. Show teachers today's schedule, pending submissions and follow-up needs. Verify useful empty states and direct links to the work.
-- [ ] **F10** Combine assignments, corrections and assessments across the teacher's courses. Filter by class, student, skill and date. Review audio, save draft feedback, reuse comments and move to the next submission.
-- [ ] Verify pending counts after grading and resubmission. Test that teachers cannot see another teacher's queue and students cannot see unreleased comments.
+- [x] **F02** Show students the next activity, overdue work, upcoming lessons and recent feedback. Show teachers today's schedule, pending submissions and follow-up needs. Verify useful empty states and direct links to the work.
+- [x] **F10** Combine assignments, corrections and assessments across the teacher's courses. Filter by class, student, skill and date. Review audio, save draft feedback, reuse comments and move to the next submission.
+- [x] Verify pending counts after grading and resubmission. Test that teachers cannot see another teacher's queue and students cannot see unreleased comments.
 
 ### Step 21 — IELTS rubrics and feedback
 
-**High**
+**High** · [Review guide](README.md#ielts-rubrics-and-feedback) · [Local implementation and test results](PROJECT_STATUS.md#step-21-local-implementation)
+
+86 local tests passed. The browser walkthrough covered draft recovery, approval, returned comments and correction history. Keep these items open until merge. Verify migration 0024 and repeat the two-role workflow on staging after deployment.
 
 - [ ] **F08** Record all four criteria for each of Writing and Speaking. Test Task 1 and Task 2 weighting, incomplete marking and release of teacher-approved practice estimates. Keep course percentages separate.
 - [ ] **F15** Anchor comments to the submitted text, categorize errors and apply saved feedback. Compare original and revised essays without moving annotations to the wrong version.
