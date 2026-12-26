@@ -677,3 +677,6 @@ mod draft_tests;
 
 #[path = "dashboard_tests.rs"]
 mod dashboard_tests;
+
+#[path = "feedback_tests.rs"]
+mod feedback_tests;

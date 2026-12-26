@@ -100,6 +100,7 @@ struct Submission {
     score: Option<i32>,
     submitted_at: i64,
     feedback: Option<String>,
+    ielts_feedback: Option<ielts_feedback::Released>,
     band: Option<String>,
 }
 
@@ -630,6 +631,9 @@ fn Review(
     total: i32,
 ) -> impl IntoView {
     let grading = panel.teacher && panel.active && work.feedback.is_none();
+    let writing = questions.iter().any(|q| q.skill == "writing");
+    let speaking = questions.iter().any(|q| q.skill == "speaking");
+    let editor = feedback::Editor::new();
     let marks = RwSignal::new(vec![None::<i32>; questions.len()]);
     let feedback = RwSignal::new(String::new());
     let band = RwSignal::new(String::new());
@@ -639,8 +643,11 @@ fn Review(
         panel.course,
         format!("grade/{id}/{}", work.id),
         grading,
-        move || json!({"feedback":feedback.get(),"marks":marks.get(),"band":band.get()}),
+        move || {
+            editor.draft(json!({"feedback":feedback.get(),"marks":marks.get(),"band":band.get()}))
+        },
         move |mut data| {
+            editor.restore(&data);
             feedback.set(data["feedback"].as_str().unwrap_or_default().into());
             band.set(data["band"].as_str().unwrap_or_default().into());
             if let Ok(values) = serde_json::from_value::<Vec<Option<i32>>>(data["marks"].take())
@@ -652,7 +659,7 @@ fn Review(
     );
     let submit = move |e: SubmitEvent| {
         e.prevent_default();
-        if !grading || !draft.ready() {
+        if !grading || !draft.ready() || !editor.ready() {
             return;
         }
         if feedback.with_untracked(|s| s.trim().is_empty()) {
@@ -663,7 +670,7 @@ fn Review(
             .confirm_with_message("Share this final grade and feedback with the student?")
             .unwrap_or(false)
         {
-            let body = json!({"draft_version":draft.version(),"marks":marks.get_untracked(),"feedback":feedback.get_untracked(),"band":band.get_untracked().parse::<f64>().ok()});
+            let body = json!({"draft_version":draft.version(),"marking":editor.marking.get_untracked(),"approve_estimates":editor.approved.get_untracked(),"marks":marks.get_untracked(),"feedback":feedback.get_untracked(),"band":band.get_untracked().parse::<f64>().ok()});
             let url = format!("{}/submissions/{}", panel.item(id), work.id);
             panel.fetch(
                 Some(id),
@@ -676,6 +683,7 @@ fn Review(
             <small>{format!("Submitted {}",assignments::local_time(work.submitted_at))}</small>
             <h4>{result(work.score,total,work.band)}</h4>
             {work.score.map(|_|view!{<p>{breakdown(&questions,&work.marks)}</p>})}
+            {work.ielts_feedback.clone().map(|released|view!{<feedback::Results released=released />})}
             {work.feedback.map(|f|view!{<strong>"Teacher feedback"</strong><p class="exam-copy">{f}</p>})}
         </section>
         <form class="account-form" on:submit=submit>
@@ -685,7 +693,11 @@ fn Review(
                 <div class="exam-card">
                     <Prompt index=i q=q.clone() />
                     <strong>"Submitted answer"</strong>
-                    <p class="exam-copy">{work.answers.get(i).cloned()}</p>
+                    {work.answers.get(i).cloned().map(|text|if grading && q.skill=="writing" {
+                        view!{<feedback::Annotate editor=editor source=work.id answer=i text=text />}.into_any()
+                    }else{
+                        view!{<feedback::ReturnedText text=text answer=i released=work.ielts_feedback.clone() />}.into_any()
+                    })}
                     {q.correct.map(|key|view!{<p>{format!("Answer key · {key}")}</p>})}
                     {if let Some(Some(points))=work.marks.get(i){
                         view!{<strong>{format!("{points} / {} points",q.points)}</strong>}.into_any()
@@ -696,11 +708,12 @@ fn Review(
                 </div>
             }).collect_view()}
             {grading.then(||view!{
+                {(writing || speaking).then(||view!{<feedback::Rubrics editor=editor writing=writing speaking=speaking />})}
                 <dashboard::SavedComments feedback=feedback />
                 <label>"Feedback"<textarea required maxlength="4000" prop:value=move||feedback.get() on:input=move|e|feedback.set(event_target_value(&e)) /></label>
                 <label>"Indicative IELTS band (optional)"<input type="number" min="0" max="9" step="0.5" prop:value=move||band.get() on:input=move|e|band.set(event_target_value(&e)) /></label>
                 <small>"Use half steps from 0 to 9. Grades and feedback are final."</small>
-                <button class="primary-button" disabled=move||!draft.ready()>"Return grade"</button>
+                <button class="primary-button" disabled=move||!draft.ready() || !editor.ready()>"Return grade"</button>
             })}
             </fieldset>
         </form>

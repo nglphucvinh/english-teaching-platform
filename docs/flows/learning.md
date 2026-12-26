@@ -14,11 +14,17 @@ flowchart TD
     C --> E["Student submits the attempt"]
     D --> E
     E --> F["Teacher writes feedback and may add a score"]
-    F --> G{"Correction requested?"}
+    F --> J["Add optional inline comments or practice scores"]
+    J --> K{"Practice scores selected?"}
+    K -->|Yes| L["Complete criteria and approve estimates"]
+    L --> G{"Correction requested?"}
+    K -->|No| G
     G -->|Yes| H["Student gets one more attempt"]
     H --> B
     G -->|No| I["Student reads the final feedback"]
 ```
+
+**Step 21 locally** [Inline comments](../../README.md#ielts-rubrics-and-feedback) stay on the reviewed attempt. Open **Compare with original** on a revision to see both versions.
 
 **Drafts** Homework text and teacher comments save privately. Wait for **Last saved** before closing. Reattach files and recordings after reopening.
 
@@ -39,11 +45,16 @@ flowchart TD
     C --> D["System scores objective questions"]
     D --> E{"Any rubric items?"}
     E -->|Yes| F["Grade pending until teacher scores the rubric"]
-    F --> G["Teacher returns the final grade"]
+    F --> J{"Include IELTS practice estimates?"}
+    J -->|Yes| K["Complete and approve selected tasks"]
+    K --> G["Teacher returns the final grade"]
+    J -->|No| G
     E -->|No| H["Automatic score is available"]
     G --> I["Student sees their result and skill totals"]
     H --> I
 ```
+
+**Step 21 locally** The teacher can open the submission from [Grading](../../README.md#personalized-dashboards-and-centralized-grading) and use [Writing or Speaking criteria](../../README.md#how-practice-estimates-work). The student sees approved estimates separately from course points.
 
 **Check** A teacher may add feedback to an automatically scored paper. Answer keys remain private. Only graded submissions contribute to progress percentages.
 

@@ -20,6 +20,8 @@ struct Task {
     pending: i64,
     latest: Option<String>,
     speaking: bool,
+    #[serde(default)]
+    skill: String,
     transcription_enabled: bool,
 }
 
@@ -50,6 +52,7 @@ struct Attempt {
     score: Option<i32>,
     revision_requested: bool,
     reviewed_at: Option<i64>,
+    ielts_feedback: Option<ielts_feedback::Released>,
     allow_transcription: bool,
     draft_transcript: Option<String>,
     transcript: Option<String>,
@@ -290,6 +293,7 @@ pub(super) fn Assignments(api: Api, course: i64, teacher: bool, active: bool) ->
 fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
     let id = task.id;
     let speaking = task.speaking;
+    let writing = !speaking && matches!(task.skill.as_str(), "writing" | "homework");
     let enabled = task.transcription_enabled;
     let open = move || panel.selected.get() == Some(id);
     // New submissions can change the count during a refresh. Keep the feedback form mounted.
@@ -376,7 +380,7 @@ fn TaskCard(panel: Panel, task: Task) -> impl IntoView {
                             <h3>{if panel.teacher {"Submissions"}else{"Submission history"}}</h3>
                         </Show>
                         <For each=attempts key=|a|(a.id,a.reviewed_at,a.draft_transcript.is_some())
-                            children=move |item|view!{<AttemptCard panel=panel id=id item=item speaking=speaking enabled=enabled />} />
+                            children=move |item|view!{<AttemptCard panel=panel id=id item=item speaking=speaking writing=writing enabled=enabled />} />
                     </Show>
                 </Show>
             </div>
@@ -617,6 +621,13 @@ fn Answer(panel: Panel, id: i64, attempt: i32, speaking: bool, enabled: bool) ->
             {draft.notice()}
             <fieldset class="account-form" disabled=move || panel.busy.get() || !draft.editable()>
                 <small>"Only your text is autosaved. Attach files or recordings again after reopening."</small>
+                {(attempt>1 && !speaking).then(||view!{
+                    <button class="link-button" type="button" disabled=move||!answer.with(String::is_empty) on:click=move |_|{
+                        if let Some(previous)=panel.attempts.with_untracked(|items|items.as_ref()?.first().map(|a|a.answer.clone())){
+                            answer.set(previous);
+                        }
+                    }>"Start with my previous answer"</button>
+                })}
                 <label>"Your answer"<textarea prop:value=move||answer.get() rows="5" maxlength="20000" on:input=move|e|answer.set(event_target_value(&e)) /></label>
                 {if speaking{
                     view!{
@@ -640,6 +651,7 @@ fn AttemptCard(
     id: i64,
     item: Attempt,
     speaking: bool,
+    writing: bool,
     enabled: bool,
 ) -> impl IntoView {
     let transcript = RwSignal::new(item.draft_transcript.clone().unwrap_or_default());
@@ -652,13 +664,28 @@ fn AttemptCard(
     let revision = RwSignal::new(false);
     let attempt = item.id;
     let grading = panel.teacher && panel.active && item.reviewed_at.is_none();
+    let editor = feedback::Editor::new();
+    let annotate = grading && writing && !item.answer.is_empty();
+    let original = if writing && item.attempt > 1 && !item.answer.is_empty() {
+        panel.attempts.with_untracked(|data| {
+            data.as_ref()?
+                .iter()
+                .find(|a| a.student_id == item.student_id && a.attempt == 1 && !a.answer.is_empty())
+                .cloned()
+        })
+    } else {
+        None
+    };
     let draft = drafts::Draft::connect(
         panel.api,
         panel.course,
         format!("review/{id}/{attempt}"),
         grading,
-        move || json!({"feedback":feedback.get(),"score":score.get(),"revision_requested":revision.get(),"transcript":transcript.get()}),
+        move || {
+            editor.draft(json!({"feedback":feedback.get(),"score":score.get(),"revision_requested":revision.get(),"transcript":transcript.get()}))
+        },
         move |data| {
+            editor.restore(&data);
             feedback.set(data["feedback"].as_str().unwrap_or_default().into());
             score.set(data["score"].as_str().unwrap_or_default().into());
             revision.set(data["revision_requested"].as_bool().unwrap_or_default());
@@ -668,7 +695,7 @@ fn AttemptCard(
     );
     let review = move |e: SubmitEvent| {
         e.prevent_default();
-        if !draft.ready() {
+        if !draft.ready() || !editor.ready() {
             return;
         }
         let points = match score.get_untracked().as_str() {
@@ -691,7 +718,7 @@ fn AttemptCard(
                 .set("Enter a reviewed transcript or uncheck the sharing option.");
             return;
         }
-        let data = json!({"draft_version":draft.version(),"transcript":reviewed,"feedback":feedback.get_untracked(),"score":points,"revision_requested":revision.get_untracked()});
+        let data = json!({"draft_version":draft.version(),"marking":editor.marking.get_untracked(),"approve_estimates":editor.approved.get_untracked(),"transcript":reviewed,"feedback":feedback.get_untracked(),"score":points,"revision_requested":revision.get_untracked()});
         panel.save(
             Request::patch(&format!("{}/{attempt}", panel.history(id))),
             data,
@@ -704,7 +731,21 @@ fn AttemptCard(
         <article class="work-attempt">
             {item.student.map(|name|view!{<strong>{name}</strong>})}
             <p class="task-date">{format!("Attempt {} · {}{}",item.attempt,local_time(item.submitted_at),if item.late{" · Late"}else{""})}</p>
-            <p class="task-copy">{item.answer}</p>
+            {original.map(|first|view!{
+                <details class="compare">
+                    <summary>"Compare with original"</summary>
+                    <div class="versions">
+                        <div><strong>"Original · Attempt 1"</strong>
+                            <feedback::ReturnedText text=first.answer answer=0 released=first.ielts_feedback />
+                        </div>
+                        <div><strong>{format!("Revision · Attempt {}",item.attempt)}</strong>
+                            <feedback::ReturnedText text=item.answer.clone() answer=0 released=item.ielts_feedback.clone() />
+                        </div>
+                    </div>
+                </details>
+            })}
+            {(!annotate).then(||view!{<feedback::ReturnedText text=item.answer.clone() answer=0 released=item.ielts_feedback.clone() />})}
+            {item.ielts_feedback.map(|released|view!{<feedback::Results released=released />})}
             {item.file.map(|file|view!{
                 {speaking.then(||view!{<speaking::Playback api=panel.api course=panel.course id=file.id attempt=item.attempt />})}
                 <Download file=file api=panel.api assignment_course=panel.course />
@@ -729,11 +770,13 @@ fn AttemptCard(
                             <speaking::Transcript panel=panel id=id attempt=attempt allowed=allowed enabled=enabled has_draft=has_draft
                                 text=transcript include=include generating=generating />
                         })}
+                        {annotate.then(||view!{<feedback::Annotate editor=editor source=attempt answer=0 text=item.answer />})}
+                        {(writing || speaking).then(||view!{<feedback::Rubrics editor=editor writing=writing speaking=speaking />})}
                         <dashboard::SavedComments feedback=feedback />
                         <label>"Feedback"<textarea required maxlength="4000" rows="3" prop:value=move||feedback.get() on:input=move|e|feedback.set(event_target_value(&e)) /></label>
                         <label>"Score out of 100 (optional)"<input type="number" min="0" max="100" step="1" prop:value=move||score.get() on:input=move|e|score.set(event_target_value(&e)) /></label>
                         <label class="toggle"><input type="checkbox" prop:checked=move||revision.get() on:change=move|e|revision.set(event_target_checked(&e)) />"Request correction"</label>
-                        <button class="primary-button" disabled=move||generating.get() || !draft.ready()>"Return feedback"</button>
+                        <button class="primary-button" disabled=move||generating.get() || !draft.ready() || !editor.ready()>"Return feedback"</button>
                     </fieldset>
                 </form>
             })}

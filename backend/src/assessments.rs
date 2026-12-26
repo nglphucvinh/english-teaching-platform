@@ -2,6 +2,7 @@ use super::*;
 use accounts::database_error;
 use courses::access;
 use drafts::{Kind, Target};
+use ielts_feedback::{Marking, Released};
 use sqlx::PgConnection;
 use sqlx::types::Json as DbJson;
 
@@ -179,6 +180,7 @@ struct Submission {
     score: Option<i32>,
     submitted_at: i64,
     feedback: Option<String>,
+    ielts_feedback: Option<DbJson<Released>>,
     band: Option<String>,
 }
 
@@ -218,7 +220,7 @@ pub(super) async fn detail(
     let submissions: Vec<Submission> = sqlx::query_as(
         "SELECT s.id,CASE WHEN $2 THEN u.display_name || ' · ' || u.email END AS student,
             s.answers,s.marks,s.score,extract(epoch FROM s.submitted_at)::bigint AS submitted_at,
-            s.feedback,s.band::text AS band
+            s.feedback,s.ielts_feedback,s.band::text AS band
          FROM assessment_submissions s JOIN app_users u ON u.id=s.student_id
          WHERE s.assessment_id=$1 AND ($2 OR s.student_id=$3)
          ORDER BY s.score IS NULL DESC,s.submitted_at DESC,s.id DESC",
@@ -433,10 +435,46 @@ pub(super) async fn submit(
 #[serde(deny_unknown_fields)]
 pub(super) struct Grade {
     #[serde(default)]
+    marking: Marking,
+    #[serde(default)]
+    approve_estimates: bool,
+    #[serde(default)]
     draft_version: i64,
     marks: Vec<Option<i32>>,
     feedback: String,
     band: Option<f64>,
+}
+
+async fn validate_marking(
+    db: &mut PgConnection,
+    paper: &Paper,
+    submission: i64,
+    marking: &Marking,
+) -> Result<(), StatusCode> {
+    let writing = paper.questions.iter().any(|q| q.skill == "writing");
+    let speaking = paper.questions.iter().any(|q| q.skill == "speaking");
+    let answers = if marking.annotations.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_scalar::<_, DbJson<Vec<String>>>(
+            "SELECT answers FROM assessment_submissions WHERE id=$1",
+        )
+        .bind(submission)
+        .fetch_one(db)
+        .await
+        .map_err(database_error)?
+        .0
+    };
+    let texts = paper
+        .questions
+        .iter()
+        .zip(&answers)
+        .map(|(q, a)| (q.skill == "writing").then_some(a.as_str()))
+        .collect::<Vec<_>>();
+    if !marking.valid_for(submission, writing, speaking, &texts) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(())
 }
 
 pub(super) async fn grade(
@@ -478,13 +516,15 @@ pub(super) async fn grade(
             (_, None) => (),
         }
     }
+    validate_marking(&mut tx, &paper, submission, &grade.marking).await?;
+    let released = feedback::release(grade.marking, grade.approve_estimates)?;
     let score: i32 = marks.iter().flatten().sum();
     let target = Target::new(course, Kind::Grade, id, submission);
     target.lock(&mut tx, user.id).await?;
     target.finish(&mut tx, user.id, grade.draft_version).await?;
     let saved = sqlx::query(
         "UPDATE assessment_submissions SET marks=$2,score=$3,feedback=$4,band=$5::float8::numeric,
-            graded_by=$6,graded_at=clock_timestamp() WHERE id=$1 AND graded_at IS NULL",
+            graded_by=$6,ielts_feedback=$7,graded_at=clock_timestamp() WHERE id=$1 AND graded_at IS NULL",
     )
     .bind(submission)
     .bind(DbJson(marks))
@@ -492,6 +532,7 @@ pub(super) async fn grade(
     .bind(grade.feedback.trim())
     .bind(grade.band)
     .bind(user.id)
+    .bind(released)
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -576,6 +617,8 @@ struct AnswerDraft {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GradeDraft {
+    #[serde(default)]
+    marking: Marking,
     marks: Vec<Option<i32>>,
     feedback: String,
     band: String,
@@ -605,7 +648,7 @@ pub(super) async fn check_draft(
         )
         .bind(id)
         .bind(part)
-        .fetch_optional(db)
+        .fetch_optional(&mut *db)
         .await
         .map_err(database_error)?
         .ok_or(StatusCode::NOT_FOUND)?;
@@ -614,6 +657,7 @@ pub(super) async fn check_draft(
         }
         if let Some(data) = content {
             let draft = GradeDraft::deserialize(data).map_err(|_| StatusCode::BAD_REQUEST)?;
+            validate_marking(db, &paper, part, &draft.marking).await?;
             if draft.marks.len() != paper.questions.len()
                 || !valid_text(&draft.feedback, 4000, false)
                 || draft.band.contains('\0')

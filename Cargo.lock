@@ -661,6 +661,7 @@ dependencies = [
  "dotenvy",
  "futures-util",
  "getrandom 0.4.4",
+ "ielts-feedback",
  "jsonwebtoken",
  "object_store",
  "percent-encoding",
@@ -685,6 +686,7 @@ version = "0.1.0"
 dependencies = [
  "gloo-net 0.8.0",
  "gloo-timers",
+ "ielts-feedback",
  "js-sys",
  "leptos",
  "percent-encoding",
@@ -1354,6 +1356,13 @@ checksum = "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "ielts-feedback"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

@@ -33,8 +33,8 @@ flowchart TD
 | [03 · Password setup](accounts.md#03--using-a-password-setup-link) | Why did the link stop working? | [Staging test](../../README.md#verify-delivery-on-staging) |
 | [04 · Course creation](classroom.md#04--creating-a-course) | Does a teacher need an approved curriculum? | [Step 11](../../checklist.md#step-11--curriculum-proposals) |
 | [05 · Lesson access](classroom.md#05--finding-a-missing-lesson) | Why is a class or lesson missing? | [Steps 8 to 10](../../checklist.md#step-8--course-lifecycle) |
-| [06 · Homework](learning.md#06--submitting-and-correcting-homework) | When can a student try again? | [Steps 12](../../checklist.md#step-12--assignments) and [16](../../checklist.md#step-16--speaking-homework-and-transcript-review) |
-| [07 · Grades](learning.md#07--grading-an-assessment) | Which scores need teacher review? | [Step 14](../../checklist.md#step-14--assessment-and-grading) |
+| [06 · Homework](learning.md#06--submitting-and-correcting-homework) | When can a student try again? | [Steps 12](../../checklist.md#step-12--assignments), [16](../../checklist.md#step-16--speaking-homework-and-transcript-review) and [21](../../checklist.md#step-21--ielts-rubrics-and-feedback) |
+| [07 · Grades](learning.md#07--grading-an-assessment) | Which scores need teacher review? | [Steps 14](../../checklist.md#step-14--assessment-and-grading), [20](../../checklist.md#step-20--personalized-dashboards-and-grading) and [21](../../checklist.md#step-21--ielts-rubrics-and-feedback) |
 | [08 · Attendance](learning.md#08--tracking-attendance-and-progress) | What counts toward attendance? | [Steps 13](../../checklist.md#step-13--shared-calendar) and [15](../../checklist.md#step-15--attendance-and-progress-reports) |
 | [09 · Messages](learning.md#09--reporting-a-message) | Who can see a report or hide a message? | [Step 17](../../checklist.md#step-17--messaging-and-notifications) |
 | [10 · Staging services](staging.md#10--tracing-a-staging-request) | Which requests reach Neon, R2 or Resend? | [Step 18](../../checklist.md#step-18--production-deployment) · [Idle checks](../../deploy/render.md#check-idle-usage) |
