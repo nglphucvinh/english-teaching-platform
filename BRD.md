@@ -11,7 +11,7 @@
 
 The initial product is intended for one English tutor and their adult students. It will be a free, web-based platform focused on IELTS learning, including courses, exams, and mock exams. The first phase will support offline/in-person teaching and help the tutor and students track scheduled activities through a shared calendar. Current one-to-one online lessons may continue to use Google Meet, but built-in live classes are not part of the MVP.
 
-The tutor may propose course content and lesson plans. The platform administrator can review successful proposals and convert them into approved curricula for future students. Teachers may use OpenAI to prepare private transcripts and draft Speaking feedback with permission. Teachers control correction, scoring and release.
+The tutor may propose course content and lesson plans. The platform administrator can review successful proposals and convert them into approved curricula for future students. Teachers may use Groq or OpenAI to prepare private transcripts and draft Speaking feedback with permission. Teachers control correction, scoring and release.
 
 **Technology direction:** The platform uses Leptos for the Rust web interface, Axum for the Rust API and PostgreSQL for relational data.
 
@@ -471,7 +471,7 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 | 21 | High | F08 Criterion-based rubrics and F15 inline writing corrections, revised drafts and reusable feedback |
 | 22 | High | F05 Versioned question bank and F14 searchable teaching resources |
 | 23 | High | F06 Four-skill exam simulator and F07 repeatable practice with controlled explanations |
-| 23A–C | 23B in progress | [Speaking Transcriber](#speaking-transcriber-sequence) and editable OpenAI previews before Listening, then a private scoring pilot |
+| 23A–C | 23B in progress | [Speaking Transcriber](#speaking-transcriber-sequence) and editable AI previews before Listening, then a private scoring pilot |
 | 24 | High | F03 Diagnostic assessment, F04 weekly plans, F23 exam countdown and F31 rule-based recommendations |
 | 25 | High | F09 Mistake notebook, F11 flashcards, F12 spaced repetition and F13 focused grammar practice |
 | 26 | Medium | F16 Skill trends and target gaps, F21 PDF and CSV reports, F22 student portfolios |
@@ -481,12 +481,12 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 
 ### Speaking Transcriber sequence
 
-The owner prioritized this extension to Step 23 on 26 December 2026. Step 23A is on staging. The owner requested automatic OpenAI previews for Step 23B before Listening. The remaining Step 23 simulator tasks and formal assessment policies stay open.
+The owner prioritized this extension to Step 23 on 26 December 2026. Step 23A is on staging. The owner requested automatic AI previews for Step 23B before Listening. The remaining Step 23 simulator tasks and formal assessment policies stay open.
 
 | Phase | Deliverable | Decision |
 | --- | --- | --- |
 | 23A · Speaking Transcriber | Private teacher uploads, exercise questions, permission, playback, optional draft transcription, correction and teacher-scored practice estimates | Delivered through [PR #51](deploy/render.md#staging-results-for-pr-51) using F26 and Step 21 rubrics |
-| 23B · OpenAI speaking feedback | F27 defaults to a private transcript, notes by question and qualitative feedback on all four criteria from authorized audio and exercise text after **Save private preview** | Teacher checks the recording, corrects or removes suggestions and decides what to share. Manual review remains available |
+| 23B · Speaking feedback | F27 defaults to a private transcript, notes by question and qualitative feedback on all four criteria from authorized audio and exercise text after **Save private preview** | Teacher checks the recording, corrects or removes suggestions and decides what to share. Manual review remains available |
 | 23C · Scoring pilot | Compare F33 and F34 with independent raters using consented audio | Private evaluation only, no automatic final grading |
 
 ### AI scope
@@ -503,7 +503,7 @@ The owner prioritized this extension to Step 23 on 26 December 2026. Step 23A is
 
 ## 15. Confirmed Decisions and Remaining Questions
 
-The product remains free, web-first and IELTS-focused for one tutor and adult learners. Support in-person teaching, optional Google Meet links and administrator-approved curriculum templates. Teachers may also create a blank course directly. OpenAI previews require permission and teacher review. Any scores come from the teacher. Additional exams and commercial services require separate decisions.
+The product remains free, web-first and IELTS-focused for one tutor and adult learners. Support in-person teaching, optional Google Meet links and administrator-approved curriculum templates. Teachers may also create a blank course directly. AI previews require permission and teacher review. Any scores come from the teacher. Additional exams and commercial services require separate decisions.
 
 Before building the relevant steps, decide draft retention and conflict handling, timed exam recovery and accommodations, content licensing, diagnostic calibration, notification defaults, recording retention and AI spending limits.
 

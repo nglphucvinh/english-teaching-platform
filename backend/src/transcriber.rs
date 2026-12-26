@@ -22,6 +22,9 @@ pub(super) struct New {
     ai_mode: Option<String>,
     #[serde(default)]
     openai_permission: bool,
+    speech_provider: Option<String>,
+    #[serde(default)]
+    provider_permission: bool,
 }
 
 fn valid(text: &str, limit: usize) -> bool {
@@ -37,7 +40,15 @@ pub(super) async fn create(
     require_role(&user, "teacher")?;
     // A legacy transcription grant never implies permission for automatic feedback.
     let mode = new.ai_mode.as_deref().unwrap_or("manual");
-    let status = match (mode, new.permission_requested, new.openai_permission) {
+    let provider = new.speech_provider.as_deref().unwrap_or("OpenAI");
+    if new.openai_permission && provider != "OpenAI" {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let status = match (
+        mode,
+        new.permission_requested,
+        new.provider_permission || new.openai_permission,
+    ) {
         ("manual", _, false) => "none",
         ("private", false, true) => "working",
         ("request", true, false) => "waiting",
@@ -69,7 +80,7 @@ pub(super) async fn create(
     .ok_or(StatusCode::NOT_FOUND)?;
     // The staged file is the retry key. Never reassign it to another learner.
     let prior: Option<bool> = sqlx::query_scalar(
-        "SELECT student_id=$3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8
+        "SELECT student_id=$3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8 AND speech_provider=$9
          FROM speaking_reviews WHERE file_id=$1 AND course_id=$2",
     )
     .bind(new.file_id)
@@ -80,6 +91,7 @@ pub(super) async fn create(
     .bind(DbJson(&new.questions))
     .bind(new.permission_requested)
     .bind(mode)
+    .bind(provider)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -92,6 +104,12 @@ pub(super) async fn create(
     }
     if (new.permission_requested || mode == "private") && state.transcriber.is_none() {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    if !matches!(provider, "Groq" | "OpenAI")
+        || ((new.permission_requested || mode == "private")
+            && state.speech_provider() != Some(provider))
+    {
+        return Err(StatusCode::CONFLICT);
     }
     assignments::files::link(&mut tx, user.id, course, None, Some(new.file_id)).await?;
     let (name, size): (String, i64) =
@@ -107,10 +125,10 @@ pub(super) async fn create(
     }
     sqlx::query(
         "INSERT INTO speaking_reviews(file_id,course_id,teacher_id,student_id,
-        title,part,questions,permission_requested,ai_mode,ai_status,ai_authorized_at,draft_started_at,ai_tries)
+        title,part,questions,permission_requested,ai_mode,ai_status,ai_authorized_at,draft_started_at,ai_tries,speech_provider)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
             CASE WHEN $9='private' THEN now() END,CASE WHEN $9='private' THEN now() END,
-            CASE WHEN $9='private' THEN 1 ELSE 0 END)",
+            CASE WHEN $9='private' THEN 1 ELSE 0 END,$11)",
     )
     .bind(new.file_id)
     .bind(course)
@@ -122,6 +140,7 @@ pub(super) async fn create(
     .bind(new.permission_requested)
     .bind(mode)
     .bind(status)
+    .bind(provider)
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -148,7 +167,7 @@ pub(super) async fn list(
          'part',r.part,'requested',r.permission_requested,'allowed',r.allow_transcription,
          'ai_status',CASE WHEN r.teacher_id=$2 THEN CASE WHEN r.ai_status='working'
              AND r.draft_started_at<now()-interval '4 minutes' THEN 'failed' ELSE r.ai_status END END,
-         'ai_mode',r.ai_mode,'returned',r.released IS NOT NULL)
+         'ai_mode',r.ai_mode,'speech_provider',r.speech_provider,'returned',r.released IS NOT NULL)
          FROM speaking_reviews r JOIN app_users u ON u.id=r.student_id
          JOIN enrollments e USING(course_id,student_id)
          WHERE r.course_id=$1 AND e.status='active' AND u.is_active
@@ -162,7 +181,7 @@ pub(super) async fn list(
     .await
     .map_err(database_error)?;
     Ok(Json(
-        json!({"items":items,"enabled":state.transcriber.is_some()}),
+        json!({"items":items,"enabled":state.transcriber.is_some(),"speech_provider":state.speech_provider()}),
     ))
 }
 
@@ -175,7 +194,7 @@ pub(super) async fn detail(
     let data: Value = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',r.file_id,'student',u.display_name,'title',r.title,
          'part',r.part,'questions',r.questions,'requested',r.permission_requested,'allowed',r.allow_transcription,
-         'consent_version',r.consent_version,'released',r.released,'ai_mode',r.ai_mode,
+         'consent_version',r.consent_version,'released',r.released,'ai_mode',r.ai_mode,'speech_provider',r.speech_provider,
          'ai_status',CASE WHEN r.teacher_id=$3 THEN CASE WHEN r.ai_status='working'
              AND r.draft_started_at<now()-interval '4 minutes' THEN 'failed' ELSE r.ai_status END END,
          'generation',CASE WHEN r.teacher_id=$3 THEN r.draft_generation END,
@@ -205,6 +224,7 @@ pub(super) struct Consent {
     allow: bool,
     #[serde(default)]
     feedback: bool,
+    speech_provider: Option<String>,
 }
 
 pub(super) async fn consent(
@@ -226,7 +246,7 @@ pub(super) async fn consent(
          draft_started_at=CASE WHEN ai_status='waiting' AND $4 THEN now() END
          WHERE course_id=$1 AND file_id=$2 AND student_id=$3 AND permission_requested
          AND consent_version=$5 AND released IS NULL AND ai_status<>'cancelled'
-         AND allow_transcription<>$4 AND (NOT $4 OR (ai_mode='request')=$6)
+         AND allow_transcription<>$4 AND (NOT $4 OR ((ai_mode='request')=$6 AND speech_provider=$7 AND speech_provider=$8))
          RETURNING draft_generation,ai_status='working'",
     )
     .bind(course)
@@ -235,6 +255,8 @@ pub(super) async fn consent(
     .bind(input.allow)
     .bind(input.version)
     .bind(input.feedback)
+    .bind(input.speech_provider.as_deref().unwrap_or("OpenAI"))
+    .bind(state.speech_provider())
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?
@@ -278,13 +300,14 @@ pub(super) async fn preview_action(
          WHERE course_id=$1 AND file_id=$2 AND released IS NULL AND content IS NULL
            AND draft_generation=$4 AND ai_status IN ('waiting','working','failed')
            AND (NOT $3 OR ((ai_status='failed' OR draft_started_at<now()-interval '4 minutes')
-                AND ai_tries<3 AND (ai_mode='private' OR allow_transcription)))
+                AND speech_provider=$5 AND ai_tries<3 AND (ai_mode='private' OR allow_transcription)))
          RETURNING draft_generation",
     )
     .bind(course)
     .bind(id)
     .bind(action.retry)
     .bind(action.generation)
+    .bind(state.speech_provider())
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?

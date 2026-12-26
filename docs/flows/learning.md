@@ -147,13 +147,13 @@ flowchart TD
 ```mermaid
 flowchart TD
     A["Select student and exercise, check recording and confirm storage permission"] --> B{"How should the review start?"}
-    B -->|OpenAI with prior permission| C["Confirm authorization and save private preview"]
+    B -->|AI with prior permission| C["Confirm authorization and save private preview"]
     B -->|Ask first| D["Share the recording and questions with the selected student"]
     B -->|Manual or no key| M["Teacher transcribes and writes feedback"]
     D --> E{"Student allows transcription and feedback?"}
     E -->|Waiting| W["Wait or continue manually"]
     W -->|Continue manually| M
-    E -->|Yes| F["OpenAI drafts answers, notes, four comments and a practice goal"]
+    E -->|Yes| F["Provider drafts answers, notes, four comments and a practice goal"]
     C --> F
     F -->|Failed or withdrawn| R{"Retry permitted and requested?"}
     R -->|Yes| F

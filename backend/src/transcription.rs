@@ -4,11 +4,42 @@ use reqwest::{Client, multipart};
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
-const ENDPOINT: &str = "https://api.openai.com/v1";
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Service {
+    Groq,
+    OpenAI,
+}
+
+impl Service {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Groq => "Groq",
+            Self::OpenAI => "OpenAI",
+        }
+    }
+
+    fn select(value: &str, groq_configured: bool) -> Result<Self, &'static str> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "groq" => Ok(Self::Groq),
+            "openai" => Ok(Self::OpenAI),
+            "" if groq_configured => Ok(Self::Groq),
+            "" => Ok(Self::OpenAI),
+            _ => Err("SPEAKING_PROVIDER must be groq or openai"),
+        }
+    }
+}
+
+impl AppState {
+    pub(super) fn speech_provider(&self) -> Option<&'static str> {
+        self.transcriber.as_ref().map(|p| p.service.name())
+    }
+}
+
 const UNAVAILABLE: StatusCode = StatusCode::SERVICE_UNAVAILABLE;
 
 #[derive(Clone)]
 pub(super) struct Provider {
+    pub(super) service: Service,
     client: Client,
     endpoint: String,
     key: Arc<str>,
@@ -21,16 +52,26 @@ struct Draft {
 }
 
 impl Provider {
-    pub(super) fn from_env() -> Result<Option<Self>, reqwest::Error> {
-        let key = std::env::var("OPENAI_API_KEY").unwrap_or_default();
+    pub(super) fn from_env() -> Result<Option<Self>, Box<dyn std::error::Error>> {
+        let groq = std::env::var("GROQ_API_KEY").unwrap_or_default();
+        let selection = std::env::var("SPEAKING_PROVIDER").unwrap_or_default();
+        let service = Service::select(&selection, !groq.trim().is_empty())?;
+        let (endpoint, key) = match service {
+            Service::Groq => ("https://api.groq.com/openai/v1", groq),
+            Service::OpenAI => (
+                "https://api.openai.com/v1",
+                std::env::var("OPENAI_API_KEY").unwrap_or_default(),
+            ),
+        };
         if key.trim().is_empty() {
             return Ok(None);
         }
-        Self::new(ENDPOINT, key.trim()).map(Some)
+        Ok(Some(Self::new(service, endpoint, key.trim())?))
     }
 
-    fn new(endpoint: &str, key: &str) -> Result<Self, reqwest::Error> {
+    fn new(service: Service, endpoint: &str, key: &str) -> Result<Self, reqwest::Error> {
         Ok(Self {
+            service,
             client: Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(Duration::from_secs(90))
@@ -43,17 +84,30 @@ impl Provider {
 
     #[cfg(test)]
     pub(super) fn local(addr: SocketAddr) -> Self {
-        Self::new(&format!("http://{addr}/v1"), "test-key").unwrap()
+        Self::local_for(addr, Service::OpenAI)
+    }
+
+    #[cfg(test)]
+    pub(super) fn local_for(addr: SocketAddr, service: Service) -> Self {
+        Self::new(service, &format!("http://{addr}/v1"), "test-key").unwrap()
     }
 
     pub(super) fn preview_request(&self) -> reqwest::RequestBuilder {
+        let path = match self.service {
+            Service::Groq => "chat/completions",
+            Service::OpenAI => "responses",
+        };
         self.client
-            .post(format!("{}/responses", self.endpoint))
+            .post(format!("{}/{path}", self.endpoint))
             .bearer_auth(&*self.key)
             .timeout(Duration::from_secs(150))
     }
 
-    async fn transcribe(&self, audio: Vec<u8>, filename: &str) -> Result<String, StatusCode> {
+    pub(super) async fn transcribe(
+        &self,
+        audio: Vec<u8>,
+        filename: &str,
+    ) -> Result<String, StatusCode> {
         let ext = filename
             .rsplit_once('.')
             .ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?
@@ -71,9 +125,14 @@ impl Provider {
             .file_name(format!("recording.{ext}"))
             .mime_str(mime)
             .map_err(|_| UNAVAILABLE)?;
-        let form = multipart::Form::new()
-            .text("model", "gpt-transcribe")
-            .part("file", part);
+        let form = multipart::Form::new().part("file", part);
+        let form = match self.service {
+            Service::Groq => form
+                .text("model", "whisper-large-v3-turbo")
+                .text("language", "en")
+                .text("response_format", "json"),
+            Service::OpenAI => form.text("model", "gpt-transcribe"),
+        };
         let result = self
             .client
             .post(format!("{}/audio/transcriptions", self.endpoint))
@@ -99,6 +158,7 @@ impl Provider {
 
 #[derive(FromRow)]
 struct Source {
+    speech_provider: String,
     object_key: String,
     filename: String,
     size_bytes: i64,
@@ -124,7 +184,7 @@ impl Attempt {
         let mut tx = courses::access(pool, user, self.course, true, false).await?;
         let source = if let Some(assignment) = self.assignment {
             sqlx::query_as(
-                "SELECT f.object_key,f.filename,f.size_bytes,t.draft_transcript,
+                "SELECT f.object_key,f.filename,f.size_bytes,t.speech_provider,t.draft_transcript,
                     t.draft_generation,e.version AS enrollment_version,
                     COALESCE(t.draft_started_at>clock_timestamp()-INTERVAL '3 minutes',false) AS busy
                  FROM assignment_attempts t JOIN assignments a ON a.id=t.assignment_id
@@ -142,7 +202,7 @@ impl Attempt {
             .await
         } else {
             sqlx::query_as(
-                "SELECT f.object_key,f.filename,f.size_bytes,r.draft_transcript,
+                "SELECT f.object_key,f.filename,f.size_bytes,r.speech_provider,r.draft_transcript,
                     r.draft_generation,e.version AS enrollment_version,
                     COALESCE(r.draft_started_at>clock_timestamp()-INTERVAL '3 minutes',false) AS busy
                  FROM speaking_reviews r JOIN assignment_files f ON f.id=r.file_id
@@ -175,6 +235,9 @@ impl Attempt {
             return Err(StatusCode::CONFLICT);
         }
         let provider = state.transcriber.as_ref().ok_or(UNAVAILABLE)?;
+        if source.speech_provider != provider.service.name() {
+            return Err(UNAVAILABLE);
+        }
         let _slot = provider.slots.try_acquire().map_err(|_| UNAVAILABLE)?;
         // Commit a recoverable reservation before object storage and external I/O.
         let reserve = if self.assignment.is_some() {
@@ -284,4 +347,13 @@ pub(super) async fn generate_review(
     )
     .await
     .map_err(|_| UNAVAILABLE)?
+}
+
+#[test]
+fn explicit_selection_never_falls_back_to_another_service() {
+    assert_eq!(Service::select("", true), Ok(Service::Groq));
+    assert_eq!(Service::select("", false), Ok(Service::OpenAI));
+    assert_eq!(Service::select("openai", true), Ok(Service::OpenAI));
+    assert_eq!(Service::select("Groq", false), Ok(Service::Groq));
+    assert!(Service::select("unknown", true).is_err());
 }

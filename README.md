@@ -379,23 +379,34 @@ Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignmen
 
 **On staging** · [Step 23A](deploy/render.md#staging-results-for-pr-51) supports **Save private review** for manual work. With a configured provider, **Save and request permission** lets the student allow transcription. Reopen the review, choose **Generate draft**, select a passage and use **Copy to question**. Earlier permissions cover transcription alone.
 
-**Step 23B · local development** adds editable, private OpenAI previews for new teacher uploads. Open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. Both roles can also open **Speaking** in a course.
+**Step 23B · [PR #52](https://github.com/nglphucvinh/english-teaching-platform/pull/52)** adds editable, private Groq or OpenAI previews for new teacher uploads. Open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. Both roles can also open **Speaking** in a course.
 
 1. Choose **New speaking review**, an enrolled student, a title and Part 1, 2, 3 or Full mock. Enter up to 30 questions or cues, one per line. Check the recording and confirm permission to store and share it with that student. The student and exercise are fixed on save.
-2. With OpenAI configured, **OpenAI · Private preview** is selected by default. Confirm separately that the student authorized sending this recording and exercise to OpenAI for transcription and feedback. Choose **Save private preview**. Processing starts immediately. You can leave and reopen the review.
+2. With Groq configured, **Groq · Private preview** is selected by default. Confirm separately that the student authorized sending this recording and exercise to the named provider for transcription and feedback. Choose **Save private preview**. Processing starts immediately. You can leave and reopen the review.
 3. Listen and correct the transcript and notes under each question. Use **Load recording → Mark current time** to set a playback point. Check and edit the overall practice goal and the four comments on fluency and coherence, lexical resource, grammatical range and accuracy, and pronunciation. Check the audio especially carefully for unclear words, pauses and speaker changes.
-4. Optionally enter all four scores in the [Speaking rubric](#how-practice-estimates-work) and approve a practice estimate. For a short sample, give feedback alone. Choose separately whether to share the transcript. OpenAI does not set scores.
+4. Optionally enter all four scores in the [Speaking rubric](#how-practice-estimates-work) and approve a practice estimate. For a short sample, give feedback alone. Choose separately whether to share the transcript. The teacher sets all scores.
 5. Wait for **Last saved** and confirm you checked the generated draft against the recording. Edits or a reload require a fresh check. **Preview feedback** shows the student copy. **Return feedback** is final, clears private drafts and leaves course grades unchanged. The student can replay the recording and read the reviewed feedback under **Speaking**.
 
-If permission is pending, select **OpenAI · Ask the student first** and **Save and request permission**. The selected student can hear the recording and see the questions. **Allow transcription and feedback** starts the private draft. Withdrawal blocks further requests and discards a pending response. Audio already sent cannot be recalled.
+If permission is pending, select **Ask the student first** under the named provider and **Save and request permission**. The selected student can hear the recording and see the questions. **Allow transcription and feedback** starts the private draft. Withdrawal blocks further requests and discards a pending response. Audio already sent cannot be recalled.
 
-**Manual review** works without OpenAI. If processing fails, use **Check status**, **Retry preview** or **Continue manually**. Switching to manual work discards late results. Reopening or repeating a save reuses the same review. Explicit retries may incur another charge.
+**Manual review** works with both providers disabled. If processing fails, use **Check status**, **Retry preview** or **Continue manually**. Switching to manual work discards late results. Reopening or repeating a save reuses the same review. Explicit retries may incur another charge.
 
 ### Transcriber API and deployment
 
-Deploy all API replicas with [migration 0027](backend/migrations/0027_speaking_reviews.sql) and [migration 0028](backend/migrations/0028_speaking_previews.sql) before the Step 23B frontend. Set `OPENAI_API_KEY` only on the backend, with access to [gpt-6.3-astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra). An existing homework key also enables this option. Check permissions, budget and billing alerts before deployment. An empty key keeps new reviews manual.
+Deploy all API replicas through [migration 0029](backend/migrations/0029_speaking_provider.sql) before the new frontend. This includes [teacher reviews](backend/migrations/0027_speaking_reviews.sql) and [preview jobs](backend/migrations/0028_speaking_previews.sql). Configure secrets on the backend only. For Render, select the API service and open **Environment**.
 
-Use one WAV, MP3, WebM or M4A file up to 24 MB. Keep OpenAI inputs within the [20-minute audio limit](https://developers.openai.com/api/docs/guides/audio-understanding). The API sends the audio, Speaking part and questions together in one Responses request with `store: false`. The recording and questions may identify people. Remove unrelated voices and identifying details. The API omits account and course fields and the original filename. Two concurrent calls per replica are shared with transcription. Each review allows three attempts total. After an interrupted job, check again after four minutes.
+| Backend setting | Purpose |
+| --- | --- |
+| `SPEAKING_PROVIDER=groq` | Use `GROQ_API_KEY` from [Groq Console](https://console.groq.com/keys) for both transcription and feedback. |
+| `SPEAKING_PROVIDER=openai` | Use `OPENAI_API_KEY` for both steps. |
+| Unset selector | Prefer a configured Groq key, otherwise use the OpenAI key. With no keys, work manually. |
+
+Restart the API after changing settings. An explicit selection with a missing key leaves generation disabled. There is no automatic failover. Each permission is tied to the provider shown when requested. A provider change preserves existing drafts and prevents sending earlier recordings to a different provider. Finish existing reviews manually or switch back to the original provider.
+
+- **Groq** sends the recording to [Whisper Large V3 Turbo](https://console.groq.com/docs/speech-to-text) with English selected. The backend keeps the original transcript private and sends only the transcript, part and questions to [GPT-OSS 20B on Groq](https://console.groq.com/docs/structured-outputs) for feedback. The `openai/` model prefix identifies the model publisher. Both calls go to Groq. Teachers should check answer boundaries, pacing and pronunciation by listening. Pronunciation feedback is a practice suggestion. If feedback fails after transcription, retry using the saved transcript or continue manually and copy selections into the answers.
+- **OpenAI** sends audio, part and questions together to [gpt-6.3-astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) in a Responses request with `store: false`. Observe the [20-minute audio limit](https://developers.openai.com/api/docs/guides/audio-understanding).
+
+Use one WAV, MP3, WebM or M4A file up to 24 MB. Recordings, transcripts and questions may identify people. Remove unrelated voices and identifying details. The API omits account and course fields and the original filename. Two concurrent jobs per replica are shared with homework transcription. Each review allows three attempts total. After an interrupted job, check again after four minutes. Check provider access, budget and billing alerts before classroom use.
 
 Use synthetic data on staging. Include review records and private audio in backups. Unfinished reviews persist outside the 30-day work draft cleanup. Decide retention and deletion before production.
 
@@ -404,9 +415,9 @@ All routes require bearer authentication under `/api/courses/{course}`.
 | Method and path | Purpose |
 | --- | --- |
 | `POST /assignment-files?speaking=true` | Stage a teacher recording using the private upload headers and a unique retry key. |
-| `POST /transcriber` | Save `file_id`, `student_id`, `title`, `part` (string 1, 2, 3 or mock), `questions` and `storage_confirmed: true`. Set `ai_mode` to `private` with `openai_permission: true`, `request` with `permission_requested: true` or `manual`. Send false for unused permission flags. Reuse the file ID for retries. |
+| `POST /transcriber` | Save `file_id`, `student_id`, `title`, `part` (string 1, 2, 3 or mock), `questions` and `storage_confirmed: true`. Echo the advertised `speech_provider` (`Groq` or `OpenAI`). Set `ai_mode` to `private` with `provider_permission: true`, `request` with `permission_requested: true` or `manual`. Send false for unused permission flags. Reuse the file ID for retries. |
 | `GET /transcriber` and `GET /transcriber/{id}` | List or open accessible reviews. Students see their own requests and returned results only. |
-| `PUT /transcriber/{id}/consent` | Send `allow` and the consent `version`. Combined permission requires `feedback: true`. |
+| `PUT /transcriber/{id}/consent` | Send `allow`, `speech_provider` and the consent `version`. Combined permission requires `feedback: true`. |
 | `POST /transcriber/{id}/preview` | Send the current `generation` and `retry` (true to retry, false to continue manually). |
 | `POST /transcriber/{id}/transcript` | Generate or reuse a legacy transcript after transcription-only opt-in. |
 | `GET` and `PUT /drafts/transcriber/{id}` | Restore or save a versioned teacher draft with answers, timestamps, criterion comments, overall feedback and optional rubric. |
@@ -418,13 +429,13 @@ For a recording collected by a teacher outside homework, see [Speaking Transcrib
 
 1. In an active course, open **Assignments → New assignment**. Check **Speaking homework (audio required)**, select the class or an individual student, add instructions and a deadline, then assign the work.
 2. Students can **Record audio** for up to ten minutes in a supported browser on localhost or HTTPS, or upload a WAV, MP3, WebM or M4A recording up to 24 MB (24,000,000 bytes). Preview before submitting. Use **Remove recording** to replace it. Closing the form discards unsent recordings. Microphone permission is optional for file uploads.
-3. When the backend has a transcription key, the student can opt in to sending the recording to OpenAI. This choice starts unchecked on every attempt. Submission only saves the recording to private assignment storage. Use **Load recording** for playback.
+3. When the backend has a transcription key, the student can opt in to sending the recording to the named provider. This choice starts unchecked on every attempt. Submission only saves the recording to private assignment storage. Use **Load recording** for playback.
 4. The course teacher can listen and type a transcript manually. For an opted-in submission, **Generate draft** requests a private transcript. Compare it with the recording and correct it. Check **I reviewed this transcript** to include it with final feedback. Editing the text clears the checkbox. The student receives only the transcript explicitly returned by the teacher. Returning feedback discards the draft. Transcript edits autosave privately. Reconfirm sharing after reopening.
 5. Scores and correction requests remain teacher decisions. A requested correction opens a new attempt with its own audio and consent. Earlier feedback and approved transcripts remain in the submission history.
 
 ### Speaking API and deployment
 
-Deploy the backend first to apply `0018_speaking_homework.sql` after migration 0017. Existing assignments retain their original behavior. Deploy the frontend after upgrading all API replicas. Keep `OPENAI_API_KEY` in backend secrets only. Leaving it unset or empty keeps recording, playback and manual feedback available. Use a dedicated project with usage alerts before enabling paid transcription. See the [OpenAI API quickstart](https://developers.openai.com/api/docs/quickstart) and [file transcription guide](https://developers.openai.com/api/docs/guides/speech-to-text).
+Deploy the backend first to apply `0018_speaking_homework.sql` after migration 0017. Existing assignments retain their original behavior. Deploy the frontend after upgrading all API replicas. Follow the [backend provider settings](#transcriber-api-and-deployment) for migration 0029. Send the advertised `speech_provider` with each opt-in. Keep API keys in backend secrets only.
 
 The following endpoints extend the [assignment API](#assignments-and-feedback) under `/api/courses/{course_id}`.
 
@@ -437,7 +448,7 @@ The following endpoints extend the [assignment API](#assignments-and-feedback) u
 | `GET /assignments/{id}/attempts` | The teacher can retrieve `draft_transcript` before review. Students see only their own returned `transcript`. |
 | `PATCH /assignments/{id}/attempts/{attempt_id}` | Include optional teacher-reviewed `transcript` (up to 50,000 characters) with the usual feedback, score and correction decision. |
 
-The API sends audio under a generic filename to the OpenAI transcription endpoint with `gpt-transcribe`. Spoken content and embedded file metadata may still identify the speaker. A replica allows two simultaneous transcription requests. Provider requests time out after 90 seconds. Failed requests can be retried, and interrupted reservations expire after three minutes. A provider request may incur charges even if its response is lost. Refresh to check for a saved draft before retrying.
+The API sends audio under a generic filename to the chosen transcription endpoint with `whisper-large-v3-turbo` on Groq or `gpt-transcribe` on OpenAI. Spoken content and embedded file metadata may still identify the speaker. A replica allows two simultaneous transcription requests. Provider requests time out after 90 seconds. Failed requests can be retried, and interrupted reservations expire after three minutes. A provider request may incur charges even if its response is lost. Refresh to check for a saved draft before retrying.
 
 Submitted audio follows assignment retention in private storage. Drafts and approved text are in PostgreSQL. Unlinked uploads expire after an hour. Submitted recordings and returned transcripts have no automatic deletion schedule. Set retention, deletion and backup policies before production use.
 

@@ -31,6 +31,8 @@ struct Item {
     allowed: bool,
     #[serde(default)]
     ai_mode: String,
+    #[serde(default)]
+    speech_provider: SpeechProvider,
     ai_status: Option<String>,
     #[serde(default)]
     returned: bool,
@@ -40,7 +42,7 @@ impl Item {
         if self.returned {
             "Feedback returned"
         } else if self.ai_status.as_deref() == Some("working") {
-            "Preparing OpenAI preview"
+            "Preparing private preview"
         } else if self.ai_status.as_deref() == Some("ready") {
             "Private preview ready"
         } else if self.ai_status.as_deref() == Some("failed") {
@@ -48,7 +50,7 @@ impl Item {
         } else if self.ai_status.as_deref() == Some("cancelled") {
             "Manual review"
         } else if self.allowed && self.ai_mode == "request" {
-            "OpenAI permission granted"
+            "Processing permission granted"
         } else if self.allowed {
             "Transcription allowed"
         } else if self.requested {
@@ -69,7 +71,7 @@ impl Item {
 #[derive(Clone, Deserialize)]
 struct Index {
     items: Vec<Item>,
-    enabled: bool,
+    speech_provider: Option<SpeechProvider>,
 }
 #[derive(Clone, Default, Deserialize, Serialize)]
 struct Answer {
@@ -113,7 +115,7 @@ struct Desk {
     course: i64,
     teacher: bool,
     active: bool,
-    enabled: StoredValue<bool>,
+    provider: StoredValue<Option<SpeechProvider>>,
     page: RwSignal<Option<Screen>>,
     busy: RwSignal<bool>,
     error: RwSignal<&'static str>,
@@ -157,7 +159,7 @@ impl Desk {
                         .send::<Index>(Request::get(&self.url()), None)
                         .await?;
                     if !self.busy.is_disposed() {
-                        self.enabled.set_value(data.enabled)
+                        self.provider.set_value(data.speech_provider)
                     }
                     Ok(Screen::List(data.items))
                 }
@@ -183,7 +185,7 @@ pub(crate) fn Reviews(api: Api, course: i64, teacher: bool, active: bool) -> imp
         course,
         teacher,
         active,
-        enabled: StoredValue::new(false),
+        provider: StoredValue::new(None),
         page: RwSignal::new(None),
         busy: RwSignal::new(false),
         error: RwSignal::new(""),
@@ -255,7 +257,9 @@ fn Upload(desk: Desk) -> impl IntoView {
     let part = RwSignal::new("1".to_owned());
     let prompts = RwSignal::new(Vec::<String>::new());
     let file = Attachment::new();
-    let mode = RwSignal::new(if desk.enabled.get_value() {
+    let provider = desk.provider.get_value().unwrap_or_default();
+    let name = provider.name();
+    let mode = RwSignal::new(if desk.provider.get_value().is_some() {
         "private"
     } else {
         "manual"
@@ -282,7 +286,7 @@ fn Upload(desk: Desk) -> impl IntoView {
         e.prevent_default();
         let data = json!({"student_id":student.get_untracked(),"title":title.get_untracked().trim(),"part":part.get_untracked(),
             "questions":prompts.get_untracked(),"permission_requested":mode.get_untracked()=="request","storage_confirmed":confirmed.get_untracked(),
-            "ai_mode":mode.get_untracked(),"openai_permission":mode.get_untracked()=="private"&&permission.get_untracked()});
+            "ai_mode":mode.get_untracked(),"speech_provider":provider,"provider_permission":mode.get_untracked()=="private"&&permission.get_untracked()});
         desk.load(None, Some((Request::post(&desk.url()), data, Some(file))))
     };
     let ready = move || {
@@ -320,30 +324,30 @@ fn Upload(desk: Desk) -> impl IntoView {
                 </div>
                 <label class="toggle"><input type="checkbox" prop:checked=move||confirmed.get() on:change=move|e|confirmed.set(event_target_checked(&e)) />
                     "I have permission to store this student’s recording and share it with the selected student."</label>
-                {if desk.enabled.get_value(){
+                {if desk.provider.get_value().is_some(){
                     view!{<div class="voice-card voice-mode">
                         <label>"Prepare feedback"<select aria-label="Prepare feedback" on:change=move|e|{
                             permission.set(false);
                             mode.set(match event_target_value(&e).as_str(){"private"=>"private","request"=>"request",_=>"manual"});
                         }>
-                            <option value="private">"OpenAI · Private preview"</option>
-                            <option value="request">"OpenAI · Ask the student first"</option>
+                            <option value="private">{format!("{name} · Private preview")}</option>
+                            <option value="request">{format!("{name} · Ask the student first")}</option>
                             <option value="manual">"Manual review"</option>
                         </select></label>
                         <Show when=move||mode.get()!="manual">
-                            <small>"OpenAI receives the recording and questions to draft a transcript and feedback on all four Speaking criteria. Usage may incur charges. You review the results before sharing."</small>
+                            <small>{provider.preview_info()}" Usage may incur charges. You review the results before sharing."</small>
                         </Show>
                         <Show when=move||mode.get()=="private">
                             <label class="toggle"><input type="checkbox" prop:checked=move||permission.get() on:change=move|e|permission.set(event_target_checked(&e)) />
-                                "The student has given permission to send this recording and exercise to OpenAI for transcription and feedback."</label>
+                                {format!("The student has given permission to send this recording and exercise to {name} for transcription and feedback.")}</label>
                             <small>"Saving starts processing immediately. This preview stays private."</small>
                         </Show>
                         <Show when=move||mode.get()=="request">
                             <small>"The student sees the recording and questions now. Processing starts only when they agree. The draft stays private."</small>
                         </Show>
-                        <Show when=move||mode.get()=="manual"><small>"No recording or questions will be sent to OpenAI."</small></Show>
+                        <Show when=move||mode.get()=="manual"><small>"No recording or questions will be sent to an AI provider."</small></Show>
                     </div>}.into_any()
-                }else{view!{<small>"OpenAI is off. You can type the transcript and review the recording manually."</small>}.into_any()}}
+                }else{view!{<small>"Automatic transcription is off. You can type the transcript and review the recording manually."</small>}.into_any()}}
                 <button class="primary-button" disabled=move||!ready()>{move||match mode.get(){
                     "private"=>"Save private preview","request"=>"Save and request permission",_=>"Save private review"
                 }}</button>
@@ -368,6 +372,9 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
     let allowed = detail.item.allowed;
     let requested = detail.item.requested;
     let version = detail.consent_version;
+    let provider = detail.item.speech_provider;
+    let name = provider.name();
+    let available = desk.provider.get_value() == Some(provider);
     let combined = detail.item.ai_mode == "request";
     let pending = matches!(
         detail.item.ai_status.as_deref(),
@@ -376,17 +383,22 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
     let permission = move |_| {
         let text = if allowed {
             "Withdraw permission for future requests? This cannot undo a request already sent."
+                .to_owned()
         } else if combined {
-            "Send your recording and exercise questions to OpenAI for a transcript and feedback now? Your voice and spoken details may identify you."
+            format!(
+                "Send your recording and exercise questions to {name} for a transcript and feedback now? Your voice and spoken details may identify you."
+            )
         } else {
-            "Allow this recording to be sent to OpenAI for transcription? Your voice and spoken details may identify you."
+            format!(
+                "Allow this recording to be sent to {name} for transcription? Your voice and spoken details may identify you."
+            )
         };
-        if window().confirm_with_message(text).unwrap_or(false) {
+        if window().confirm_with_message(&text).unwrap_or(false) {
             desk.load(
                 None,
                 Some((
                     Request::put(&format!("{}/{id}/consent", desk.url())),
-                    json!({"version":version,"allow":!allowed,"feedback":combined}),
+                    json!({"version":version,"allow":!allowed,"feedback":combined,"speech_provider":provider}),
                     None,
                 )),
             );
@@ -397,7 +409,7 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
         <h3>{detail.item.title.clone()}</h3>
         <speaking::Playback api=desk.api course=desk.course id=id attempt=0 node=audio />
         {if let Some(result)=detail.released{
-            view!{<Summary questions=detail.questions result=result audio=audio />}.into_any()
+            view!{<Summary questions=detail.questions result=result audio=audio provider=provider />}.into_any()
         }else if desk.teacher&&desk.active&&pending{
             view!{<Pending desk=desk detail=detail />}.into_any()
         }else if desk.teacher&&desk.active{
@@ -407,8 +419,9 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
                 <ol>{detail.questions.into_iter().map(|q|view!{<li>{q}</li>}).collect_view()}</ol>
                 {(!desk.teacher&&desk.active&&requested&&!detail.cancelled).then(||view!{
                     <article class="voice-card">
-                        <h3>{if allowed{"Permission granted"}else{"Optional OpenAI assistance"}}</h3>
-                        <p>{if combined{"Allow OpenAI to process this recording and the exercise questions for a transcript and feedback on the four Speaking criteria. Processing starts as soon as you agree."}else{"Your teacher can send this recording to OpenAI for a draft transcript only with your permission."}}</p>
+                        <h3>{if allowed{"Permission granted"}else{"Optional AI assistance"}}</h3>
+                        <p>{if combined{format!("{} Processing starts as soon as you agree.",provider.preview_info())}else{format!("Your teacher can send this recording to {name} for a draft transcript only with your permission.")}}</p>
+                        {(!available).then(||view!{<p>{format!("{name} is unavailable. Your teacher can continue manually.")}</p>})}
                         <p>"Your teacher can still review the recording manually. Withdrawal stops future requests and cannot undo audio already sent."</p>
                         <button class="secondary-button" disabled=move||desk.busy.get() on:click=permission>
                             {if allowed{"Withdraw permission"}else if combined{"Allow transcription and feedback"}else{"Allow transcription"}}
@@ -427,7 +440,8 @@ fn Pending(desk: Desk, detail: Detail) -> impl IntoView {
     let generation = detail.generation;
     let waiting = detail.item.ai_status.as_deref() == Some("waiting");
     let failed = detail.item.ai_status.as_deref() == Some("failed");
-    let retry = failed && detail.can_retry && desk.enabled.get_value();
+    let provider = detail.item.speech_provider;
+    let retry = failed && detail.can_retry && desk.provider.get_value() == Some(provider);
     let stopped = RwSignal::new(false);
     // Keep the playback control mounted while waiting. Stop polling on navigation.
     if !failed {
@@ -467,9 +481,9 @@ fn Pending(desk: Desk, detail: Detail) -> impl IntoView {
     }
     let change = move |retry: bool| {
         let text = if retry {
-            "Retry the OpenAI preview? This may incur a charge."
+            "Retry the private preview? This may incur a charge."
         } else {
-            "Continue manually? Any pending OpenAI response will be discarded. Audio already sent cannot be recalled."
+            "Continue manually? Any pending AI response will be discarded. Audio already sent cannot be recalled."
         };
         if window().confirm_with_message(text).unwrap_or(false) {
             desk.load(
@@ -484,10 +498,10 @@ fn Pending(desk: Desk, detail: Detail) -> impl IntoView {
     };
     view! {
         <article class="voice-card voice-mode">
-            <h4 role="status">{if waiting{"Waiting for student permission"}else if failed{"OpenAI preview unavailable"}else{"Preparing your private preview…"}}</h4>
+            <h4 role="status">{if waiting{"Waiting for student permission"}else if failed{"Private preview unavailable"}else{"Preparing your private preview…"}}</h4>
             <p>{if waiting{"The recording and questions are available to the student. Processing starts when they agree."}
                 else if failed{"Your recording is saved. Check permission and API availability, or continue with a manual review."}
-                else{"OpenAI is drafting the transcript and feedback for all four Speaking criteria. You can come back to this review later."}}</p>
+                else{provider.preview_info()}}</p>
             <Show when=move||stopped.get()><p>"Automatic updates paused. Check the latest status below."</p></Show>
             <div class="course-actions">
                 {retry.then(||view!{<button class="primary-button" disabled=move||desk.busy.get() on:click=move|_|change(true)>"Retry preview"</button>})}
@@ -499,7 +513,12 @@ fn Pending(desk: Desk, detail: Detail) -> impl IntoView {
 }
 
 #[component]
-fn Summary(questions: Vec<String>, result: ResultView, audio: Audio) -> impl IntoView {
+fn Summary(
+    provider: SpeechProvider,
+    questions: Vec<String>,
+    result: ResultView,
+    audio: Audio,
+) -> impl IntoView {
     view! {
         {questions.into_iter().zip(result.answers).enumerate().map(|(i,(q,a))|view!{
             <article class="voice-card">
@@ -509,7 +528,7 @@ fn Summary(questions: Vec<String>, result: ResultView, audio: Audio) -> impl Int
                 {(!a.note.trim().is_empty()).then(||view!{<p class="returned task-copy">{a.note}</p>})}
             </article>
         }).collect_view()}
-        {result.assisted.then(||view!{<small>"Prepared with OpenAI and reviewed by your teacher."</small>})}
+        {result.assisted.then(||view!{<small>{format!("Prepared with {} and reviewed by your teacher.",provider.name())}</small>})}
         {ielts_feedback::Rubric::Speaking.criteria().into_iter().zip(result.criteria).filter(|(_,v)|!v.trim().is_empty()).map(|(name,v)|view!{
             <article class="voice-card"><h4>{name}</h4><p class="task-copy">{v}</p></article>
         }).collect_view()}
@@ -520,6 +539,7 @@ fn Summary(questions: Vec<String>, result: ResultView, audio: Audio) -> impl Int
 
 #[component]
 fn Generated(
+    provider: SpeechProvider,
     desk: Desk,
     id: i64,
     allowed: bool,
@@ -533,9 +553,10 @@ fn Generated(
     let generate = move |_| {
         if desk.busy.get_untracked()
             || !window()
-                .confirm_with_message(
-                    "Send this recording to OpenAI for a private draft? This may incur a charge.",
-                )
+                .confirm_with_message(&format!(
+                    "Send this recording to {} for a private draft? This may incur a charge.",
+                    provider.name()
+                ))
                 .unwrap_or(false)
         {
             return;
@@ -615,14 +636,14 @@ fn Generated(
                 <button type="button" class="secondary-button" on:click=copy>"Copy to question"</button>
                 <span role="status">{move||status.get()}</span>
             </Show>
-            {if allowed&&desk.enabled.get_value(){
+            {if allowed&&desk.provider.get_value()==Some(provider){
                 view!{
                     <Show when=move||text.with(Option::is_none)>
                         <button type="button" class="secondary-button" disabled=move||desk.busy.get() on:click=generate>"Generate draft"</button>
                     </Show>
                 }.into_any()
             }else{
-                view!{<small>{if requested&&!allowed{"Waiting for student permission. Reopen this review to check. You can type the transcript now."}else{"Manual transcription · No audio will be sent to OpenAI."}}</small>}.into_any()
+                view!{<small>{if requested&&!allowed{"Waiting for student permission. Reopen this review to check. You can type the transcript now."}else{"Manual transcription · No audio will be sent for processing."}}</small>}.into_any()
             }}
         </div>
     }
@@ -633,6 +654,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
     let id = detail.item.id;
     let count = detail.questions.len();
     let assisted = detail.item.ai_status.as_deref() == Some("ready");
+    let provider = detail.item.speech_provider;
     let legacy = detail.item.ai_mode == "manual" && detail.item.requested;
     let criteria = RwSignal::new(<[String; 4]>::default());
     let reviewed = RwSignal::new(false);
@@ -710,12 +732,16 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
         <fieldset class="voice-editor account-form" disabled=move||desk.busy.get()||!draft.editable() hidden=move||preview.get()>
             {assisted.then(||view!{
                 <div class="voice-card voice-mode">
-                    <small class="eyebrow">"Private preview · OpenAI draft"</small>
+                    <small class="eyebrow">{format!("Private preview · {} draft",provider.name())}</small>
                     <h4>"Check the transcript and feedback"</h4>
                     <p>"Listen for recognition errors and edit the answers and comments below. Recheck all four criteria after changing a transcript. Only you can see this draft."</p>
                 </div>
             })}
-            {legacy.then(||view!{<Generated desk=desk id=id allowed=detail.item.allowed requested=detail.item.requested initial=detail.generated answers=answers share=share editor=editor />})}
+            {(assisted&&provider==SpeechProvider::Groq).then(||view!{
+                <p>"Groq feedback uses text only. Listen to confirm pace, pauses and pronunciation before sharing."</p>
+                <details><summary>"Original Whisper transcript"</summary><p class="task-copy">{detail.generated.clone().unwrap_or_default()}</p></details>
+            })}
+            {(legacy || (detail.cancelled && detail.generated.is_some())).then(||view!{<Generated provider=provider desk=desk id=id allowed=legacy&&detail.item.allowed requested=legacy initial=detail.generated answers=answers share=share editor=editor />})}
             {detail.questions.into_iter().enumerate().map(|(i,q)|{
                 let seconds=move||answers.with(|a|a[i].seconds);
                 let update_time=move|s|{invalidate();answers.update(|a|a[i].seconds=s)};
@@ -765,7 +791,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
         <Show when=move||preview.get()>
             <div class="voice-card">
                 <h3>"Student preview"</h3>
-                <Summary questions=prompts.get_value() result=summary() audio=audio />
+                <Summary provider=provider questions=prompts.get_value() result=summary() audio=audio />
                 <div class="course-actions">
                     <button class="secondary-button" disabled=move||desk.busy.get() on:click=move|_|preview.set(false)>"Edit review"</button>
                     <button class="primary-button" disabled=move||!ready() on:click=release>"Return feedback"</button>

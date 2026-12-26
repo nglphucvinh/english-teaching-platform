@@ -8,6 +8,14 @@ impl Class {
         self.make_review(request, "manual").await
     }
     async fn make_review(&self, request: bool, mode: &str) -> (String, String, String) {
+        self.make_with_provider(request, mode, "OpenAI").await
+    }
+    async fn make_with_provider(
+        &self,
+        request: bool,
+        mode: &str,
+        provider: &str,
+    ) -> (String, String, String) {
         let response = self
             .client
             .raw(
@@ -25,7 +33,7 @@ impl Class {
         let id: Value =
             serde_json::from_slice(&to_bytes(response.into_body(), 100).await.unwrap()).unwrap();
         let data = json!({"student_id":self.student_id,"permission_requested":request,"file_id":id,
-            "ai_mode":mode,"openai_permission":mode=="private","part":"1","questions":["Are you interested in fashion?","What clothes do you wear?"],"title":"Fashion","storage_confirmed":true});
+            "ai_mode":mode,"speech_provider":provider,"provider_permission":mode=="private","part":"1","questions":["Are you interested in fashion?","What clothes do you wear?"],"title":"Fashion","storage_confirmed":true});
         let mut bad = data.clone();
         bad["storage_confirmed"] = json!(false);
         self.client
@@ -33,7 +41,7 @@ impl Class {
             .await;
         if mode == "private" {
             let mut denied = data.clone();
-            denied["openai_permission"] = json!(false);
+            denied["provider_permission"] = json!(false);
             self.client
                 .call("POST", &self.reviews(), &self.teacher, denied, 422)
                 .await;
@@ -508,5 +516,112 @@ async fn cancelled_preview_cannot_overwrite_teacher_work(pool: PgPool) {
         "Private draft"
     );
     assert_eq!(saved["version"], 1);
+    server.abort();
+}
+
+#[sqlx::test]
+async fn groq_reuses_private_whisper_text_and_checks_provider_consent(pool: PgPool) {
+    use crate::transcription::Service;
+    let uploads = Arc::new(AtomicUsize::new(0));
+    let feedback = Arc::new(AtomicUsize::new(0));
+    let count = uploads.clone();
+    let attempts = feedback.clone();
+    let app = Router::new()
+        .route("/v1/audio/transcriptions",post(move |headers:HeaderMap,body:Bytes|async move{
+            assert_eq!(headers["authorization"],"Bearer test-key");
+            let body = String::from_utf8(body.to_vec()).unwrap();
+            assert!(body.contains("whisper-large-v3-turbo") && body.contains("recording.wav"));
+            assert!(!body.contains("name.wav") && !body.contains("interested in fashion"));
+            count.fetch_add(1,Ordering::SeqCst);
+            Json(json!({"text":"A little. I wear jeans."}))
+        }))
+        .route("/v1/chat/completions",post(move |headers:HeaderMap, Json(body):Json<Value>|async move{
+            assert_eq!(headers["authorization"],"Bearer test-key");
+            assert_eq!(body["model"],"openai/gpt-oss-20b");
+            assert_eq!(body["response_format"]["json_schema"]["strict"],true);
+            let input=body["messages"][1]["content"].as_str().unwrap();
+            assert!(input.contains("I wear jeans.") && input.contains("interested in fashion"));
+            assert!(!input.contains("name.wav") && !input.contains("audio") && !input.contains("student_id"));
+            if attempts.fetch_add(1,Ordering::SeqCst)==0 {
+                return Json(json!({"choices":[{"finish_reason":"length"}]}));
+            }
+            Json(json!({"choices":[{"finish_reason":"stop","message":{"content":suggestions().to_string()}}]}))
+        }));
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = socket.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
+    let client = Client::with_transcriber(&pool, Some(Provider::local_for(addr, Service::Groq)));
+    let c = class_with_client(&pool, client).await;
+    let (path, save, _) = c.make_with_provider(true, "request", "Groq").await;
+    let consent = format!("{path}/consent");
+    let other = Client::with_transcriber(&pool, Some(Provider::local(addr)));
+    let student_session = other.login("student@example.com", 200).await;
+    let teacher_session = other.login("teacher@example.com", 200).await;
+    let student_token = student_session["token"].as_str().unwrap();
+    let teacher_token = teacher_session["token"].as_str().unwrap();
+    let mut approve = json!({"version":0,"allow":true,"feedback":true});
+    c.client
+        .call("PUT", &consent, &c.student, approve.clone(), 409)
+        .await;
+    approve["speech_provider"] = json!("Groq");
+    other
+        .call("PUT", &consent, student_token, approve.clone(), 409)
+        .await;
+    assert_eq!(uploads.load(Ordering::SeqCst), 0);
+    c.client
+        .call("PUT", &consent, &c.student, approve, 200)
+        .await;
+    let failed = wait_for(&c, &path, "failed").await;
+    assert_eq!(failed["generated"], "A little. I wear jeans.");
+    let visible = c
+        .client
+        .call("GET", &path, &c.student, Value::Null, 200)
+        .await;
+    assert!(visible["generated"].is_null());
+    let retry = json!({"retry":true,"generation":failed["generation"]});
+    other
+        .call(
+            "POST",
+            &format!("{path}/preview"),
+            teacher_token,
+            retry.clone(),
+            409,
+        )
+        .await;
+    c.client
+        .call("POST", &format!("{path}/preview"), &c.teacher, retry, 200)
+        .await;
+    wait_for(&c, &path, "ready").await;
+    let draft = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    let criteria = &draft["content"]["criteria"];
+    assert!(criteria[0].as_str().unwrap().contains("transcript only"));
+    assert!(criteria[3].as_str().unwrap().contains("listening check"));
+    assert_eq!(uploads.load(Ordering::SeqCst), 1);
+    assert_eq!(feedback.load(Ordering::SeqCst), 2);
+    let (private, _, _) = c.make_with_provider(false, "private", "Groq").await;
+    wait_for(&c, &private, "ready").await;
+    assert_eq!(uploads.load(Ordering::SeqCst), 2);
+    let id = c.assign(speaking(), 201).await;
+    let file = c.recording(&id, "name.wav", AUDIO, 201).await;
+    let history = c.history(&id);
+    let mut data = json!({"attempt":1,"file_id":file,"allow_transcription":true});
+    c.client
+        .call("POST", &history, &c.student, data.clone(), 409)
+        .await;
+    data["speech_provider"] = json!("Groq");
+    let attempt = c.client.call("POST", &history, &c.student, data, 201).await;
+    let request = format!("{history}/{attempt}/transcript");
+    other
+        .call("POST", &request, teacher_token, Value::Null, 503)
+        .await;
+    let text = c
+        .client
+        .call("POST", &request, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(text, "A little. I wear jeans.");
+    assert_eq!(uploads.load(Ordering::SeqCst), 3);
     server.abort();
 }

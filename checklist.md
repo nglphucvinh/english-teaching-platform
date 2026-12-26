@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). [PR #51](deploy/render.md#staging-results-for-pr-51) added the Speaking Transcriber on staging. [Step 23B](#step-23b--openai-speaking-feedback) is in development before Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). [PR #51](deploy/render.md#staging-results-for-pr-51) added the Speaking Transcriber on staging. [Step 23B](#step-23b--speaking-feedback) is in development before Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -275,15 +275,15 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Verify [Render health, frontend controls and Neon migration 0027](deploy/render.md#staging-results-for-pr-51).
 - [ ] Verify both roles on staging with synthetic audio.
 
-#### Step 23B — OpenAI speaking feedback
+#### Step 23B — Speaking feedback
 
-**In progress** · [Teacher workflow](README.md#speaking-transcriber) · [Local verification](PROJECT_STATUS.md#step-23b-local-implementation). The 102 active tests and local two-role walkthrough used a simulated provider. Keep delivery open until merge and staging verification.
+**In progress** · [Teacher workflow](README.md#speaking-transcriber) · [Local verification](PROJECT_STATUS.md#step-23b-local-implementation). 104 active tests passed locally. The two-role walkthrough used a simulated provider. A separate live Groq check used synthetic speech. Keep delivery open until merge and staging verification.
 
-- [ ] Default to OpenAI when configured. **Save private preview** starts processing immediately with separate authorization. Support in-app permission, manual work and legacy transcription-only consent.
+- [ ] Prefer Groq when configured and support switching to OpenAI. Keep permissions specific to the provider. **Save private preview** starts processing immediately with separate authorization. Support in-app permission, manual work and legacy transcription-only consent.
 - [ ] Draft a transcript and note per question, overall feedback and editable comments on fluency and coherence, lexical resource, grammatical range and accuracy, and pronunciation.
 - [ ] Check draft privacy, autosave recovery, review after edits, optional transcript release, teacher-only scores, duplicate saves, withdrawn consent, retries and late responses.
-- [ ] Deploy the API with migration 0028 before the frontend. Verify the default and manual workflows with both roles on staging.
-- [ ] With budget and permission confirmed, validate live OpenAI output with the tutor. Check short and full exercises, mixed speakers, missing answers, transcription mistakes, noisy audio, cost and latency.
+- [ ] Deploy the API through migration 0029 before the frontend. Verify the default and manual workflows with both roles on staging.
+- [ ] With budget and permission confirmed, validate live provider output with the tutor. Check short and full exercises, mixed speakers, missing answers, transcription mistakes, noisy audio, cost and latency.
 
 **Step 23C** · Keep automated pronunciation scoring and band estimates (F33 and F34) in a private validation pilot. The remaining simulator and formal assessment checks stay open.
 
@@ -326,7 +326,7 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 The [approved transcriber sequence](#step-23a--speaking-transcriber) brings F26 and the speaking portion of F27 forward. Step 28 retains other AI assistance and spending controls.
 
 - [x] **F26** Extend consent-based speaking transcripts to teacher recordings in [Step 23A](#step-23a--speaking-transcriber).
-- [ ] **F27** Verify editable and teacher-approved feedback drafts in [Step 23B](#step-23b--openai-speaking-feedback).
+- [ ] **F27** Verify editable and teacher-approved feedback drafts in [Step 23B](#step-23b--speaking-feedback).
 - [ ] **F28, F29, F30** Offer grammar, spelling and vocabulary help in practice. Let teachers generate draft questions from authorized materials. Require teacher approval before publication.
 - [ ] Test consent, labeling, usage limits, spending controls, provider failure and a fully usable AI-off experience. Disable writing help in timed simulations and formal assessments. Preserve teacher grading authority.
 

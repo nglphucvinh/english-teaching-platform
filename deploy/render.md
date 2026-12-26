@@ -96,7 +96,7 @@ Set the following values on the **web service only** before creating it. For a n
 | `AWS_ACCESS_KEY_ID` | R2 Access Key ID |
 | `AWS_SECRET_ACCESS_KEY` | R2 Secret Access Key |
 
-Leave `MATERIALS_DIR`, `ADMIN_RECOVERY_DATABASE_URL` and `OPENAI_API_KEY` unset. Select **Deploy Web Service**. The initial deploy starts on creation. Save the actual API URL. Open `https://<api-host>/api/health` and expect HTTP 200 with `"status":"ok"` and `"database":"ok"`. This checks PostgreSQL. Test R2 separately.
+Leave `MATERIALS_DIR`, `ADMIN_RECOVERY_DATABASE_URL`, `GROQ_API_KEY` and `OPENAI_API_KEY` unset. Select **Deploy Web Service**. The initial deploy starts on creation. Save the actual API URL. Open `https://<api-host>/api/health` and expect HTTP 200 with `"status":"ok"` and `"database":"ok"`. This checks PostgreSQL. Test R2 separately.
 
 If startup fails, inspect **Logs** for the first error. Check the [listening port](https://render.com/docs/web-services#port-binding), Neon connection and migration permissions. Never paste full URLs containing credentials into support requests.
 
@@ -168,6 +168,10 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 3. Reload any signed-in tabs left open across a deployment. Older builds can continue polling. Leave the updated workspace open without interacting. Inbox polling pauses immediately in hidden tabs and after three minutes in an unattended visible tab. Bring the tab back or interact with the page to resume. **Refresh inbox** still works manually.
 4. Close other clients and leave the API idle with an empty cleanup queue. Check the compute state in the Neon console without opening a table or running SQL. Expect [Neon Free to suspend](https://neon.com/docs/introduction/scale-to-zero) after five minutes without database activity. [Render Free](https://render.com/docs/free) can spin down after 15 minutes without inbound traffic. Allow for a cold start on the next request.
 5. Check that overdue files are reclaimed after a restart. The worker checks PostgreSQL at startup and schedules the next deadline using the database clock. Committed local queue changes wake it. A six-hour fallback catches missed notifications and work left by another replica. An offline API processes overdue work when it starts again. The pool releases idle connections after about 90 seconds.
+
+### Optional speaking provider
+
+After deploying the API through migration 0029, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
 
 ### Staging results for PR 51
 
