@@ -53,8 +53,8 @@ struct Paper {
     questions: Vec<Question>,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
-struct Question {
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+pub(super) struct Question {
     skill: String,
     format: String,
     prompt: String,
@@ -62,6 +62,10 @@ struct Question {
     options: Vec<String>,
     correct: Option<String>,
     rubric: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    explanation: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    marking_notes: String,
 }
 impl Default for Question {
     fn default() -> Self {
@@ -73,6 +77,8 @@ impl Default for Question {
             options: vec![],
             correct: None,
             rubric: String::new(),
+            explanation: String::new(),
+            marking_notes: String::new(),
         }
     }
 }
@@ -263,9 +269,63 @@ fn manual_only(skill: &str) -> bool {
     matches!(skill, "writing" | "speaking" | "participation" | "homework")
 }
 
+pub(super) fn prepare(mut q: Question) -> Result<Question, &'static str> {
+    if q.format == "manual" {
+        q.correct = None;
+    } else {
+        q.rubric.clear();
+        q.correct = q.correct.map(|v| v.trim().to_owned());
+    }
+    if q.format == "choice" {
+        q.options = q
+            .options
+            .iter()
+            .map(|o| o.trim().to_owned())
+            .filter(|o| !o.is_empty())
+            .collect();
+        if !(2..=8).contains(&q.options.len())
+            || !q.correct.as_ref().is_some_and(|k| q.options.contains(k))
+            || q.options.iter().enumerate().any(|(i, s)| {
+                s.chars().count() > 500
+                    || q.options[..i]
+                        .iter()
+                        .any(|o| o.to_lowercase() == s.to_lowercase())
+            })
+        {
+            return Err(
+                "Use 2–8 distinct choices of up to 500 characters each. Copy one choice exactly into Correct answer.",
+            );
+        }
+    } else {
+        q.options.clear();
+    }
+
+    Ok(q)
+}
+
+#[component]
+pub(super) fn QuestionPreview(q: Question) -> impl IntoView {
+    view! {
+        <p class="exam-copy">{q.prompt}</p>
+        <p>{q.options.join(" · ")}</p>
+        <strong>{q.correct.map(|key|format!("Answer key · {key}")).unwrap_or_else(||format!("Student rubric · {}",q.rubric))}</strong>
+        <PrivateNotes q_explanation=q.explanation notes=q.marking_notes />
+    }
+}
+
+#[component]
+fn PrivateNotes(q_explanation: String, notes: String) -> impl IntoView {
+    view! {
+        {(!q_explanation.is_empty()).then(||view!{<p class="exam-copy"><strong>"Explanation · "</strong>{q_explanation}</p>})}
+        {(!notes.is_empty()).then(||view!{<p class="exam-copy"><strong>"Marking notes · "</strong>{notes}</p>})}
+    }
+}
+
 #[component]
 fn Editor(panel: Panel, draft: Option<(i64, i64)>, paper: Paper) -> impl IntoView {
     let key = window().crypto().ok().map(|c| c.random_uuid());
+    // A copied row must outlive the picker that created it.
+    let editor = Owner::current().expect("assessment editor owner");
     let title = RwSignal::new(paper.title);
     let kind = RwSignal::new(paper.kind);
     let instructions = RwSignal::new(paper.instructions);
@@ -281,35 +341,13 @@ fn Editor(panel: Panel, draft: Option<(i64, i64)>, paper: Paper) -> impl IntoVie
         e.prevent_default();
         let mut questions = Vec::new();
         for row in rows.get_untracked() {
-            let mut q = row.get_untracked();
-            if q.format == "manual" {
-                q.correct = None;
-            } else {
-                q.rubric.clear();
-                q.correct = q.correct.map(|v| v.trim().to_owned());
-            }
-            if q.format == "choice" {
-                q.options = q
-                    .options
-                    .iter()
-                    .map(|o| o.trim().to_owned())
-                    .filter(|o| !o.is_empty())
-                    .collect();
-                if !(2..=8).contains(&q.options.len())
-                    || !q.correct.as_ref().is_some_and(|k| q.options.contains(k))
-                    || q.options.iter().enumerate().any(|(i, s)| {
-                        s.chars().count() > 500
-                            || q.options[..i]
-                                .iter()
-                                .any(|o| o.to_lowercase() == s.to_lowercase())
-                    })
-                {
-                    panel.error.set("Use 2–8 distinct choices of up to 500 characters each. Copy one choice exactly into Correct answer.");
+            let q = match prepare(row.get_untracked()) {
+                Ok(q) => q,
+                Err(message) => {
+                    panel.error.set(message);
                     return;
                 }
-            } else {
-                q.options.clear();
-            }
+            };
             questions.push(q);
         }
         let paper = Paper {
@@ -344,6 +382,16 @@ fn Editor(panel: Panel, draft: Option<(i64, i64)>, paper: Paper) -> impl IntoVie
         }
     };
     view! {
+        <library::Picker api=panel.api question=true busy=Signal::derive(move||panel.busy.get() || rows.with(Vec::len)>=100)
+            choose=Callback::new(move|entry:library::Entry|{
+                if let Some(q)=entry.content.question{
+                    rows.update(|v|{
+                        if v.len()==1 && v[0].get_untracked()==Question::default(){v.clear();}
+                        if v.len()<100 {v.push(editor.with(||RwSignal::new(q)));}
+                    });
+                    panel.notice.set("Question copied. Changes here apply only to this paper.");
+                }
+            }) />
         <form class="account-form" on:submit=save>
             <label>"Assessment title"<input required maxlength="200" prop:value=title.get_untracked() on:input=move|e|title.set(event_target_value(&e)) /></label>
             <label>"Assessment type"<select on:change=move|e|kind.set(event_target_value(&e))>
@@ -364,11 +412,12 @@ fn Editor(panel: Panel, draft: Option<(i64, i64)>, paper: Paper) -> impl IntoVie
 }
 
 #[component]
-fn QuestionEditor(
+pub(super) fn QuestionEditor(
     row: RwSignal<Question>,
     rows: RwSignal<Vec<RwSignal<Question>>>,
 ) -> impl IntoView {
     let initial = row.get_untracked();
+    let show_notes = !initial.explanation.is_empty() || !initial.marking_notes.is_empty();
     let manual = move || row.with(|q| q.format == "manual");
     let choice = move || row.with(|q| q.format == "choice");
     view! {
@@ -404,6 +453,11 @@ fn QuestionEditor(
                     on:input=move|e|row.update(|q|q.rubric=event_target_value(&e)) /></label>
                 <small>"Students see this rubric before answering."</small>
             </Show>
+            <details class="private-notes" open=show_notes>
+                <summary>"Private teacher notes"</summary>
+                <label>"Explanation"<textarea maxlength="4000" prop:value=initial.explanation on:input=move|e|row.update(|q|q.explanation=event_target_value(&e)) /></label>
+                <label>"Marking notes"<textarea maxlength="4000" prop:value=initial.marking_notes on:input=move|e|row.update(|q|q.marking_notes=event_target_value(&e)) /></label>
+            </details>
             <Show when=move||{rows.with(Vec::len)>1}>
                 <button type="button" class="link-button" on:click=move|_|rows.update(|v|v.retain(|r|*r!=row))>"Remove question"</button>
             </Show>
@@ -442,6 +496,7 @@ fn Assessment(panel: Panel, id: i64, detail: Detail) -> impl IntoView {
                             <Prompt index=index q=q.clone() />
                             {(!q.options.is_empty()).then(||view!{<p>{q.options.join(" · ")}</p>})}
                             {q.correct.clone().map(|key|view!{<strong>{format!("Answer key · {key}")}</strong>})}
+                            <PrivateNotes q_explanation=q.explanation.clone() notes=q.marking_notes.clone() />
                         </div>
                     }).collect_view()}
                 </details>
@@ -698,6 +753,7 @@ fn Review(
                     }else{
                         view!{<feedback::ReturnedText text=text answer=i released=work.ielts_feedback.clone() />}.into_any()
                     })}
+                    <PrivateNotes q_explanation=q.explanation notes=q.marking_notes />
                     {q.correct.map(|key|view!{<p>{format!("Answer key · {key}")}</p>})}
                     {if let Some(Some(points))=work.marks.get(i){
                         view!{<strong>{format!("{points} / {} points",q.points)}</strong>}.into_any()

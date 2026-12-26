@@ -16,6 +16,8 @@ pub(super) struct Lesson {
     pub objectives: String,
     pub instructions: String,
     pub materials: Vec<Material>,
+    #[serde(default)]
+    pub resources: Vec<library::Attached>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -300,6 +302,16 @@ fn LessonCard(
             </div>
             <div class="lesson-content">
                 <p>{lesson.objectives}</p><p>{lesson.instructions}</p>
+                {lesson.resources.into_iter().map(|resource|{
+                    let item=resource.id;
+                    view!{
+                        <library::Material data=resource />
+                        {(editable && draft).then(||view!{
+                            <button class="link-button" disabled=busy on:click=move|_|panel.send(
+                                Request::patch(&format!("{}/{id}",panel.url())),Some(Payload::Json(json!({"action":"detach","version":version,"item":item}))),"Resource removed.")>"Remove resource"</button>
+                        })}
+                    }
+                }).collect_view()}
                 {lesson.materials.into_iter().map(|file|{
                     let mid=file.id;
                     let confirm=RwSignal::new(false);
@@ -323,6 +335,13 @@ fn LessonCard(
                     }
                 }).collect_view()}
             </div>
+            {(editable && draft).then(||view!{
+                <library::Picker api=panel.api question=false busy=Signal::derive(busy)
+                    choose=Callback::new(move|entry:library::Entry|panel.send(
+                        Request::patch(&format!("{}/{id}",panel.url())),
+                        Some(Payload::Json(json!({"action":"attach","version":version,"item":entry.id,"revision":entry.version}))),
+                        "Resource attached to this draft.")) />
+            })}
             {(editable && draft).then(||view!{<Upload panel=panel id=id version=version/>})}
             {editable.then(||view!{
                 <div class="course-actions">

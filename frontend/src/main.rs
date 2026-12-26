@@ -11,6 +11,7 @@ mod drafts;
 mod enrollments;
 mod feedback;
 mod lessons;
+mod library;
 use courses::TeacherCourseManagement;
 mod password_setup;
 mod profile;
@@ -357,6 +358,7 @@ fn StudentLessons(api: accounts::Api, lessons: Vec<lessons::Lesson>) -> impl Int
                     <div class="lesson-content">
                         <p>{lesson.objectives}</p>
                         <p>{lesson.instructions}</p>
+                        {lesson.resources.into_iter().map(|data|view!{<library::Material data=data />}).collect_view()}
                         {lesson.materials.into_iter().map(|file|view!{<lessons::Download api=api file=file />}).collect_view()}
                     </div>
                 </details>
@@ -429,6 +431,7 @@ fn App() -> impl IntoView {
         <style>{include_str!("lessons.css")}</style>
         <style>{include_str!("assignments.css")}</style>
         <style>{include_str!("assessments.css")}</style>
+        <style>{include_str!("library.css")}</style>
         <style>{include_str!("feedback.css")}</style>
         <style>{include_str!("calendar.css")}</style>
         <style>{include_str!("progress.css")}</style>

@@ -20,7 +20,7 @@ pub(super) struct Paper {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Question {
+pub(super) struct Question {
     skill: String,
     prompt: String,
     format: String,
@@ -31,6 +31,10 @@ struct Question {
     correct: Option<String>,
     #[serde(default)]
     rubric: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    explanation: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    marking_notes: String,
 }
 
 fn valid_text(s: &str, limit: usize, required: bool) -> bool {
@@ -38,8 +42,10 @@ fn valid_text(s: &str, limit: usize, required: bool) -> bool {
 }
 
 impl Question {
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         if !valid_text(&self.prompt, 8000, true)
+            || !valid_text(&self.explanation, 4000, false)
+            || !valid_text(&self.marking_notes, 4000, false)
             || !(1..=100).contains(&self.points)
             || !matches!(
                 self.skill.as_str(),
@@ -215,6 +221,8 @@ pub(super) async fn detail(
     if !teacher {
         for q in &mut paper.questions {
             q.correct = None;
+            q.explanation.clear();
+            q.marking_notes.clear();
         }
     }
     let submissions: Vec<Submission> = sqlx::query_as(

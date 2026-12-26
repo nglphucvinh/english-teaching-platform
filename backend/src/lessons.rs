@@ -19,6 +19,7 @@ pub(super) struct Lesson {
     status: String,
     version: i64,
     materials: sqlx::types::Json<Vec<Material>>,
+    resources: sqlx::types::Json<Vec<serde_json::Value>>,
 }
 
 pub(super) async fn read(
@@ -30,7 +31,12 @@ pub(super) async fn read(
         "SELECT l.id, l.lesson_number, l.title, l.objectives, l.instructions, l.status, l.version,
             COALESCE((SELECT json_agg(json_build_object('id', m.id, 'filename', m.filename,
                 'size_bytes', m.size_bytes) ORDER BY m.id)
-                FROM lesson_materials m WHERE m.lesson_id=l.id), '[]') AS materials
+                FROM lesson_materials m WHERE m.lesson_id=l.id), '[]') AS materials,
+            COALESCE((SELECT json_agg(json_build_object(
+                'id',r.item_id,'version',r.version,'title',v.content->>'title',
+                'source',v.content->>'source','resource',v.content->'resource') ORDER BY r.item_id)
+                FROM lesson_resources r JOIN teaching_versions v ON v.item_id=r.item_id AND v.version=r.version
+                WHERE r.lesson_id=l.id AND v.published AND v.content ? 'resource'), '[]') AS resources
          FROM lessons l WHERE l.course_id=$1 AND l.status <> 'archived'
            AND (NOT $2 OR l.status='published') ORDER BY l.lesson_number",
     )
@@ -153,10 +159,29 @@ pub(super) async fn create(
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub(super) enum Change {
-    Edit { version: i64, fields: Fields },
-    Publish { version: i64 },
-    Unpublish { version: i64 },
-    Move { version: i64, neighbor: i64 },
+    Edit {
+        version: i64,
+        fields: Fields,
+    },
+    Publish {
+        version: i64,
+    },
+    Unpublish {
+        version: i64,
+    },
+    Move {
+        version: i64,
+        neighbor: i64,
+    },
+    Attach {
+        version: i64,
+        item: i64,
+        revision: i64,
+    },
+    Detach {
+        version: i64,
+        item: i64,
+    },
 }
 
 pub(super) async fn change(
@@ -182,6 +207,47 @@ pub(super) async fn change(
             sqlx::query("UPDATE lessons SET title=$2, objectives=$3, instructions=$4, version=version+1, updated_at=NOW() WHERE id=$1")
                 .bind(lesson).bind(fields.title.trim()).bind(fields.objectives.trim()).bind(fields.instructions.trim())
                 .execute(&mut *tx).await.map_err(database_error)?;
+        }
+        Change::Attach {
+            version: v,
+            item,
+            revision,
+        } if v == version && status == "draft" => {
+            // Pin a published revision. A stale picker cannot reuse a withdrawn resource.
+            let current: Option<i64> = sqlx::query_scalar(
+                "SELECT current_version FROM teaching_items
+                WHERE id=$1 AND owner_id=$2 FOR SHARE",
+            )
+            .bind(item)
+            .bind(user.id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(database_error)?;
+            if current.ok_or(StatusCode::NOT_FOUND)? != revision {
+                return Err(StatusCode::CONFLICT);
+            }
+            let result = sqlx::query(
+                "INSERT INTO lesson_resources(lesson_id,item_id,version)
+                SELECT $1,item_id,version FROM teaching_versions WHERE item_id=$2 AND version=$3
+                AND published AND content ? 'resource' ON CONFLICT DO NOTHING",
+            )
+            .bind(lesson)
+            .bind(item)
+            .bind(revision)
+            .execute(&mut *tx)
+            .await
+            .map_err(database_error)?;
+            bump_resource_version(&mut tx, lesson, result.rows_affected()).await?;
+        }
+        Change::Detach { version: v, item } if v == version && status == "draft" => {
+            let result =
+                sqlx::query("DELETE FROM lesson_resources WHERE lesson_id=$1 AND item_id=$2")
+                    .bind(lesson)
+                    .bind(item)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(database_error)?;
+            bump_resource_version(&mut tx, lesson, result.rows_affected()).await?;
         }
         Change::Move {
             version: v,
@@ -245,5 +311,21 @@ async fn swap(
         .await
         .map_err(database_error)?;
     }
+    Ok(())
+}
+
+async fn bump_resource_version(
+    db: &mut PgConnection,
+    lesson: i64,
+    changed: u64,
+) -> Result<(), StatusCode> {
+    if changed != 1 {
+        return Err(StatusCode::CONFLICT);
+    }
+    sqlx::query("UPDATE lessons SET version=version+1,updated_at=NOW() WHERE id=$1")
+        .bind(lesson)
+        .execute(db)
+        .await
+        .map_err(database_error)?;
     Ok(())
 }

@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 21 in progress** · Step 20 merged in [PR #47](https://github.com/nglphucvinh/english-teaching-platform/pull/47) and is [on Render staging](deploy/render.md#staging-results-for-pr-47). [Step 21](#step-21--ielts-rubrics-and-feedback) passed local checks and awaits review. Production remains disabled.
+**Steps 18 and 22 in progress** · Step 21 merged in [PR #48](https://github.com/nglphucvinh/english-teaching-platform/pull/48) and is [on Render staging](deploy/render.md#staging-results-for-pr-48). [Step 22](#step-22--questions-and-teaching-resources) covers the question bank and reusable materials. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -200,7 +200,7 @@ Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use syntheti
 
 ## IELTS learning roadmap
 
-The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvinh/english-teaching-platform/pull/46) merged. Step 20 is complete. Step 21 is in progress. Steps 22–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
+The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvinh/english-teaching-platform/pull/46) merged. Steps 20 and 21 are complete. Step 22 is in progress. Steps 23–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
 
 ### Step 19 — Autosave, recovery and accessibility
 
@@ -229,15 +229,17 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 **High** · [Review guide](README.md#ielts-rubrics-and-feedback) · [Local implementation and test results](PROJECT_STATUS.md#step-21-local-implementation)
 
-86 local tests passed. The browser walkthrough covered draft recovery, approval, returned comments and correction history. Keep these items open until merge. Verify migration 0024 and repeat the two-role workflow on staging after deployment.
+[PR #48](https://github.com/nglphucvinh/english-teaching-platform/pull/48) merged at `60b3399` on 26 December 2026. [Deployment checks](deploy/render.md#staging-results-for-pr-48) confirmed staging health, the updated frontend and migration 0024. All 86 active local tests passed, including draft privacy, approval and correction history.
 
-- [ ] **F08** Record all four criteria for each of Writing and Speaking. Test Task 1 and Task 2 weighting, incomplete marking and release of teacher-approved practice estimates. Keep course percentages separate.
-- [ ] **F15** Anchor comments to the submitted text, categorize errors and apply saved feedback. Compare original and revised essays without moving annotations to the wrong version.
-- [ ] Verify teacher approval, return and correction workflows. Preserve previous attempts and hide draft annotations from students.
+- [x] **F08** Record all four criteria for each of Writing and Speaking. Test Task 1 and Task 2 weighting, incomplete marking and release of teacher-approved practice estimates. Keep course percentages separate.
+- [x] **F15** Anchor comments to the submitted text, categorize errors and apply saved feedback. Compare original and revised essays without moving annotations to the wrong version.
+- [x] Verify teacher approval, return and correction workflows. Preserve previous attempts and hide draft annotations from students.
 
 ### Step 22 — Questions and teaching resources
 
-**High**
+**High** · [Library guide](README.md#teaching-resources) · [Local implementation](PROJECT_STATUS.md#step-22-local-implementation)
+
+90 local tests passed. The two-account walkthrough covered question history, assessment reuse, student scoring and lesson release. Keep Step 22 open until merge. Verify migration 0025 and repeat the workflow on staging after deployment.
 
 - [ ] **F05** Create, search and reuse questions by skill, question type, level and topic. Store answer keys, explanations and marking rules privately. Confirm edits leave existing published papers and prior grades intact.
 - [ ] **F14** Organize original or licensed documents, passages, audio, images, videos, links and model answers. Track source, usage rights, owner, version and publication state.

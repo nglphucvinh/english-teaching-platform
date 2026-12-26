@@ -680,3 +680,6 @@ mod dashboard_tests;
 
 #[path = "feedback_tests.rs"]
 mod feedback_tests;
+
+#[path = "library_tests.rs"]
+mod library_tests;
