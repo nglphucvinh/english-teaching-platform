@@ -431,6 +431,7 @@ fn App() -> impl IntoView {
         <style>{include_str!("lessons.css")}</style>
         <style>{include_str!("assignments.css")}</style>
         <style>{include_str!("assessments.css")}</style>
+        <style>{include_str!("practice.css")}</style>
         <style>{include_str!("library.css")}</style>
         <style>{include_str!("feedback.css")}</style>
         <style>{include_str!("calendar.css")}</style>

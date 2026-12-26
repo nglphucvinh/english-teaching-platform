@@ -90,6 +90,7 @@ impl Client {
             request = request.header(name, value);
         } else if method == "POST"
             && (path.ends_with("/lessons")
+                || path.ends_with("/practice")
                 || matches!(path, "/api/teacher/proposals" | "/api/teacher/library"))
         {
             request = request.header("Idempotency-Key", random_hex_token().unwrap());

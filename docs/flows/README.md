@@ -38,6 +38,7 @@ flowchart TD
 | [08 · Attendance](learning.md#08--tracking-attendance-and-progress) | What counts toward attendance? | [Steps 13](../../checklist.md#step-13--shared-calendar) and [15](../../checklist.md#step-15--attendance-and-progress-reports) |
 | [09 · Messages](learning.md#09--reporting-a-message) | Who can see a report or hide a message? | [Step 17](../../checklist.md#step-17--messaging-and-notifications) |
 | [10 · Staging services](staging.md#10--tracing-a-staging-request) | Which requests reach Neon, R2 or Resend? | [Step 18](../../checklist.md#step-18--production-deployment) · [Idle checks](../../deploy/render.md#check-idle-usage) |
+| [11 · Practice and timed mocks](learning.md#11--practice-and-timed-mock-sections) | What happens when time runs out or a student retries? | [Step 23](../../checklist.md#step-23--ielts-simulator-and-practice) |
 
 ## Keep the maps current
 

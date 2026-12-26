@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 22 in progress** · Step 21 merged in [PR #48](https://github.com/nglphucvinh/english-teaching-platform/pull/48) and is [on Render staging](deploy/render.md#staging-results-for-pr-48). [Step 22](#step-22--questions-and-teaching-resources) covers the question bank and reusable materials. Production remains disabled.
+**Steps 18 and 23 in progress** · Step 22 merged in [PR #49](https://github.com/nglphucvinh/english-teaching-platform/pull/49) and is [on Render staging](deploy/render.md#staging-results-for-pr-49). [Step 23](#step-23--ielts-simulator-and-practice) covers the IELTS simulator and practice. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -200,7 +200,7 @@ Start with the [Render, Neon and R2 setup guide](deploy/render.md). Use syntheti
 
 ## IELTS learning roadmap
 
-The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvinh/english-teaching-platform/pull/46) merged. Steps 20 and 21 are complete. Step 22 is in progress. Steps 23–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
+The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvinh/english-teaching-platform/pull/46) merged. Steps 20–22 are complete. Step 23 is in progress. Steps 24–28 are planned improvements. Step 29 is a decision about future scope. Keep Step 18 open independently until its launch checks pass. Feature IDs follow the [BRD delivery sequence](BRD.md#delivery-sequence). Record test evidence and the merged PR with each completed step.
 
 ### Step 19 — Autosave, recovery and accessibility
 
@@ -239,17 +239,20 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 **High** · [Library guide](README.md#teaching-resources) · [Local implementation](PROJECT_STATUS.md#step-22-local-implementation)
 
-90 local tests passed. The two-account walkthrough covered question history, assessment reuse, student scoring and lesson release. Keep Step 22 open until merge. Verify migration 0025 and repeat the workflow on staging after deployment.
+[PR #49](https://github.com/nglphucvinh/english-teaching-platform/pull/49) merged at `0c469d3` on 26 December 2026. [Deployment checks](deploy/render.md#staging-results-for-pr-49) confirmed staging health, the library controls and migration 0025. The 90 active local tests passed. The local walkthrough covered question history, assessment reuse, student scoring and lesson release.
 
-- [ ] **F05** Create, search and reuse questions by skill, question type, level and topic. Store answer keys, explanations and marking rules privately. Confirm edits leave existing published papers and prior grades intact.
-- [ ] **F14** Organize original or licensed documents, passages, audio, images, videos, links and model answers. Track source, usage rights, owner, version and publication state.
-- [ ] Test permissions for previews, attachments and copied content. Students must only receive material released to them.
+- [x] **F05** Create, search and reuse questions by skill, question type, level and topic. Store answer keys, explanations and marking rules privately. Confirm edits leave existing published papers and prior grades intact.
+- [x] **F14** Organize original or licensed documents, passages, audio, images, videos, links and model answers. Track source, usage rights, owner, version and publication state.
+- [x] Test permissions for previews, attachments and copied content. Students must only receive material released to them.
 
 ### Step 23 — IELTS simulator and practice
 
-**High**
+**High** · [Practice guide](README.md#ielts-simulator-and-practice) · [Local implementation](PROJECT_STATUS.md#step-23-local-implementation)
+
+The local build covers Reading and Writing in practice and timed mock sections. All 95 active tests passed. A two-account Chrome walkthrough confirmed pause and recovery, Reading scoring, a fresh retry and Writing submission on expiry. Acceptance remains open pending the remaining features, merge and staging verification.
 
 - [ ] **F06** Implement the [three assessment modes](BRD.md#assessment-modes). Test timing, accommodations, permitted pauses, attempt limits, reconnection, automatic submission on expiry and duplicate submission protection.
+- [ ] Let the teacher set formal assessment attempt limits and control when students see results, explanations and answers. Verify that existing grades stay intact.
 - [ ] Check Reading passages alongside questions, highlighting, notes, navigation and flags. Verify matching, completion, multiple choice and both Not Given formats.
 - [ ] Check Listening audio restrictions, map and diagram tasks, practice replay and transcript release. Verify Writing tasks for Academic and General Training with word count, timer and saved drafts.
 - [ ] Exercise all three Speaking parts with timed cue card preparation, recording, permission denial, playback, timestamped feedback and approved transcripts.

@@ -18,7 +18,7 @@ Full Rust web platform for an IELTS tutor and adult students.
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [Step 21 deployment record](deploy/render.md#staging-results-for-pr-48) for the latest staging checks. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [Step 22 deployment record](deploy/render.md#staging-results-for-pr-49) for the latest staging checks. Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -165,9 +165,10 @@ After sign-in, **Courses** shows **Course library** for teachers and **My course
 | To do this | Choose |
 | --- | --- |
 | Start a class as a teacher | **Courses → New course** for a blank draft or **Resources → Curricula → Published curricula** for a template |
-| Reuse a question or teaching material | [Resources → Question bank or Materials](#teaching-resources) on the Step 22 branch |
+| Reuse a question or teaching material | [Resources → Question bank or Materials](#teaching-resources) |
 | Enroll a student as a teacher | Open a draft or active course and choose **Students → Enroll student** |
 | Find homework, assessments or progress | Open an active course and choose **Assignments**, **Assessments** or **Progress** |
+| Practise Reading or Writing locally | Open an active course and choose [Practice](#ielts-simulator-and-practice) |
 | Review submissions across classes | **Grading** in the teacher navigation |
 | Read messages or check the schedule | **Inbox → Messages** or **Calendar** in the main navigation |
 
@@ -228,7 +229,7 @@ GET /api/student/courses/:course_id
 
 ## Teaching resources
 
-Step 22 is available locally. Teachers open **Resources** for the **Question bank**, **Materials** and **Curricula**. On the [Step 21 staging build](deploy/render.md#staging-results-for-pr-48), choose **Curricula** directly.
+Step 22 is [live on staging](deploy/render.md#staging-results-for-pr-49). Teachers open **Resources** for the **Question bank**, **Materials** and **Curricula**.
 
 ### Create and find items
 
@@ -507,6 +508,44 @@ Use authenticated `GET` and `PUT` at `/api/courses/{course}/drafts/{kind}/{item}
 
 Send the current version as `draft_version` with the final submission, grade or review. Omission means zero. Identical draft retries return the saved copy. A stale draft PUT returns 412, a stale final form or closed attempt returns 409 and an expired timer returns 410.
 
+## IELTS simulator and practice
+
+The [first part of Step 23](PROJECT_STATUS.md#step-23-local-implementation) is available locally. Open **Practice** in an active course. These sections have their own attempt history. They do not contribute to grades, progress percentages or the teacher’s grading queue.
+
+### Publish a section
+
+1. Choose **New section → Add from question bank**. Pick 1–40 distinct [published questions](#teaching-resources) for a single skill. Type the passage or task context, or use **Attach from library** while the field is empty to copy a passage or document. Keep the attribution.
+2. For Reading, use short answers for completion and option lists for multiple choice or matching. For a Not Given task, supply the options in order as `True`, `False`, `Not Given` or `Yes`, `No`, `Not Given`. For Writing, choose a rubric question and select Academic or General Training, Task 1 or 2.
+3. Set the mode, time limit and number of attempts (1–100). Write any hints and explanations intended for students separately. The API keeps answer keys, bank explanations and marking notes private.
+4. Check your choices before confirming **Publish section**. Everyone enrolled can start. Later question bank edits leave the published copy unchanged.
+
+| Mode | Clock and help | Review |
+| --- | --- | --- |
+| Practice | Untimed or 1–480 minutes. Students can pause, resume and open hints. | Item marks for Reading and any student explanations after each attempt. |
+| Timed mock | 1–480 minutes. No hints or pauses. | Students see their responses and Reading total after each attempt. Only the last allowed attempt shows item marks and explanations. |
+
+### Take a section
+
+Choose **Start practice** or **Start mock**. A timed attempt includes the [extra minutes](#timing-and-extra-time) assigned at start. The clock continues through a reload or lost connection. Only **Pause practice** stops it. Choose **Resume practice** to keep working.
+
+Use the numbered buttons to revisit answers and flags. To mark a passage, choose **Add highlight**, select text and choose **Highlight selection**. Answers, highlights, private notes, flags and the current question autosave together. Writing shows a live word count and supports self-review without a score or band estimate.
+
+Wait for **Last saved** before leaving. Choose **Submit attempt** to finish early. At expiry the server automatically finalizes the last saved work, even if the browser is offline. Unsaved changes are excluded. Use **Review attempt** to reopen a result or **Try again** to start with blank answers if attempts remain.
+
+### Practice API and rollout
+
+Deploy the backend with [migration 0026](backend/migrations/0026_practice.sql) before the Step 23 frontend. Include both practice tables in private database backups. Attempt content stays with its history and falls outside the 30-day work draft cleanup. The `practice_status` view treats an unpaused attempt as final at its deadline without a background job.
+
+Use bearer authentication under `/api/courses/{course}`.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /practice` | List section summaries and the current learner’s attempt counts. |
+| `POST /practice` | Teacher publishes with an `Idempotency-Key`, title, mode (`practice` or `mock`), minutes or null, attempts, passage and tasks. Each task identifies a bank item by `item`, `revision` and `kind`, with optional `hint` and `review`. |
+| `GET /practice/{section}` | Teacher preview or the learner’s latest attempt. Add `?number=1` for a particular attempt. |
+| `POST /practice/{section}` | Send `action` (`start`, `pause`, `resume` or `submit`), the one-based attempt `number` and current `version` (zero at start). |
+| `GET` or `PUT /drafts/practice/{section}/{number}` | Restore or save the active learner’s work. PUT takes `version` and `content` with `answers`, `flags`, `notes`, sorted non-overlapping `highlights` (UTF-8 byte ranges) and zero-based `current` question index. |
+
 ## Assessments and grades
 
 1. Teachers open an active course and choose **Assessments → New assessment**. Choose a quiz, IELTS exam, mock exam, mid-course assessment or final assessment. Add questions, points, answer keys and any rubrics. **Save draft** keeps the paper private. Review it before **Publish assessment**, which locks the paper and shares it with the whole class.
@@ -519,11 +558,11 @@ Send the current version as `draft_version` with the final submission, grade or 
 
 Leave **Time limit** blank for untimed work or set 1–480 minutes before publishing. Under **Students**, set 0–240 extra minutes per learner and choose **Save time** before they start. Only roster managers see the settings. Students see their own allotted time. Changing the allowance affects future starts only.
 
-**Start assessment** reveals the questions and starts a server clock. Reloading, leaving the page and reconnecting preserve the deadline. Submit before time runs out. Expiry closes the attempt without automatic submission. Automatic submission and the full simulator remain in Step 23. Homework deadlines still allow late submissions.
+**Start assessment** reveals the questions and starts a server clock. Reloading, leaving the page and reconnecting preserve the deadline. Submit before time runs out. Expiry closes an assessment without automatic submission. Automatic submission currently applies only to timed sections under [Practice](#ielts-simulator-and-practice). Homework deadlines still allow late submissions.
 
 ### Assessment API and rollout
 
-Follow the [library rollout](#library-api-and-rollout) before deploying the Step 22 frontend. Set an optional integer `minutes` on a paper. Update an allowance with `PATCH /api/courses/{course_id}/enrollments/{student_id}` and the roster member’s `version` and `extra_minutes`. PostgreSQL holds the papers, answers and grades. Include these private records in the database backup. All routes below use the prefix `/api/courses/{course_id}/assessments` and bearer authentication.
+See the [library rollout](#library-api-and-rollout) for question reuse. Set an optional integer `minutes` on a paper. Update an allowance with `PATCH /api/courses/{course_id}/enrollments/{student_id}` and the roster member’s `version` and `extra_minutes`. PostgreSQL holds the papers, answers and grades. Include these private records in the database backup. All routes below use the prefix `/api/courses/{course_id}/assessments` and bearer authentication.
 
 | Method and suffix | Behavior |
 | --- | --- |

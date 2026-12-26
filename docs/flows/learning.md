@@ -55,7 +55,7 @@ flowchart TD
     H --> I
 ```
 
-**Step 22 locally** A [copied question](../../README.md#reuse-and-release) keeps its own key and scoring rules. The student sees the prompt and any public rubric. Explanations, keys and marking notes stay private after grading.
+**Library versions** A [copied question](../../README.md#reuse-and-release) keeps its own key and scoring rules. The student sees the prompt and any public rubric. Explanations, keys and marking notes stay private after grading.
 
 **Practice estimates** The teacher can open the submission from [Grading](../../README.md#personalized-dashboards-and-centralized-grading) and use [Writing or Speaking criteria](../../README.md#how-practice-estimates-work). The student sees approved estimates separately from course points.
 
@@ -112,3 +112,30 @@ flowchart TD
 **Inbox refresh** Automatic requests pause in hidden tabs and after three minutes without activity. Return to the tab or interact with the page to resume. Choose **Refresh inbox** for an immediate update.
 
 [Inbox and safety](../../README.md#messaging-and-notifications) · [Moderation rules](../../backend/src/communication.rs)
+
+## 11 · Practice and timed mock sections
+
+In the local Step 23 build, a teacher publishes a Reading or Writing section from the question bank. Each learner has a private attempt history. The [formal assessment flow](#07--grading-an-assessment) stays separate.
+
+```mermaid
+flowchart TD
+    A["Teacher publishes a fixed section and attempt limit"] --> B["Student starts with blank answers"]
+    B --> C["Apply extra time if timed and reveal questions"]
+    C --> D["Save answers, flags, notes, highlights and position"]
+    D -->|Reload or reconnect| E{"Deadline reached?"}
+    E -->|No| D
+    D -->|Practice only| P["Pause and hide questions"]
+    P -->|Resume with remaining time| D
+    D -->|Submit or time runs out| F["Finalize last saved work"]
+    E -->|Yes| F
+    F --> G["Show own responses and any Reading total"]
+    G --> H{"Practice or final mock attempt?"}
+    H -->|Yes| I["Show Reading marks and student explanations"]
+    H -->|No| J["Keep item review private"]
+    I -->|Retry if allowed| B
+    J -->|Try again| B
+```
+
+**Check** A lost connection leaves the clock running. The deadline applies even while the API sleeps. A retry preserves earlier results and never changes course grades. Writing is for self-review. Answer keys and private bank notes stay hidden.
+
+[Practice guide](../../README.md#ielts-simulator-and-practice) · [Attempt rules](../../backend/src/practice.rs)

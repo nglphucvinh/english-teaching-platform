@@ -683,3 +683,6 @@ mod feedback_tests;
 
 #[path = "library_tests.rs"]
 mod library_tests;
+
+#[path = "practice_tests.rs"]
+mod practice_tests;

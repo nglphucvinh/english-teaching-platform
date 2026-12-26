@@ -1,3 +1,5 @@
+#[path = "practice.rs"]
+pub(crate) mod practice;
 use super::*;
 use accounts::Api;
 use gloo_net::http::RequestBuilder;

@@ -4,7 +4,7 @@
 
 ## 04 · Creating a course
 
-In the [teacher workspace](../../README.md#teacher-and-student-workspaces), choose **Courses → New course** to start from scratch or **Resources → Curricula** (**Curricula** on Step 21 staging) to copy a published curriculum. A teacher who wants to share a new template first sends a proposal to an administrator.
+In the [teacher workspace](../../README.md#teacher-and-student-workspaces), choose **Courses → New course** to start from scratch or **Resources → Curricula** to copy a published curriculum. A teacher who wants to share a new template first sends a proposal to an administrator.
 
 ```mermaid
 flowchart TD
@@ -26,7 +26,7 @@ flowchart TD
 
 **Check** Approval and publication are separate actions. A copied course has its own draft lessons. Changing the course leaves the published template and other classes intact.
 
-**Step 22 locally** [Teaching resources](../../README.md#teaching-resources) keeps the library private to its owner. A lesson displays the attached version even if the teacher later edits the library item.
+**Library versions** [Teaching resources](../../README.md#teaching-resources) keeps the library private to its owner. A lesson displays the attached version even if the teacher later edits the library item.
 
 **Roster** Open a course, choose **Students**, enter the exact email of an active student and select **Enroll student**. Teachers manage their own courses. Administrators can enroll students across courses. Both can enroll in a draft or active course.
 
