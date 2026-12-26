@@ -195,6 +195,8 @@ Students should be able to record or upload speaking homework, listen to their o
 
 The MVP may use AI to generate a draft transcript with the student's consent. The teacher reviews and corrects it before release and remains responsible for final feedback and evaluation. See [AI scope](#ai-scope) for later proposals.
 
+**Approved 26 December 2026** — [Speaking Transcriber](docs/speaking-transcriber.md) starts before Listening. Teachers can bring a private recording from class, enter numbered questions, review the transcript by question and optionally release a teacher-scored Speaking practice estimate.
+
 ### 6.9 Assessment and grading
 
 The platform shall support quizzes, mid-course assessments, final assessments, teacher-created tests, automatic scoring for objective questions, and manual scoring for writing and speaking.
@@ -469,19 +471,30 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 | 21 | High | F08 Criterion-based rubrics and F15 inline writing corrections, revised drafts and reusable feedback |
 | 22 | High | F05 Versioned question bank and F14 searchable teaching resources |
 | 23 | High | F06 Four-skill exam simulator and F07 repeatable practice with controlled explanations |
+| 23A–C | 23A first | [Speaking Transcriber](#speaking-transcriber-sequence) before Listening, then teacher-reviewed feedback drafts and a private validation pilot |
 | 24 | High | F03 Diagnostic assessment, F04 weekly plans, F23 exam countdown and F31 rule-based recommendations |
 | 25 | High | F09 Mistake notebook, F11 flashcards, F12 spaced repetition and F13 focused grammar practice |
 | 26 | Medium | F16 Skill trends and target gaps, F21 PDF and CSV reports, F22 student portfolios |
 | 27 | Medium | F17 Private tutor notes, F18 lesson preparation, F19 bulk actions, F20 configurable reminders and F25 selective course copying |
-| 28 | Medium | F26–F30 Optional teacher-controlled AI assistance, subject to the limits below |
+| 28 | Medium | Extend teacher-controlled feedback drafting and add F28–F30 practice and question assistance |
 | 29 | Future decision | Evaluate demand for TOEIC, TOEFL, other professional exams and commercial features before committing to any build |
+
+### Speaking Transcriber sequence
+
+The owner prioritized this extension to Step 23 on 26 December 2026. Start Step 23A before Listening. The remaining Step 23 simulator tasks and formal assessment policies stay open.
+
+| Phase | Deliverable | Decision |
+| --- | --- | --- |
+| 23A · Speaking Transcriber | Private teacher uploads, exercise questions, permission, playback, optional draft transcription, correction and teacher-scored practice estimates | Implement first using F26 and Step 21 rubrics |
+| 23B · Feedback assistant | F27 suggestions tied to a verified transcript and specific questions | Teacher checks, edits or rejects every suggestion before sharing |
+| 23C · Scoring pilot | Compare F33 and F34 with independent raters using consented audio | Private evaluation only, no automatic final grading |
 
 ### AI scope
 
 - **Existing and planned enhancements.** F26 keeps optional speaking transcription and teacher review. F27 drafts feedback for the teacher. F28 offers grammar and spelling suggestions during practice. F29 explains vocabulary with examples. F30 drafts questions from authorized materials for teacher approval.
 - **Controls.** Label generated suggestions, obtain consent where applicable, set usage and spending limits and keep core workflows usable with AI disabled. Teachers approve feedback and questions before release. Disable AI writing assistance during formal assessments and timed simulations.
 - **Personalization.** F31 starts with transparent rules based on skill gaps and recent attempts in Step 24. A teacher can override a suggestion. No AI service is required.
-- **Deferred.** F32 conversation practice, F33 pronunciation analysis and F34 AI band estimates require a separate decision. Validate accuracy before considering pronunciation analysis or band estimates. Require independent validation for F34.
+- **Pilot only.** F33 pronunciation analysis and F34 AI band estimates move to a private 23C evaluation. Require independent validation and a separate release decision before learner use. F32 conversation practice remains deferred.
 - **Excluded.** F35 automated final grading of Writing or Speaking. Objective answers can still use defined answer keys.
 
 ### Design references

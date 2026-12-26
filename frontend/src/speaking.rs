@@ -11,16 +11,26 @@ const RECORD_ERROR: &str =
     "Could not record. Allow microphone access over HTTPS or upload audio instead.";
 
 #[component]
-fn Player(url: String, label: String) -> impl IntoView {
+fn Player(
+    url: String,
+    label: String,
+    #[prop(optional)] node: NodeRef<leptos::html::Audio>,
+) -> impl IntoView {
     let cleanup = url.clone();
     on_cleanup(move || {
         let _ = Url::revoke_object_url(&cleanup);
     });
-    view! {<audio controls src=url preload="metadata" aria-label=label></audio>}
+    view! {<audio node_ref=node controls src=url preload="metadata" aria-label=label></audio>}
 }
 
 #[component]
-pub(super) fn Playback(api: Api, course: i64, id: i64, attempt: i32) -> impl IntoView {
+pub(super) fn Playback(
+    api: Api,
+    course: i64,
+    id: i64,
+    attempt: i32,
+    #[prop(optional)] node: NodeRef<leptos::html::Audio>,
+) -> impl IntoView {
     let busy = RwSignal::new(false);
     let error = RwSignal::new("");
     let audio = RwSignal::new(None::<String>);
@@ -52,7 +62,7 @@ pub(super) fn Playback(api: Api, course: i64, id: i64, attempt: i32) -> impl Int
                     {move||if busy.get(){"Loading audio…"}else{"Load recording"}}
                 </button>
             </Show>
-            {move||audio.get().map(|url|view!{<Player url=url label=format!("Submitted recording for attempt {attempt}") />})}
+            {move||audio.get().map(|url|view!{<Player node=node url=url label=if attempt==0{"Speaking exercise recording".to_owned()}else{format!("Submitted recording for attempt {attempt}")} />})}
             <Show when=move||!error.get().is_empty()><p role="alert" class="error-message">{move||error.get()}</p></Show>
         </div>
     }
@@ -210,6 +220,7 @@ pub(super) fn AudioInput(
     file: Attachment,
     recording: RwSignal<bool>,
     consent: RwSignal<bool>,
+    #[prop(optional)] upload_only: bool,
 ) -> impl IntoView {
     let error = RwSignal::new("");
     let capture = Capture {
@@ -262,8 +273,8 @@ pub(super) fn AudioInput(
     view! {
         <div class="audio-input">
             <strong>"Speaking recording"</strong>
-            <small>"Record up to 10 minutes or upload WAV, MP3, WebM or M4A up to 24 MB. Preview before submitting."</small>
-            <div class="course-actions">
+            <small>{if upload_only{"Upload WAV, MP3, WebM or M4A up to 24 MB. Check the recording before saving."}else{"Record up to 10 minutes or upload WAV, MP3, WebM or M4A up to 24 MB. Preview before submitting."}}</small>
+            <div class="course-actions" hidden=upload_only>
                 <Show when=move||recording.get() fallback=move||view!{
                     <button class="secondary-button" type="button" on:click=start disabled=move||file.audio.with(Option::is_some)>"Record audio"</button>
                 }>
@@ -272,7 +283,7 @@ pub(super) fn AudioInput(
                     </button>
                 </Show>
             </div>
-            <label>"Upload audio"<input type="file" disabled=move||recording.get() || file.audio.with(Option::is_some) accept=".wav,.mp3,.webm,.m4a"
+            <label hidden=move||upload_only && file.audio.with(Option::is_some)>"Upload audio"<input type="file" disabled=move||recording.get() || file.audio.with(Option::is_some) accept=".wav,.mp3,.webm,.m4a"
                 on:change=move|e|{
                     let input=event_target::<HtmlInputElement>(&e);
                     capture.choose(input.files().and_then(|files|files.get(0)));

@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · Step 22 merged in [PR #49](https://github.com/nglphucvinh/english-teaching-platform/pull/49) and is [on Render staging](deploy/render.md#staging-results-for-pr-49). [Step 23](#step-23--ielts-simulator-and-practice) covers the IELTS simulator and practice. Production remains disabled.
+**Steps 18 and 23 in progress** · [Step 23](#step-23--ielts-simulator-and-practice) part 1 merged in [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50). [Staging checks](deploy/render.md#staging-results-for-pr-50) passed. **Step 23A — Speaking Transcriber** comes before Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -249,14 +249,34 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 **High** · [Practice guide](README.md#ielts-simulator-and-practice) · [Local implementation](PROJECT_STATUS.md#step-23-local-implementation)
 
-The local build covers Reading and Writing in practice and timed mock sections. All 95 active tests passed. A two-account Chrome walkthrough confirmed pause and recovery, Reading scoring, a fresh retry and Writing submission on expiry. Acceptance remains open pending the remaining features, merge and staging verification.
+[PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50) merged at `9c2f80f` on 26 December 2026. All 95 active local tests passed. A two-account Chrome walkthrough confirmed pause and recovery, Reading scoring, a fresh retry and Writing submission on expiry. The [staging checks](deploy/render.md#staging-results-for-pr-50) confirmed the updated frontend, API health and migration 0026. Step 23 remains open.
 
-- [ ] **F06** Implement the [three assessment modes](BRD.md#assessment-modes). Test timing, accommodations, permitted pauses, attempt limits, reconnection, automatic submission on expiry and duplicate submission protection.
-- [ ] Let the teacher set formal assessment attempt limits and control when students see results, explanations and answers. Verify that existing grades stay intact.
-- [ ] Check Reading passages alongside questions, highlighting, notes, navigation and flags. Verify matching, completion, multiple choice and both Not Given formats.
-- [ ] Check Listening audio restrictions, map and diagram tasks, practice replay and transcript release. Verify Writing tasks for Academic and General Training with word count, timer and saved drafts.
+- [x] Deliver Reading and Writing practice and timed mocks using published bank questions. Verify attempt limits, pauses, extra time, reconnects, expiry, duplicate submissions and grade isolation locally. [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50)
+- [x] Verify the updated static site, API health and migration 0026 on Render and Neon. [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50)
+- [ ] Repeat the two-role practice walkthrough on staging.
+
+- [ ] **F06** Let teachers set formal assessment attempt limits. Verify timing, accommodations, reconnection, expiry, duplicate submissions and earlier grades across the [three assessment modes](BRD.md#assessment-modes).
+- [ ] Let teachers control when students see formal results, explanations and answers. Verify that unreleased material stays private.
+- [x] Check Reading passages alongside questions, highlighting, notes, navigation and flags. Verify matching, completion, multiple choice and both Not Given formats. [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50)
+- [x] Verify Academic and General Training Writing tasks, word count, timer and saved drafts. [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50)
+- [ ] Check Listening audio restrictions, map and diagram tasks, practice replay and transcript release.
 - [ ] Exercise all three Speaking parts with timed cue card preparation, recording, permission denial, playback, timestamped feedback and approved transcripts.
-- [ ] **F07** Offer repeatable practice with optional timing, hints and explanations. Verify that retries do not affect formal grades or reveal protected questions, transcripts or answer keys.
+- [x] **F07** Offer repeatable Reading and Writing practice with optional timing, hints and explanations. Verify that retries leave formal grades unchanged and keep answer keys private. [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50)
+- [ ] Extend the retry and privacy checks to Listening and Speaking, including protected audio and transcripts.
+
+#### Step 23A — Speaking Transcriber
+
+**In progress before Listening** · [Teacher workflow](README.md#speaking-transcriber) · [Local verification](PROJECT_STATUS.md#step-23a-local-implementation)
+
+The local build passed 99 active tests and a two-role Chrome walkthrough with synthetic audio. Transcription used a simulated provider. Leave acceptance open until merge and staging checks.
+
+- [ ] Start in Grading or a course. Select one enrolled student, upload private audio, choose the Speaking part or a full mock and enter the exercise questions.
+- [ ] Require student permission per recording before external transcription. Test withdrawal, independent manual review, retry handling, revoked access and private playback.
+- [ ] Correct the transcript by question and add timestamps and feedback. Restore saved work without restoring approval.
+- [ ] Verify optional teacher-approved Speaking practice estimates, feedback-only release and student access to their own returned work. Preserve formal grades.
+- [ ] Verify both roles on staging after merge and deployment.
+
+**Next phases** · 23B covers teacher-reviewed feedback drafts (F27). 23C is a private validation pilot for audio analysis and estimated bands (F33 and F34). Both require validation before learner-facing use. Keep the remaining simulator and formal assessment checks open.
 
 ### Step 24 — Diagnostics and weekly plans
 
@@ -294,11 +314,13 @@ The local build covers Reading and Writing in practice and timed mock sections. 
 
 **Medium**
 
+The [approved transcriber sequence](#step-23a--speaking-transcriber) brings F26 and the speaking portion of F27 forward. Step 28 retains other AI assistance and spending controls.
+
 - [ ] **F26, F27** Extend the existing consent-based speaking transcript workflow and add feedback drafts. Verify that teachers can edit, reject or approve suggestions before release.
 - [ ] **F28, F29, F30** Offer grammar, spelling and vocabulary help in practice. Let teachers generate draft questions from authorized materials. Require teacher approval before publication.
 - [ ] Test consent, labeling, usage limits, spending controls, provider failure and a fully usable AI-off experience. Disable writing help in timed simulations and formal assessments. Preserve teacher grading authority.
 
-F32–F34 remain deferred. F35 is excluded. See [AI scope](BRD.md#ai-scope) for the decision criteria.
+F32 remains deferred. F33 and F34 are limited to the Step 23C validation pilot. F35 is excluded. See [AI scope](BRD.md#ai-scope) for the decision criteria.
 
 ### Step 29 — Future scope decision
 

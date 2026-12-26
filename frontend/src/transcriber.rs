@@ -1,0 +1,617 @@
+use super::*;
+use ielts_feedback::Released;
+
+#[component]
+pub(crate) fn Shortcut(open: Callback<(i64, &'static str)>) -> impl IntoView {
+    let courses = expect_context::<Signal<Vec<Course>>>();
+    let selected = RwSignal::new(None::<i64>);
+    view! {
+        <div class="voice-shortcut">
+            <label>"Speaking transcriber"
+                <select aria-label="Speaking course" on:change=move|e|selected.set(event_target_value(&e).parse().ok())>
+                    <option value="">"Choose an active course"</option>
+                    {move||courses.get().into_iter().filter(|c|c.status=="active").map(|c|view!{
+                        <option value=c.id.to_string()>{c.title}</option>
+                    }).collect_view()}
+                </select>
+            </label>
+            <button type="button" class="secondary-button" disabled=move||selected.get().is_none()
+                on:click=move|_|if let Some(id)=selected.get_untracked(){open.run((id,"Speaking"))}>"Open transcriber"</button>
+        </div>
+    }
+}
+
+#[derive(Clone, Deserialize)]
+struct Item {
+    id: i64,
+    student: String,
+    title: String,
+    part: String,
+    requested: bool,
+    allowed: bool,
+    #[serde(default)]
+    returned: bool,
+}
+impl Item {
+    fn status(&self) -> &'static str {
+        if self.returned {
+            "Feedback returned"
+        } else if self.allowed {
+            "Transcription allowed"
+        } else if self.requested {
+            "Permission requested"
+        } else {
+            "Private draft"
+        }
+    }
+    fn label(&self) -> String {
+        let part = if self.part == "mock" {
+            "Full mock".to_owned()
+        } else {
+            format!("Part {}", self.part)
+        };
+        format!("{} · {part}", self.student)
+    }
+}
+#[derive(Clone, Deserialize)]
+struct Index {
+    items: Vec<Item>,
+    enabled: bool,
+}
+#[derive(Clone, Default, Deserialize, Serialize)]
+struct Answer {
+    transcript: String,
+    note: String,
+    seconds: Option<i32>,
+}
+#[derive(Clone, Deserialize)]
+struct ResultView {
+    answers: Vec<Answer>,
+    feedback: String,
+    report: Option<Released>,
+}
+#[derive(Clone, Deserialize)]
+struct Detail {
+    #[serde(flatten)]
+    item: Item,
+    questions: Vec<String>,
+    generated: Option<String>,
+    consent_version: i64,
+    released: Option<ResultView>,
+}
+#[derive(Clone)]
+enum Screen {
+    List(Vec<Item>),
+    New,
+    Review(Box<Detail>),
+}
+#[derive(Clone, Copy)]
+struct Desk {
+    api: Api,
+    course: i64,
+    teacher: bool,
+    active: bool,
+    enabled: StoredValue<bool>,
+    page: RwSignal<Option<Screen>>,
+    busy: RwSignal<bool>,
+    error: RwSignal<&'static str>,
+}
+impl Desk {
+    fn url(self) -> String {
+        format!("{API_BASE_URL}/api/courses/{}/transcriber", self.course)
+    }
+    fn load(self, id: Option<i64>, action: Option<(RequestBuilder, Value, Option<Attachment>)>) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        self.error.set("");
+        spawn_local(async move {
+            let result = async {
+                let mut selected = id;
+                if let Some((request, mut data, file)) = action {
+                    if let Some(file) = file {
+                        let staged = file.stage(self.api, self.course, None, true).await?;
+                        if self.busy.is_disposed() {
+                            return Err(accounts::UNAVAILABLE);
+                        }
+                        data["file_id"] = json!(staged.ok_or("Choose a recording first.")?);
+                    }
+                    selected = Some(self.api.send::<i64>(request, Some(data)).await?);
+                    if self.busy.is_disposed() {
+                        return Err(accounts::UNAVAILABLE);
+                    }
+                    self.page.set(None);
+                }
+                if let Some(id) = selected {
+                    let data = self
+                        .api
+                        .send(Request::get(&format!("{}/{id}", self.url())), None)
+                        .await?;
+                    Ok(Screen::Review(Box::new(data)))
+                } else {
+                    let data = self
+                        .api
+                        .send::<Index>(Request::get(&self.url()), None)
+                        .await?;
+                    if !self.busy.is_disposed() {
+                        self.enabled.set_value(data.enabled)
+                    }
+                    Ok(Screen::List(data.items))
+                }
+            }
+            .await;
+            if self.busy.is_disposed() {
+                return;
+            }
+            self.busy.set(false);
+            match result {
+                Ok(page) => self.page.set(Some(page)),
+                Err(e) => self.error.set(e),
+            }
+        })
+    }
+}
+#[component]
+pub(crate) fn Reviews(api: Api, course: i64, teacher: bool, active: bool) -> impl IntoView {
+    let desk = Desk {
+        api: api
+            .with_conflict("This review changed. Refresh Speaking and reopen it.")
+            .with_validation("Check the questions, answers and selected criteria."),
+        course,
+        teacher,
+        active,
+        enabled: StoredValue::new(false),
+        page: RwSignal::new(None),
+        busy: RwSignal::new(false),
+        error: RwSignal::new(""),
+    };
+    desk.load(None, None);
+    view! {
+        <section class="assignments voice">
+            <div class="side-heading">
+                <h2>{if teacher{"Speaking transcriber"}else{"Speaking reviews"}}</h2>
+                <button class="link-button" disabled=move||desk.busy.get() on:click=move|_|if drafts::can_leave(){desk.load(None,None)}>
+                    {move||desk.page.with(|p|if matches!(p,None|Some(Screen::List(_))){"Refresh speaking"}else{"Back to reviews"})}
+                </button>
+            </div>
+            <Show when=move||desk.busy.get()><p role="status">"Working…"</p></Show>
+            <Show when=move||!desk.error.get().is_empty()><p role="alert" class="error-message">{move||desk.error.get()}</p></Show>
+            {move||desk.page.get().map(|screen|match screen{
+                Screen::List(items)=>view!{<History desk=desk items=items />}.into_any(),
+                Screen::New=>view!{<Upload desk=desk />}.into_any(),
+                Screen::Review(detail)=>view!{<Review desk=desk detail=*detail />}.into_any(),
+            })}
+        </section>
+    }
+}
+
+#[component]
+fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
+    view! {
+        <p>{if desk.teacher{"Review recordings from class. Speaking homework stays in Assignments. Practice estimates are separate from course grades."}else{"Listen to your recordings, manage transcription permission and read feedback from your teacher."}}</p>
+        {(desk.teacher&&desk.active).then(||view!{
+            <button class="primary-button" disabled=move||desk.busy.get() on:click=move|_|{desk.error.set("");desk.page.set(Some(Screen::New))}>"New speaking review"</button>
+        })}
+        {items.is_empty().then(||view!{<p class="empty-state">"No speaking reviews yet."</p>})}
+        {items.into_iter().map(|item|{
+            let id=item.id;
+            let name=item.label();
+            let status=item.status();
+            view!{
+                <article class="voice-row">
+                    <div><small>{name}</small><h3>{item.title}</h3><span>{status}</span></div>
+                    <button class="secondary-button" disabled=move||desk.busy.get() on:click=move|_|desk.load(Some(id),None)>"Open review"</button>
+                </article>
+            }
+        }).collect_view()}
+    }
+}
+
+fn questions(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let rest = s.trim_start_matches(|c: char| c.is_ascii_digit());
+            if rest.len() < s.len()
+                && let Some(prompt) = rest.strip_prefix(['.', ')'])
+                && !prompt.trim().is_empty()
+            {
+                return prompt.trim().to_owned();
+            }
+            s.to_owned()
+        })
+        .collect()
+}
+
+#[component]
+fn Upload(desk: Desk) -> impl IntoView {
+    let students = RwSignal::new(Vec::<Member>::new());
+    let student = RwSignal::new(None::<i64>);
+    let title = RwSignal::new(String::new());
+    let part = RwSignal::new("1".to_owned());
+    let prompts = RwSignal::new(Vec::<String>::new());
+    let file = Attachment::new();
+    let request = RwSignal::new(false);
+    let confirmed = RwSignal::new(false);
+    spawn_local(async move {
+        let url = format!("{API_BASE_URL}/api/courses/{}/enrollments", desk.course);
+        let result = desk.api.send::<Roster>(Request::get(&url), None).await;
+        if students.is_disposed() {
+            return;
+        }
+        match result {
+            Ok(data) => students.set(
+                data.students
+                    .into_iter()
+                    .filter(|m| m.eligible && m.status == "active")
+                    .collect(),
+            ),
+            Err(e) => desk.error.set(e),
+        }
+    });
+    let submit = move |e: SubmitEvent| {
+        e.prevent_default();
+        let data = json!({"student_id":student.get_untracked(),"title":title.get_untracked().trim(),"part":part.get_untracked(),
+            "questions":prompts.get_untracked(),"permission_requested":request.get_untracked(),"storage_confirmed":confirmed.get_untracked()});
+        desk.load(None, Some((Request::post(&desk.url()), data, Some(file))))
+    };
+    let ready = move || {
+        student.get().is_some()
+            && file.audio.with(Option::is_some)
+            && confirmed.get()
+            && !title.with(|t| t.trim().is_empty())
+            && prompts.with(|v| {
+                (1..=30).contains(&v.len()) && v.iter().all(|q| q.chars().count() <= 2000)
+            })
+    };
+    view! {
+        <form class="account-form" on:submit=submit>
+            <fieldset disabled=move||desk.busy.get()>
+                <legend>"New speaking review"</legend>
+                <label>"Student"<select required on:change=move|e|{student.set(event_target_value(&e).parse().ok());confirmed.set(false);request.set(false);}>
+                    <option value="">"Choose an enrolled student"</option>
+                    {move||students.with(|v|v.iter().map(|m|view!{<option value=m.student_id.to_string()>{format!("{} · {}",m.display_name,m.email)}</option>}).collect_view())}
+                </select></label>
+                <div class="voice-grid">
+                    <label>"Exercise title"<input required maxlength="200" placeholder="Exercise 5 · Fashion" on:input=move|e|title.set(event_target_value(&e)) /></label>
+                    <label>"Speaking part"<select on:change=move|e|part.set(event_target_value(&e))>
+                        <option value="1">"Part 1 · Interview"</option><option value="2">"Part 2 · Long turn"</option>
+                        <option value="3">"Part 3 · Discussion"</option><option value="mock">"Full mock"</option>
+                    </select></label>
+                </div>
+                <label>"Exercise questions"<textarea required rows="4" placeholder="1. Are you interested in fashion?\n2. What kind of clothes do you usually wear?"
+                    on:input=move|e|prompts.set(questions(&event_target_value(&e)))></textarea>
+                    <small>"One question or cue per line, up to 30. Each can have up to 2,000 characters."</small>
+                </label>
+                <ol class="voice-preview">{move||prompts.get().into_iter().map(|q|view!{<li>{q}</li>}).collect_view()}</ol>
+                <div on:change=move|_|confirmed.set(false)>
+                    <speaking::AudioInput file=file recording=RwSignal::new(false) consent=request upload_only=true />
+                </div>
+                <label class="toggle"><input type="checkbox" prop:checked=move||confirmed.get() on:change=move|e|confirmed.set(event_target_checked(&e)) />
+                    "I have permission to store this student’s recording and share it with the selected student."</label>
+                {if desk.enabled.get_value(){
+                    view!{<label class="toggle"><input type="checkbox" prop:checked=move||request.get() on:change=move|e|request.set(event_target_checked(&e)) />
+                        "Share the questions and recording now to request permission for OpenAI transcription."</label>}.into_any()
+                }else{view!{<small>"Automatic transcription is off. You can type the transcript and review the recording manually."</small>}.into_any()}}
+                <button class="primary-button" disabled=move||!ready()>{move||if request.get(){"Save and request permission"}else{"Save private review"}}</button>
+            </fieldset>
+        </form>
+    }
+}
+
+type Audio = NodeRef<leptos::html::Audio>;
+
+fn play_at(audio: Audio, seconds: i32) {
+    if let Some(player) = audio.get_untracked() {
+        player.set_current_time(seconds as f64);
+        let _ = player.play();
+    }
+}
+
+#[component]
+fn Review(desk: Desk, detail: Detail) -> impl IntoView {
+    let id = detail.item.id;
+    let audio = Audio::new();
+    let allowed = detail.item.allowed;
+    let requested = detail.item.requested;
+    let version = detail.consent_version;
+    let permission = move |_| {
+        let text = if allowed {
+            "Withdraw permission for future transcription? This cannot undo a request already sent."
+        } else {
+            "Allow this recording to be sent to OpenAI for transcription? Your voice and spoken details may identify you."
+        };
+        if window().confirm_with_message(text).unwrap_or(false) {
+            desk.load(
+                None,
+                Some((
+                    Request::put(&format!("{}/{id}/consent", desk.url())),
+                    json!({"version":version,"allow":!allowed}),
+                    None,
+                )),
+            );
+        }
+    };
+    view! {
+        <small class="eyebrow">{detail.item.label()}</small>
+        <h3>{detail.item.title.clone()}</h3>
+        <speaking::Playback api=desk.api course=desk.course id=id attempt=0 node=audio />
+        {if let Some(result)=detail.released{
+            view!{<Summary questions=detail.questions result=result audio=audio />}.into_any()
+        }else if desk.teacher&&desk.active{
+            view!{<Editor desk=desk detail=detail audio=audio />}.into_any()
+        }else{
+            view!{
+                <ol>{detail.questions.into_iter().map(|q|view!{<li>{q}</li>}).collect_view()}</ol>
+                {(!desk.teacher&&desk.active&&requested).then(||view!{
+                    <article class="voice-card">
+                        <h3>{if allowed{"Transcription allowed"}else{"Optional transcription"}}</h3>
+                        <p>"Your teacher can send this recording to OpenAI for a draft transcript only with your permission. Your teacher can still review it manually. Withdrawal stops future requests and cannot undo audio already sent."</p>
+                        <button class="secondary-button" disabled=move||desk.busy.get() on:click=permission>
+                            {if allowed{"Withdraw permission"}else{"Allow transcription"}}
+                        </button>
+                    </article>
+                })}
+                <p>"Feedback has not been returned yet."</p>
+            }.into_any()
+        }}
+    }
+}
+
+#[component]
+fn Summary(questions: Vec<String>, result: ResultView, audio: Audio) -> impl IntoView {
+    view! {
+        {questions.into_iter().zip(result.answers).enumerate().map(|(i,(q,a))|view!{
+            <article class="voice-card">
+                <h4>{format!("{}. {q}",i+1)}</h4>
+                {a.seconds.map(|s|view!{<button class="link-button" disabled=move||audio.get().is_none() on:click=move|_|play_at(audio,s)>{format!("Play from {}:{:02}",s/60,s%60)}</button>})}
+                {(!a.transcript.trim().is_empty()).then(||view!{<p class="task-copy">{a.transcript}</p>})}
+                {(!a.note.trim().is_empty()).then(||view!{<p class="returned task-copy">{a.note}</p>})}
+            </article>
+        }).collect_view()}
+        <h4>"Teacher feedback"</h4><p class="task-copy">{result.feedback}</p>
+        {result.report.map(|released|view!{<feedback::Results released=released />})}
+    }
+}
+
+#[component]
+fn Generated(
+    desk: Desk,
+    id: i64,
+    allowed: bool,
+    requested: bool,
+    initial: Option<String>,
+    answers: RwSignal<Vec<Answer>>,
+    share: RwSignal<bool>,
+    editor: feedback::Editor,
+) -> impl IntoView {
+    let text = RwSignal::new(initial);
+    let generate = move |_| {
+        if desk.busy.get_untracked()
+            || !window()
+                .confirm_with_message(
+                    "Send this recording to OpenAI for a private draft? This may incur a charge.",
+                )
+                .unwrap_or(false)
+        {
+            return;
+        }
+        desk.busy.set(true);
+        desk.error.set("");
+        spawn_local(async move {
+            let result = desk
+                .api
+                .send::<String>(
+                    Request::post(&format!("{}/{id}/transcript", desk.url())),
+                    None,
+                )
+                .await;
+            if desk.busy.is_disposed() {
+                return;
+            }
+            desk.busy.set(false);
+            match result {
+                Ok(value) => text.set(Some(value)),
+                Err(e) => desk.error.set(e),
+            }
+        })
+    };
+    let area = NodeRef::<leptos::html::Textarea>::new();
+    let target = RwSignal::new(0usize);
+    let status = RwSignal::new(String::new());
+    let count = answers.with_untracked(Vec::len);
+    let copy = move |_| {
+        let Some(field) = area.get_untracked() else {
+            return;
+        };
+        let raw = field.value();
+        let offset = |n: u32| ielts_feedback::byte_offset(&raw, n as usize);
+        let start = field.selection_start().ok().flatten().and_then(offset);
+        let end = field.selection_end().ok().flatten().and_then(offset);
+        let value = match start
+            .zip(end)
+            .and_then(|(a, b)| raw.get(a..b))
+            .map(str::trim)
+        {
+            Some(s) if !s.is_empty() => s,
+            _ if count == 1 => raw.trim(),
+            _ => {
+                status.set("Select an answer in the draft first.".into());
+                return;
+            }
+        };
+        let index = target.get_untracked();
+        if answers.with_untracked(|a| !a[index].transcript.is_empty())
+            && !window()
+                .confirm_with_message("Replace the current transcript for this question?")
+                .unwrap_or(false)
+        {
+            return;
+        }
+        answers.update(|a| a[index].transcript = value.to_owned());
+        share.set(false);
+        editor.approved.set(false);
+        status.set(format!(
+            "Copied to question {}. Check the wording below.",
+            index + 1
+        ));
+    };
+    view! {
+        <div class="transcript-editor">
+            <strong>"Transcript"</strong>
+            <small>"Check the recording and keep only the student’s words. Correct each answer below."</small>
+            <Show when=move||text.with(Option::is_some)>
+                <label>"Private generated draft"<textarea node_ref=area readonly rows="6" prop:value=move||text.get().unwrap_or_default()></textarea></label>
+                <small>"Select an answer in the draft and copy it to a question. The original draft stays private."</small>
+                <label>"Destination question"
+                    <select on:change=move|e|target.set(event_target_value(&e).parse().unwrap_or(0))>
+                        {(0..count).map(|i|view!{<option value=i.to_string()>{format!("Question {}",i+1)}</option>}).collect_view()}
+                    </select>
+                </label>
+                <button type="button" class="secondary-button" on:click=copy>"Copy to question"</button>
+                <span role="status">{move||status.get()}</span>
+            </Show>
+            {if allowed&&desk.enabled.get_value(){
+                view!{
+                    <Show when=move||text.with(Option::is_none)>
+                        <button type="button" class="secondary-button" disabled=move||desk.busy.get() on:click=generate>"Generate draft"</button>
+                    </Show>
+                }.into_any()
+            }else{
+                view!{<small>{if requested&&!allowed{"Waiting for student permission. Reopen this review to check. You can type the transcript now."}else{"Manual transcription · No audio will be sent to OpenAI."}}</small>}.into_any()
+            }}
+        </div>
+    }
+}
+
+#[component]
+fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
+    let id = detail.item.id;
+    let count = detail.questions.len();
+    let answers = RwSignal::new(vec![Answer::default(); count]);
+    let message = RwSignal::new(String::new());
+    let editor = feedback::Editor::new();
+    let share = RwSignal::new(false);
+    let preview = RwSignal::new(false);
+    let draft = drafts::Draft::connect(
+        desk.api,
+        desk.course,
+        format!("transcriber/{id}"),
+        true,
+        move || json!({"answers":answers.get(),"feedback":message.get(),"marking":editor.marking.get()}),
+        move |data| {
+            if let Ok(saved) = serde_json::from_value::<Vec<Answer>>(data["answers"].clone())
+                && saved.len() == count
+            {
+                answers.set(saved);
+                message.set(data["feedback"].as_str().unwrap_or_default().into());
+                editor.restore(&data);
+                share.set(false);
+                preview.set(false);
+            }
+        },
+    );
+    let ready = move || {
+        draft.ready()
+            && !desk.busy.get()
+            && editor.ready()
+            && !message.with(|s| s.trim().is_empty())
+            && (!share.get() || answers.with(|v| v.iter().any(|a| !a.transcript.trim().is_empty())))
+    };
+    let release = move |_| {
+        if !ready() || !preview.get_untracked() {
+            return;
+        }
+        if window().confirm_with_message("Return this feedback and recording to the student? This is final. Unshared drafts will be discarded.").unwrap_or(false){
+            let data=json!({"version":draft.version(),"approved":editor.approved.get_untracked(),"share_transcript":share.get_untracked()});
+            desk.load(None,Some((Request::post(&format!("{}/{id}",desk.url())),data,None)));
+        }
+    };
+    let prompts = StoredValue::new(detail.questions.clone());
+    let summary = move || {
+        let mut rows = answers.get();
+        if !share.get() {
+            for a in &mut rows {
+                a.transcript.clear();
+            }
+        }
+        let marking = editor.marking.get();
+        let report = marking.has_rubric().then(|| Released {
+            estimates: marking.estimates(),
+            marking,
+        });
+        ResultView {
+            answers: rows,
+            feedback: message.get(),
+            report,
+        }
+    };
+    let invalidate = move || {
+        share.set(false);
+        editor.approved.set(false);
+        preview.set(false)
+    };
+    view! {
+        {draft.notice()}
+        <fieldset class="voice-editor account-form" disabled=move||desk.busy.get()||!draft.editable() hidden=move||preview.get()>
+            <Generated desk=desk id=id allowed=detail.item.allowed requested=detail.item.requested initial=detail.generated answers=answers share=share editor=editor />
+            {detail.questions.into_iter().enumerate().map(|(i,q)|{
+                let seconds=move||answers.with(|a|a[i].seconds);
+                let update_time=move|s|{invalidate();answers.update(|a|a[i].seconds=s)};
+                view!{
+                    <article class="voice-card">
+                        <h4>{format!("{}. {q}",i+1)}</h4>
+                        <div class="course-actions">
+                            <label>"Start in seconds (optional)"<input type="number" min="0" max="86400" step="1"
+                                prop:value=move||seconds().map(|s|s.to_string()).unwrap_or_default()
+                                on:input=move|e|update_time(event_target_value(&e).parse::<i32>().ok().filter(|s|(0..=86400).contains(s))) /></label>
+                            <button class="link-button" disabled=move||audio.get().is_none() on:click=move|_|{
+                                if let Some(player)=audio.get_untracked(){update_time(Some(player.current_time() as i32))}
+                            }>"Mark current time"</button>
+                            <button class="link-button" disabled=move||audio.get().is_none()||seconds().is_none()
+                                on:click=move|_|if let Some(s)=seconds(){play_at(audio,s)}>"Play answer"</button>
+                        </div>
+                        <label>"Student transcript"<textarea rows="4" maxlength="50000"
+                            prop:value=move||answers.with(|a|a[i].transcript.clone())
+                            on:input=move|e|{invalidate();answers.update(|a|a[i].transcript=event_target_value(&e))}></textarea></label>
+                        <label>"Feedback on this answer"<textarea rows="2" maxlength="2000"
+                            prop:value=move||answers.with(|a|a[i].note.clone())
+                            on:input=move|e|{invalidate();answers.update(|a|a[i].note=event_target_value(&e))}></textarea></label>
+                    </article>
+                }
+            }).collect_view()}
+            <label>"Overall feedback (required)"<textarea rows="4" maxlength="5000" prop:value=move||message.get()
+                on:input=move|e|{invalidate();message.set(event_target_value(&e))}></textarea></label>
+            <small>"Listen before scoring pronunciation and fluency. Leave Speaking unchecked for short samples or insufficient evidence."</small>
+            <feedback::Rubrics editor=editor writing=false speaking=true />
+            <label class="toggle"><input type="checkbox" prop:checked=move||share.get()
+                disabled=move||answers.with(|a|a.iter().all(|v|v.transcript.trim().is_empty()))
+                on:change=move|e|share.set(event_target_checked(&e)) />"I reviewed the transcripts and want to share them."</label>
+            <small>"Only the selected student will receive this recording, the exercise, timestamps and feedback. Sharing transcripts and estimates is optional."</small>
+            <button type="button" class="primary-button" disabled=move||!ready() on:click=move|_|preview.set(true)>"Preview feedback"</button>
+        </fieldset>
+        <Show when=move||preview.get()>
+            <div class="voice-card">
+                <h3>"Student preview"</h3>
+                <Summary questions=prompts.get_value() result=summary() audio=audio />
+                <div class="course-actions">
+                    <button class="secondary-button" disabled=move||desk.busy.get() on:click=move|_|preview.set(false)>"Edit review"</button>
+                    <button class="primary-button" disabled=move||!ready() on:click=release>"Return feedback"</button>
+                </div>
+            </div>
+        </Show>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn splits_numbered_exercises_without_dropping_plain_prompts() {
+        assert_eq!(
+            super::questions(" 1. Fashion?\r\n\n2) Why?\nYour example\n2026 plans"),
+            ["Fashion?", "Why?", "Your example", "2026 plans"]
+        );
+    }
+}

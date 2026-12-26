@@ -22,7 +22,7 @@ Select `etp-staging` in the [Neon console](https://console.neon.tech/). Its defa
 
 ### Create the first administrator
 
-**Staging is initialized.** The database has 24 successful migrations through 0025. The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
+**Staging is initialized.** The database has 25 successful migrations through 0026. The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
 
 For a fresh database, do this **before** publishing the API so the address is reserved. From the repository root on your Mac, use the same reviewed commit as the deployment. Replace the example email and display name. Paste the staging connection string and a unique administrator password only into the hidden prompts. The command applies migrations and creates the account. The subshell discards the variables on exit.
 
@@ -168,6 +168,16 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 3. Reload any signed-in tabs left open across a deployment. Older builds can continue polling. Leave the updated workspace open without interacting. Inbox polling pauses immediately in hidden tabs and after three minutes in an unattended visible tab. Bring the tab back or interact with the page to resume. **Refresh inbox** still works manually.
 4. Close other clients and leave the API idle with an empty cleanup queue. Check the compute state in the Neon console without opening a table or running SQL. Expect [Neon Free to suspend](https://neon.com/docs/introduction/scale-to-zero) after five minutes without database activity. [Render Free](https://render.com/docs/free) can spin down after 15 minutes without inbound traffic. Allow for a cold start on the next request.
 5. Check that overdue files are reclaimed after a restart. The worker checks PostgreSQL at startup and schedules the next deadline using the database clock. Committed local queue changes wake it. A six-hour fallback catches missed notifications and work left by another replica. An offline API processes overdue work when it starts again. The pool releases idle connections after about 90 seconds.
+
+### Staging results for PR 50
+
+On 26 December 2026 at 08:24 UTC, [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50) merged Reading and Writing practice and timed mock sections as [`9c2f80f`](https://github.com/nglphucvinh/english-teaching-platform/commit/9c2f80f5d4eb3b08421553cb3b6e89c07acff8c5). [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51920476840) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51921476333) passed. The owner reported deploying to Render.
+
+- The [direct API](https://etp-api-staging.onrender.com/api/health) and [web proxy](https://etp-web-staging.onrender.com/api/health) returned HTTP 200, healthy database status and `Cache-Control: private, no-store`. The practice route returned 401 without a session.
+- A read-only Neon check confirmed 25 successful migrations through 0026 (`practice`), zero failures, both practice tables and the `practice_status` view.
+- **Static site verified.** An earlier check found the previous bundle. After the owner redeployed the frontend, both the root URL and a fresh index request returned the build last modified at 08:39:31 UTC. Both served `9a0419110a9dbf3a` with **Start mock**, **Pause practice**, **Writing self-review**, **Publish section**, **Start practice** and **Attempt submitted**.
+
+For a separate authenticated walkthrough, use synthetic accounts to repeat the [local practice walkthrough](../PROJECT_STATUS.md#step-23-local-implementation) and confirm that formal grades stay unchanged. No classroom data was changed during the deployment checks.
 
 ### Staging results for PR 49
 

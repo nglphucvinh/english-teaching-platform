@@ -230,6 +230,7 @@ pub(super) fn Actions(board: Board) -> impl IntoView {
                 {if teacher {
                     view!{
                         <Show when=grading fallback=move||view!{<TeacherHome board=board />}>
+                            <assignments::transcriber::Shortcut open=board.open />
                             <Queue board=board />
                         </Show>
                     }.into_any()

@@ -99,6 +99,7 @@ pub(super) fn TeacherCourseManagement(session: Session, on_logout: Callback<()>)
     let library = Signal::derive(move || {
         courses.with(|items| items.iter().map(|item| item.details.clone()).collect())
     });
+    provide_context(library);
     let selected = move || {
         let id = nav.course.get();
         courses.with(|items| items.iter().find(|c| Some(c.details.id) == id).cloned())

@@ -8,6 +8,8 @@ use web_sys::HtmlInputElement;
 
 #[path = "speaking.rs"]
 mod speaking;
+#[path = "transcriber.rs"]
+pub(crate) mod transcriber;
 
 #[derive(Clone, Deserialize)]
 struct Task {
@@ -154,7 +156,7 @@ impl Panel {
         self.notice.set("");
         spawn_local(async move {
             if let Some(file) = upload {
-                let result = file.stage(self, id).await;
+                let result = file.stage(self.api, self.course, id, false).await;
                 if self.busy.is_disposed() {
                     return;
                 }
@@ -414,7 +416,13 @@ impl Attachment {
                 .and_then(|files| files.get(0))
         })
     }
-    async fn stage(self, panel: Panel, id: Option<i64>) -> Result<Option<i64>, &'static str> {
+    async fn stage(
+        self,
+        api: Api,
+        course: i64,
+        id: Option<i64>,
+        teacher_audio: bool,
+    ) -> Result<Option<i64>, &'static str> {
         if let Some(saved) = self.uploaded.get_untracked() {
             return Ok(Some(saved));
         }
@@ -436,8 +444,7 @@ impl Attachment {
             }
         };
         let mut request = Request::post(&format!(
-            "{API_BASE_URL}/api/courses/{}/assignment-files",
-            panel.course
+            "{API_BASE_URL}/api/courses/{course}/assignment-files"
         ))
         .header("Idempotency-Key", &key)
         .header(
@@ -451,7 +458,10 @@ impl Attachment {
         if let Some(assignment) = id {
             request = request.query([("assignment_id", assignment.to_string())]);
         }
-        let response = panel.api.fetch(request, Some(Payload::File(file))).await?;
+        if teacher_audio {
+            request = request.query([("speaking", "true")]);
+        }
+        let response = api.fetch(request, Some(Payload::File(file))).await?;
         let saved = response
             .json::<i64>()
             .await

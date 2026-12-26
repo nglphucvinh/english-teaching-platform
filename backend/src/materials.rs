@@ -290,7 +290,7 @@ fn storage_error(error: impl std::fmt::Display) -> StatusCode {
     StatusCode::SERVICE_UNAVAILABLE
 }
 
-fn content_type(name: &str, homework: bool) -> Result<&'static str, StatusCode> {
+pub(super) fn content_type(name: &str, homework: bool) -> Result<&'static str, StatusCode> {
     if name.len() > 255
         || name.starts_with('.')
         || name.contains(['/', '\\'])

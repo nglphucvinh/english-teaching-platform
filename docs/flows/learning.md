@@ -115,7 +115,7 @@ flowchart TD
 
 ## 11 · Practice and timed mock sections
 
-In the local Step 23 build, a teacher publishes a Reading or Writing section from the question bank. Each learner has a private attempt history. The [formal assessment flow](#07--grading-an-assessment) stays separate.
+In [Step 23 part 1](../../deploy/render.md#staging-results-for-pr-50), a teacher publishes a Reading or Writing section from the question bank. Each learner has a private attempt history. The [formal assessment flow](#07--grading-an-assessment) stays separate.
 
 ```mermaid
 flowchart TD
@@ -139,3 +139,28 @@ flowchart TD
 **Check** A lost connection leaves the clock running. The deadline applies even while the API sleeps. A retry preserves earlier results and never changes course grades. Writing is for self-review. Answer keys and private bank notes stay hidden.
 
 [Practice guide](../../README.md#ielts-simulator-and-practice) · [Attempt rules](../../backend/src/practice.rs)
+
+## 12 · Reviewing a recording from class
+
+[Speaking Transcriber](../../README.md#speaking-transcriber) is in local development. The teacher owns the review. The student controls external processing of that recording.
+
+```mermaid
+flowchart TD
+    A["Teacher selects student and exercise, checks recording and confirms permission to store it"] --> B{"Ask for transcription permission?"}
+    B -->|No| C["Teacher reviews privately"]
+    B -->|Yes| D["Share the recording and questions with the selected student"]
+    D --> E{"Student allows transcription?"}
+    E -->|No or waiting| C
+    E -->|Yes| F["Teacher requests a private draft"]
+    F -->|Failure or withdrawal| C
+    F -->|Successful and still allowed| G["Assign transcript selections to questions"]
+    G --> H["Check each answer, mark playback times and write feedback"]
+    C --> H
+    H --> I{"Enough evidence for all four criteria?"}
+    I -->|Yes| J["Teacher enters scores and approves estimate"]
+    J --> K["Choose whether to share corrected transcripts"]
+    I -->|No| K
+    K --> L["Preview and return feedback to the selected student"]
+```
+
+**Check** A student who receives a permission request can hear the audio and read the questions. Private drafts stay with the teacher. Withdrawal prevents further external requests and invalidates pending responses. Returning feedback clears drafts and leaves course points unchanged.

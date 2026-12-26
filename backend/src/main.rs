@@ -21,6 +21,7 @@ mod library;
 mod materials;
 mod profiles;
 mod progress;
+mod transcriber;
 mod transcription;
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -563,6 +564,26 @@ fn router(app_state: AppState) -> Router {
             axum::routing::patch(communication::resolve),
         )
         .route("/api/student/dashboard", get(dashboard::student))
+        .route(
+            "/api/courses/{course}/transcriber",
+            get(transcriber::list).post(transcriber::create),
+        )
+        .route(
+            "/api/courses/{course}/transcriber/{id}",
+            get(transcriber::detail).post(transcriber::release),
+        )
+        .route(
+            "/api/courses/{course}/transcriber/{id}/consent",
+            axum::routing::put(transcriber::consent),
+        )
+        .route(
+            "/api/courses/{course}/transcriber/{id}/transcript",
+            post(transcription::generate_review),
+        )
+        .route(
+            "/api/courses/{course}/drafts/transcriber/{id}",
+            get(transcriber::read).put(transcriber::save),
+        )
         .route(
             "/api/courses/{course}/practice",
             get(practice::list).post(practice::publish),
