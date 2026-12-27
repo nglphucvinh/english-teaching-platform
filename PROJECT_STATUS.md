@@ -2,12 +2,12 @@
 
 ## English Teaching Platform
 
-**Last updated:** 26 December 2026<br>
+**Last updated:** 27 December 2026<br>
 **Workflow reference:** [Platform flowcharts](docs/flows/README.md)<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Full Rust  
-**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice shipped in PR #50. [PR #51](deploy/render.md#staging-results-for-pr-51) deployed the Speaking Transcriber to Render staging with migration 0027. [Step 23B](#step-23b-local-implementation) adds automatic private AI previews locally, ahead of Listening. Step 18 launch checks remain open and production remains disabled.
+**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice, teacher uploads and [Step 23B private Speaking previews](deploy/render.md#staging-results-for-pr-52) are on Render staging. Neon is verified through migration 0029. The current priority is [Step 23B.1a](#step-23b1a-local-benchmark) before Listening. Step 18 launch checks remain open and production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -37,10 +37,10 @@ On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independe
 | 20 | [Personalized home pages and grading](README.md#personalized-dashboards-and-centralized-grading) use existing course permissions, audio, drafts and correction history. | Deployed to Render. Neon confirmed migration 0023. |
 | 21 | [IELTS rubrics and feedback](README.md#ielts-rubrics-and-feedback) are live on staging. | Neon confirmed migration 0024. |
 | 22 | The [teaching library](README.md#teaching-resources) combines versioned questions, materials and existing curricula. | Deployed to Render. Neon confirmed migration 0025. |
-| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) and [teacher-uploaded recordings](README.md#speaking-transcriber) are on staging. | Finish [AI previews](#step-23b-local-implementation) before Listening. Preserve the [remaining Step 23 work](#remaining-step-23-work). |
+| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) and [Speaking Transcriber previews](README.md#speaking-transcriber) are on staging. | Evaluate [local pronunciation tools](#step-23b1a-local-benchmark) before Listening. Preserve the [remaining Step 23 work](#remaining-step-23-work). |
 | 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
 | 26–27 | Class reports and in-app notifications already exist. | Add skill trends, exports, portfolios, private tutor notes, lesson planning, safe copying, bulk actions and configurable reminders. |
-| 28 | F26 transcription is on staging. Speaking feedback drafts move to [Step 23B](#step-23b-local-implementation). | Add other drafting, spending controls and practice assistance under the [AI limits](BRD.md#ai-scope). |
+| 28 | F26 transcription and the Speaking portion of F27 shipped in [Steps 23A and 23B](#step-23b-provider-switch). | Add other drafting, spending controls and practice assistance under the [AI limits](BRD.md#ai-scope). |
 | 29 | The current scope is free IELTS preparation. | Decide separately whether additional exams or commercial features justify investment. No implementation commitment. |
 
 **Design decisions to preserve**
@@ -75,11 +75,11 @@ Step 11 merged in [PR #23](https://github.com/nglphucvinh/english-teaching-platf
 
 ## 4. AI Direction
 
-Staging offers optional transcription of speaking homework and teacher uploads. The owner now prefers Groq with the option to select OpenAI. [Step 23B](#step-23b-local-implementation) sends authorized audio and questions for a private transcript and editable comments on all four criteria. The teacher decides what to return and enters any scores.
+The owner prefers Groq with the option to select OpenAI. [Step 23B](#step-23b-provider-switch) keeps permission specific to the provider and purpose. Groq feedback uses the transcript and questions. Teachers listen for pace and pronunciation, edit the draft and decide which comments, transcript and teacher-entered scores to return. The active Render provider still needs verification in the teacher workspace.
 
 The teacher approves transcripts, feedback and final Writing and Speaking grades. Step 24 starts with explainable recommendations that work without AI. Step 28 covers optional feedback and question drafts plus practice-only language support. Require appropriate consent, usage limits and cost controls. Disable writing assistance in timed simulations and formal assessments.
 
-Conversation practice remains deferred. Step 23C permits private evaluation of pronunciation analysis and AI band estimates with independent validation before any release decision. Exclude automated final grading of essays and speaking. Existing objective answer scoring stays in place.
+Conversation practice remains deferred. Step 23B.1 evaluates acoustic evidence for teacher review. Step 23C covers private validation of automated pronunciation scores and AI band estimates. Any release requires independent validation and a separate decision. Exclude automated final grading of essays and speaking. Existing objective answer scoring stays in place.
 
 ## 5. Selected Technology
 
@@ -105,7 +105,7 @@ The project uses Cloudflare for `ourenglishdesk.fyi` and [Resend in Tokyo](deplo
 
 The initial [Render deployment](https://dashboard.render.com/) of `360342f` passed HTTPS and database health checks. Anonymous requests to the current-user, admin user list and material endpoints returned 401. The deployed worker consumed an isolated Neon cleanup job and removed its synthetic R2 object. The API is public and student registration is open. Use test data only.
 
-Verified pooled and direct Neon connections with read-only queries, including a direct SQLx TLS check. All 19 migrations through 0020 and a synthetic admin bootstrap passed on an isolated local PostgreSQL 18 instance. The first 19 migration checksums matched on staging. On 26 December 2026 Neon reported 26 successful migrations through 0027. Verified one active administrator and its bootstrap audit entry. Administrator sign-in, session reload and sign-out passed in Chrome. Local development and CI continue to use PostgreSQL 19.
+Verified pooled and direct Neon connections with read-only queries, including a direct SQLx TLS check. All 19 migrations through 0020 and a synthetic admin bootstrap passed on an isolated local PostgreSQL 18 instance. The first 19 migration checksums matched on staging. On 27 December 2026 Neon reported 28 successful migrations through 0029. All 28 SQLx checksums matched the repository. Verified one active administrator and its bootstrap audit entry. Administrator sign-in, session reload and sign-out passed in Chrome. Local development and CI continue to use PostgreSQL 19.
 
 The staging administrator now uses a separate address from the Neon sign-in. The change was audited and previous sessions were revoked. [Preview Teacher and Preview Student](deploy/render.md#test-as-a-teacher-and-student) are synthetic staging accounts retained for manual testing. Same-origin login, profile and role-specific course list requests passed for both. The teacher already had a password, so this check did not exercise email setup. Keep credentials and invitation links out of project files.
 
@@ -498,7 +498,11 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
-[PR #51](https://github.com/nglphucvinh/english-teaching-platform/pull/51) merged Step 23A into `main` at `2fcf79a` on 26 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51925531539) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51926681968) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner deployed to Render. [Read-only checks](deploy/render.md#staging-results-for-pr-51) confirmed both health endpoints, the Step 23A frontend at both entry points and migration 0027. Step 23B is in review on `codex/step-23b-openai-speaking-feedback`.
+[PR #53](https://github.com/nglphucvinh/english-teaching-platform/pull/53) subsequently updated the backend `base64` dependency to 0.23 on `main` at `57e5d85`. Its deployment was not checked.
+
+[PR #52](https://github.com/nglphucvinh/english-teaching-platform/pull/52) merged Step 23B into `main` at `2e4a969` on 26 December 2026 UTC. The merged tree matches `096fe12` including the Groq provider switch. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51957579345) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51959353315) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner deployed to Render. [Staging checks](deploy/render.md#staging-results-for-pr-52) on 27 December verified both health endpoints, anonymous denial on the preview route, the updated frontend and migrations 0028 and 0029.
+
+[PR #51](https://github.com/nglphucvinh/english-teaching-platform/pull/51) merged Step 23A into `main` at `2fcf79a` on 26 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51925531539) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51926681968) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner deployed to Render. [Read-only checks](deploy/render.md#staging-results-for-pr-51) confirmed both health endpoints, the Step 23A frontend at both entry points and migration 0027.
 
 [PR #50](https://github.com/nglphucvinh/english-teaching-platform/pull/50) merged the first part of Step 23 into `main` at `9c2f80f` on 26 December 2026 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51920476840) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51921476333) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner reported deploying to Render. The [staging checks](deploy/render.md#staging-results-for-pr-50) confirmed API health and migration 0026. After the frontend redeploy, both public entry points served the Step 23 build with the expected controls.
 
@@ -516,10 +520,11 @@ cargo fmt --all
 
 ## 12. Next Recommended Work
 
-1. Finish [Step 23B](checklist.md#step-23b--speaking-feedback) before Listening. Test both roles on staging with synthetic data, including the earlier Reading and Writing walkthrough. Validate provider output with the tutor before classroom use. Preserve the [remaining Step 23 work](#remaining-step-23-work).
-2. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
-3. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
-4. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
+1. Continue [Step 23B.1a](#step-23b1a-local-benchmark) before [Listening](#remaining-step-23-work). Review the local evidence with the tutor before choosing a hosting pilot.
+2. Repeat the [Speaking preview walkthrough](deploy/render.md#verify-speaking-previews-with-two-roles) and Reading and Writing checks on staging with synthetic data. Confirm the selected provider and validate output with the tutor before classroom use.
+3. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
+4. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
+5. Rehearse a coordinated Neon and R2 backup, restore and rollback before approving production.
 
 ### Step 19 local implementation
 
@@ -613,11 +618,11 @@ The staging migration and frontend are verified. Test both roles on staging and 
 On 26 December 2026 the owner requested OpenAI transcription and feedback by default immediately after **Save private preview**, with teacher corrections before sharing. [Workflow](README.md#speaking-transcriber) · [Decision and example](docs/speaking-transcriber.md) · [Open checks](checklist.md#step-23b--speaking-feedback).
 
 - Based on `2fcf79a`. [Migration 0028](backend/migrations/0028_speaking_previews.sql) records the processing mode, status, attempts and authorization time. Existing reviews and transcription-only permissions retain their original scope.
-- With `OPENAI_API_KEY`, private preview is the default. Storage and external processing require separate confirmations. Teachers can request permission in the app instead, or work manually without a key. Only the in-app request exposes the exercise and recording before return.
-- One [OpenAI request](backend/src/speaking_preview.rs) uses the recording and exercise to draft transcripts and notes by question, four qualitative comments including pronunciation and an overall practice goal. The teacher can edit everything. Checking the draft is required for release. Sharing a transcript and approving a teacher-scored estimate remain separate. F33 and F34 scoring experiments stay private.
+- With a configured provider, private preview is the default. Storage and external processing require separate confirmations. Teachers can request permission in the app instead, or work manually without a key. Only the in-app request exposes the exercise and recording before return.
+- In OpenAI mode, one [request](backend/src/speaking_preview.rs) uses the recording and exercise to draft transcripts and notes by question, four qualitative comments including pronunciation and an overall practice goal. The teacher can edit everything. Checking the draft is required for release. Sharing a transcript and approving a teacher-scored estimate remain separate. F33 and F34 scoring experiments stay private.
 - The API starts work after save or student opt-in. Duplicate saves reuse the review. Three total attempts, two shared provider slots per replica and stale-job recovery limit repeat calls. Manual fallback and withdrawn permission invalidate pending results. There is no durable worker or account-wide spending cap.
 - Local checks passed with 102 active tests (90 backend, 10 frontend and two shared). The direct storage test was ignored. Formatting, Clippy with warnings denied, WebAssembly and Trunk passed. Local Chrome with synthetic audio and a mock provider verified automatic generation, privacy, four comments, corrected transcript and pronunciation after reload, renewed review, teacher scoring and student playback. Axe and overflow checks passed on four screens at 1280 and simulated 320 CSS pixels.
-- The first implementation used mocked OpenAI responses. Deploy the API through 0029 before the frontend. Verify key access, cost alerts, audio quality and tutor review on short and full samples before classroom use. Listening, the full Speaking simulator, formal attempt limits and teacher-controlled result release remain open.
+- OpenAI responses were mocked locally. [Step 23B shipped with Groq support](#step-23b-provider-switch). See the [staging verification](deploy/render.md#staging-results-for-pr-52) and [remaining acceptance checks](checklist.md#step-23b--speaking-feedback).
 
 ### Step 23B provider switch
 
@@ -626,4 +631,14 @@ The owner subsequently requested Groq as the preferred provider, with the option
 - Set `SPEAKING_PROVIDER=groq` and a fresh backend `GROQ_API_KEY` or select `openai` with `OPENAI_API_KEY`. [Migration 0029](backend/migrations/0029_speaking_provider.sql) keeps prior grants tied to OpenAI. Provider changes never reroute existing permissions for homework or reviews.
 - Groq transcribes English using `whisper-large-v3-turbo`. Feedback uses `openai/gpt-oss-20b` hosted on Groq. It receives text only. Listen to evaluate pronunciation and pace. The original Whisper transcript stays private and can be reused after a failed feedback request.
 - Two local live requests succeeded with a synthetic 7.9-second WAV and the two fashion questions. Whisper returned both sentences correctly apart from capitalization. The text model assigned both responses correctly and produced four feedback fields. No student audio or provider key was saved in the project. Test more varied recordings with the tutor before classroom use.
-- The provider update passed 104 active workspace tests. One direct storage test was ignored locally. Formatting, Clippy, WebAssembly and Trunk passed. The two-role Chrome walkthrough used a loopback Groq mock. Private transcript display, editing, reloading and release passed. Axe found no violations or horizontal overflow in the four tested screens at 1280 and simulated 320 CSS pixels.
+- The provider update passed 104 active workspace tests (92 backend, 10 frontend and two shared). One direct storage test was ignored locally. Formatting, Clippy, WebAssembly and Trunk passed. The two-role Chrome walkthrough used a loopback Groq mock. Private transcript display, editing, reloading and release passed. Axe found no violations or horizontal overflow in the four tested screens at 1280 and simulated 320 CSS pixels.
+- The deployed bundle contains both provider names. The public checks did not verify Render secrets, the selected provider or end-to-end generation. Confirm the displayed name with a synthetic teacher account and check the manual workflow, draft privacy, release and student playback. Use a rotated key for live testing. No staging recording or external AI request was needed for deployment verification.
+
+### Step 23B.1a local benchmark
+
+On 27 December 2026 the owner approved the [pronunciation roadmap](BRD.md#speaking-transcriber-sequence) and prioritized a local comparison before Listening. Work started on `codex/step-23b-1a-pronunciation-benchmark` from `57e5d85` with the Step 23B deployment notes preserved.
+
+- The [benchmark and recorded results](tools/pronunciation/README.md) use a separate Python environment. The Rust application and deployment remain unchanged. The local `tools/pronunciation/.local/` directory contains ignored weights, synthetic WAVs and a report. No student recordings, provider credentials, Hugging Face Space or paid inference were used.
+- Ten controls across two macOS voices covered clean speech, a word substitution, silence, noise and a longer pause. Five tests passed. All 40 analysis outputs matched across two runs on identical files. Praat located both longer pauses. Whisper Phoneme CTC responded to the changed word with a supplied sound sequence, but several clean sounds also had negative margins. OpenPronounce missed both substitutions in reference mode and misrecognized “jeans” without a reference.
+- Keep teacher playback and correction central. Evaluate pause markers first. Do not turn raw margins into error labels, learner scores or IELTS bands. The short synthetic comparison supplies no evidence of accuracy for spontaneous answers.
+- Next, review the [open 23B.1a checks](checklist.md#step-23b1a--local-pronunciation-benchmark). A private hosting trial, optional Rust integration, teacher replay controls and tutor validation are follow-up phases 23B.1b–e. Verify privacy, licensing, cost and performance before choosing a Space. Step 23C remains a separate private scoring evaluation. Preserve all four [open simulator and assessment tasks](#remaining-step-23-work).

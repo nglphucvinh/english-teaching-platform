@@ -142,7 +142,7 @@ flowchart TD
 
 ## 12 · Reviewing a recording from class
 
-[Speaking Transcriber](../../README.md#speaking-transcriber) keeps the draft private. Step 23A on staging requires a separate teacher action for transcription after student opt-in. The diagram shows Step 23B for new reviews.
+[Step 23B on staging](../../deploy/render.md#staging-results-for-pr-52) keeps [Speaking Transcriber](../../README.md#speaking-transcriber) drafts private. New reviews use the provider named in the permission request. Earlier transcription-only permissions remain limited to the original provider and purpose.
 
 ```mermaid
 flowchart TD
@@ -153,12 +153,12 @@ flowchart TD
     D --> E{"Student allows transcription and feedback?"}
     E -->|Waiting| W["Wait or continue manually"]
     W -->|Continue manually| M
-    E -->|Yes| F["Provider drafts answers, notes, four comments and a practice goal"]
+    E -->|Yes| F["Provider transcribes answers and drafts notes, four comments and a practice goal"]
     C --> F
     F -->|Failed or withdrawn| R{"Retry permitted and requested?"}
     R -->|Yes| F
     R -->|Continue manually| M
-    F -->|Ready| G["Listen, edit and confirm the draft was checked"]
+    F -->|Ready| G["Listen for pace and pronunciation, edit and confirm the draft was checked"]
     G --> I{"Enough evidence for all four scores?"}
     M --> I
     I -->|Yes| J["Teacher enters scores and approves estimate"]

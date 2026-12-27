@@ -1,12 +1,12 @@
 # Speaking transcriber for teachers
 
-**Approved sequence · 26 December 2026.** Step 23A is on staging. Step 23B adds automatic private previews before Listening. A teacher wants to bring a student recording and an IELTS exercise to one screen, check what the student said and return useful feedback with a possible practice band. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**Approved sequence · 26 December 2026.** Steps 23A and 23B are on [Render staging](../deploy/render.md#staging-results-for-pr-52). A teacher wants to bring a student recording and an IELTS exercise to one screen, check what the student said and return useful feedback with a possible practice band. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Current teacher workflow
 
-[Step 23A on staging](../deploy/render.md#staging-results-for-pr-51) lets the teacher upload a recording for one learner, enter the exercise and optionally request transcription permission. After opt-in, the teacher generates a transcript and maps selections to questions. [Speaking homework](../README.md#speaking-homework) remains separate.
+In the [Speaking Transcriber](../README.md#speaking-transcriber), the teacher selects one learner, uploads a class recording and enters the exercise. With prior permission for transcription and feedback, **Save private preview** starts processing immediately. Otherwise the teacher can ask the student in the app or choose manual review.
 
-[Step 23B in development](../README.md#speaking-transcriber) prefers Groq when configured and supports an explicit OpenAI selection. With prior permission for transcription and feedback, **Save private preview** starts work immediately. Otherwise the teacher can ask the student in the app or choose manual review. Previous transcription permission does not cover feedback.
+The backend prefers Groq when configured and supports explicit OpenAI selection. Permissions stay tied to the named provider and purpose. Older [Step 23A](../deploy/render.md#staging-results-for-pr-51) transcription permissions do not cover feedback. [Speaking homework](../README.md#speaking-homework) remains separate.
 
 The teacher sees each answer with its transcript and note, then four criterion comments and a practice goal. The teacher listens, corrects the draft and checks it before release. If a correction changes the meaning or grammar, revisit the related comments. Editing does not send the recording again. Scores remain optional and teacher-entered. The student sees only what the teacher returns, plus the recording and questions shared for any permission request.
 
@@ -42,13 +42,21 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | --- | --- | --- |
 | 23A · Speaking Transcriber and F26 | Teacher upload, exercise editor, private playback, transcript correction, answer boundaries and the existing teacher-scored rubric. Start with one learner per recording. | Test with the tutor using a short exercise, a full mock and a recording containing examiner speech. Verify that correction and approval take less time than the current manual process. |
 | 23B · Speaking feedback and F27 | Automatically draft transcripts, notes and four qualitative comments from authorized audio and questions. | Teacher can correct or discard every suggestion. Check missing answers, transcription mistakes, invented evidence and irrelevant feedback before enabling it. |
+| [23B.1a · Local comparison](../tools/pronunciation/README.md) | Measure pause timing, pitch, word flags and sound alignment on controlled synthetic clips before Listening. | Compare clean and altered clips, record memory and latency and describe uncertainty. Keep results local. |
+| [23B.1b–e · Proposed pilot](../BRD.md#speaking-transcriber-sequence) | Private hosting, optional backend analysis, replayable observations and tutor evaluation. | Check licenses, cost, consent and privacy before hosting. Require reliable evidence and teacher review before classroom use. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 
 For validation, have two independent qualified raters score consented recordings without seeing model output. Use a held-out set covering different proficiency levels, first languages, accents, devices and noise conditions. Compare model and rater disagreement by criterion and overall, including mean absolute error, agreement within half a band, large errors and cases where the tool withheld an estimate. Set acceptance thresholds before testing. Withhold estimates for poor audio, mixed speakers that cannot be separated or inadequate evidence.
+
+## What the local experiment can tell us
+
+A spoken answer to “What kind of clothes do you usually wear?” has no fixed script. The benchmark supplies a known answer in one test and withholds it in another. A difference from a supplied reference can reflect a different word, a valid pronunciation variant or a transcript error. A pause can reflect thinking time. Neither observation establishes a pronunciation fault.
+
+The deployed workflow is unchanged. Use the recording to check pace and pronunciation. Private OpenPronounce experiments do not authorize sending a recording to a Space or a second provider.
 
 ## Implementation and remaining safeguards
 
 - [Processing](../backend/src/speaking_preview.rs) uses direct audio with OpenAI. Groq transcribes first and drafts feedback from text. In Groq mode the teacher must listen to evaluate pronunciation and pace. Only a practice exercise is suggested for pronunciation. The prompt asks for uncertainty when evidence is weak, omission of examiner speech and no scores. Check for invented words, incorrect speaker attribution, instructions embedded in the recording and unsupported judgments.
 - [Deployment and API details](../README.md#transcriber-api-and-deployment) cover private storage, permission modes, retry limits and manual recovery. Check permissions for every speaker before transfer. Set retention and deletion rules for recordings, drafts and released copies before using real student data.
 - The teacher can mark playback times manually. Verify speaker separation and timing independently before automating either. The tutor should compare review time and correctness against manual work.
-- Local tests use a mock provider. Before classroom use, verify the live model with synthetic or authorized samples, monitor cost and latency, and establish spending controls. See the [open checks](../checklist.md#step-23b--speaking-feedback).
+- The [local Groq check](../PROJECT_STATUS.md#step-23b-provider-switch) used one synthetic clip. The browser walkthrough used a mock provider. Repeat the [two-role checks on staging](../deploy/render.md#verify-speaking-previews-with-two-roles) and review quality, cost and latency with the tutor before classroom use. See the [open checks](../checklist.md#step-23b--speaking-feedback).
