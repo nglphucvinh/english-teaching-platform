@@ -1,5 +1,5 @@
 # Isolated benchmark only. Python 3.12 on Apple Silicon.
-numpy==2.4.6
+numpy==2.5.5
 torch==2.7.1
 torchaudio==2.7.1
 scikit-learn==1.10.0
