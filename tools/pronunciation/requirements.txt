@@ -2,7 +2,7 @@
 numpy==2.4.6
 torch==2.7.1
 torchaudio==2.7.1
-scikit-learn==1.7.2
+scikit-learn==1.10.0
 joblib==1.5.3
 huggingface_hub==0.36.0
 safetensors==0.7.0
