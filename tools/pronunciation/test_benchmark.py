@@ -10,6 +10,7 @@ import numpy as np
 import analyzers
 import fixtures
 import models
+from space.acoustics import praat
 
 
 class BenchmarkTests(unittest.TestCase):
@@ -33,7 +34,7 @@ class BenchmarkTests(unittest.TestCase):
         t = np.arange(fixtures.RATE) / fixtures.RATE
         tone = np.sin(2 * np.pi * 200 * t)
         audio = np.concatenate([tone, np.zeros(fixtures.RATE), tone])
-        result = analyzers.praat(audio)
+        result = praat(audio)
         self.assertAlmostEqual(result["median_hz"], 200, delta=2)
         [(start, end)] = result["internal_gaps_s"]
         self.assertAlmostEqual(start, 1, delta=0.05)

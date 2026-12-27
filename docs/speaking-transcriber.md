@@ -43,7 +43,8 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | 23A · Speaking Transcriber and F26 | Teacher upload, exercise editor, private playback, transcript correction, answer boundaries and the existing teacher-scored rubric. Start with one learner per recording. | Test with the tutor using a short exercise, a full mock and a recording containing examiner speech. Verify that correction and approval take less time than the current manual process. |
 | 23B · Speaking feedback and F27 | Automatically draft transcripts, notes and four qualitative comments from authorized audio and questions. | Teacher can correct or discard every suggestion. Check missing answers, transcription mistakes, invented evidence and irrelevant feedback before enabling it. |
 | [23B.1a · Local comparison](../tools/pronunciation/README.md) | Measure pause timing, pitch, word flags and sound alignment on controlled synthetic clips before Listening. | Compare clean and altered clips, record memory and latency and describe uncertainty. Keep results local. |
-| [23B.1b–e · Proposed pilot](../BRD.md#speaking-transcriber-sequence) | Private hosting, optional backend analysis, replayable observations and tutor evaluation. | Check licenses, cost, consent and privacy before hosting. Require reliable evidence and teacher review before classroom use. |
+| [23B.1b · Public Static Space](../tools/pronunciation/PILOT.md) | Run Praat WebAssembly locally in the browser with generated tones. Keep private Docker as a separate fallback. | Verify timing against synthetic controls, playback, device costs and absence of audio uploads. |
+| [23B.1c–e · Follow-up](../BRD.md#speaking-transcriber-sequence) | Evaluate browser integration in Leptos, replayable observations and tutor validation. | Preserve manual review. Any remote fallback requires separate permission. Require teacher review before classroom use. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 
 For validation, have two independent qualified raters score consented recordings without seeing model output. Use a held-out set covering different proficiency levels, first languages, accents, devices and noise conditions. Compare model and rater disagreement by criterion and overall, including mean absolute error, agreement within half a band, large errors and cases where the tool withheld an estimate. Set acceptance thresholds before testing. Withhold estimates for poor audio, mixed speakers that cannot be separated or inadequate evidence.
@@ -51,6 +52,8 @@ For validation, have two independent qualified raters score consented recordings
 ## What the local experiment can tell us
 
 A spoken answer to “What kind of clothes do you usually wear?” has no fixed script. The benchmark supplies a known answer in one test and withholds it in another. A difference from a supplied reference can reflect a different word, a valid pronunciation variant or a transcript error. A pause can reflect thinking time. Neither observation establishes a pronunciation fault.
+
+The synthetic comparison located both extended pauses. OpenPronounce missed the word substitutions and Whisper Phoneme CTC produced negative margins on some clean sounds. Only the pause timings are being tested for hosting.
 
 The deployed workflow is unchanged. Use the recording to check pace and pronunciation. Private OpenPronounce experiments do not authorize sending a recording to a Space or a second provider.
 
