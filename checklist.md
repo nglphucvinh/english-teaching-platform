@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). [PR #51](deploy/render.md#staging-results-for-pr-51) added the Speaking Transcriber on staging. [Step 23B](#step-23b--speaking-feedback) is in development before Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). The Speaking Transcriber and private feedback previews are on staging through [PR #51](deploy/render.md#staging-results-for-pr-51) and [PR #52](deploy/render.md#staging-results-for-pr-52). [Step 23B.1a](#step-23b1a--local-pronunciation-benchmark) comes before Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -277,13 +277,33 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 #### Step 23B — Speaking feedback
 
-**In progress** · [Teacher workflow](README.md#speaking-transcriber) · [Local verification](PROJECT_STATUS.md#step-23b-local-implementation). 104 active tests passed locally. The two-role walkthrough used a simulated provider. A separate live Groq check used synthetic speech. Keep delivery open until merge and staging verification.
+[PR #52](https://github.com/nglphucvinh/english-teaching-platform/pull/52) merged at `2e4a969` on 26 December 2026 and deployed to Render staging. [Local verification](PROJECT_STATUS.md#step-23b-provider-switch) covered 104 active tests and a two-role browser walkthrough with a mock provider. [Teacher workflow](README.md#speaking-transcriber).
 
-- [ ] Prefer Groq when configured and support switching to OpenAI. Keep permissions specific to the provider. **Save private preview** starts processing immediately with separate authorization. Support in-app permission, manual work and legacy transcription-only consent.
-- [ ] Draft a transcript and note per question, overall feedback and editable comments on fluency and coherence, lexical resource, grammatical range and accuracy, and pronunciation.
-- [ ] Check draft privacy, autosave recovery, review after edits, optional transcript release, teacher-only scores, duplicate saves, withdrawn consent, retries and late responses.
-- [ ] Deploy the API through migration 0029 before the frontend. Verify the default and manual workflows with both roles on staging.
+- [x] Support Groq and OpenAI with provider-specific permission, automatic processing after **Save private preview** or student opt-in, manual review and legacy transcription-only consent.
+- [x] Draft a transcript and note per question, overall feedback and editable comments on the four Speaking criteria. Groq offers pronunciation practice from text. The teacher listens to assess pace and pronunciation.
+- [x] Verify draft privacy, autosave recovery, review after edits, optional transcript release, teacher-only scores, duplicate saves, withdrawn consent, retries and late responses locally.
+- [x] Test Groq transcription and feedback locally with synthetic speech. Verify both answers and four feedback fields.
+- [x] Verify [Render health, anonymous access denial, frontend controls and Neon migrations 0028 and 0029](deploy/render.md#staging-results-for-pr-52).
+- [ ] Confirm the enabled provider and repeat the [teacher and student walkthrough](deploy/render.md#verify-speaking-previews-with-two-roles) on staging. Cover private previews, manual review and in-app permission.
 - [ ] With budget and permission confirmed, validate live provider output with the tutor. Check short and full exercises, mixed speakers, missing answers, transcription mistakes, noisy audio, cost and latency.
+
+#### Step 23B.1a — Local pronunciation benchmark
+
+**In progress** · [Run the benchmark and read the results](tools/pronunciation/README.md) · [Project memory](PROJECT_STATUS.md#step-23b1a-local-benchmark) · [Roadmap](BRD.md#speaking-transcriber-sequence). The owner prioritized this evaluation before Listening on 27 December 2026.
+
+- [x] Isolate Python tools from the Rust workspace. Pin model revisions, verify downloaded files and run inference offline without student recordings, API keys or database access.
+- [x] Generate a clean answer, word substitution, longer pause, noise and digital silence with two synthetic English voices.
+- [x] Compare OpenPronounce in reference and free modes, Whisper Phoneme CTC alignment and Praat pitch and pause measurements. Record per-clip timing, peak memory, missed changes and unexpected responses on clean clips.
+- [x] Repeat all four modes on the same ten files. Confirm unchanged analysis outputs across both runs and pass five local benchmark tests.
+- [ ] Assess longer, spontaneous answers with the tutor using authorized samples. Check uncertain transcripts, mixed speakers, different accents and devices. Document how often proposed replay markers help or mislead the reviewer.
+- [ ] Decide which observations merit a private hosting trial. Check licenses, data handling, hardware, quota and cost before sending audio outside the local environment.
+
+**Follow-up phases**
+
+- [ ] **23B.1b** Test a private Hugging Face Space on synthetic data. Verify authentication, storage cleanup, cold starts and failure behavior.
+- [ ] **23B.1c** Add optional Rust integration with explicit consent for the extra processor. Preserve Groq drafts and manual review during outages.
+- [ ] **23B.1d** Let teachers replay, edit or dismiss timestamped observations. Withhold uncertain feedback.
+- [ ] **23B.1e** Validate with the tutor and record quality, time saved and costs before deciding on classroom use.
 
 **Step 23C** · Keep automated pronunciation scoring and band estimates (F33 and F34) in a private validation pilot. The remaining simulator and formal assessment checks stay open.
 
@@ -326,7 +346,7 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 The [approved transcriber sequence](#step-23a--speaking-transcriber) brings F26 and the speaking portion of F27 forward. Step 28 retains other AI assistance and spending controls.
 
 - [x] **F26** Extend consent-based speaking transcripts to teacher recordings in [Step 23A](#step-23a--speaking-transcriber).
-- [ ] **F27** Verify editable and teacher-approved feedback drafts in [Step 23B](#step-23b--speaking-feedback).
+- [x] **F27 · Speaking** Deliver editable drafts and teacher approval before release in [Step 23B](#step-23b--speaking-feedback).
 - [ ] **F28, F29, F30** Offer grammar, spelling and vocabulary help in practice. Let teachers generate draft questions from authorized materials. Require teacher approval before publication.
 - [ ] Test consent, labeling, usage limits, spending controls, provider failure and a fully usable AI-off experience. Disable writing help in timed simulations and formal assessments. Preserve teacher grading authority.
 

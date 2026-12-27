@@ -2,9 +2,9 @@
 
 ## English Teaching Platform
 
-**Document status:** Product roadmap agreed, Step 18 in progress<br>
+**Document status:** Product roadmap agreed, Steps 18 and 23 in progress<br>
 **Version:** 0.2<br>
-**Updated:** 23 December 2026<br>
+**Updated:** 27 December 2026<br>
 **Planning references:** [Roadmap](#14-ielts-learning-roadmap) · [Acceptance checklist](checklist.md#ielts-learning-roadmap) · [Project memory](PROJECT_STATUS.md#roadmap-decisions)
 
 ## Confirmed Product Direction
@@ -471,7 +471,7 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 | 21 | High | F08 Criterion-based rubrics and F15 inline writing corrections, revised drafts and reusable feedback |
 | 22 | High | F05 Versioned question bank and F14 searchable teaching resources |
 | 23 | High | F06 Four-skill exam simulator and F07 repeatable practice with controlled explanations |
-| 23A–C | 23B in progress | [Speaking Transcriber](#speaking-transcriber-sequence) and editable AI previews before Listening, then a private scoring pilot |
+| 23A–C | 23B.1a in progress | [Speaking Transcriber](#speaking-transcriber-sequence) and editable previews on staging. Evaluate pronunciation and timing locally before Listening. |
 | 24 | High | F03 Diagnostic assessment, F04 weekly plans, F23 exam countdown and F31 rule-based recommendations |
 | 25 | High | F09 Mistake notebook, F11 flashcards, F12 spaced repetition and F13 focused grammar practice |
 | 26 | Medium | F16 Skill trends and target gaps, F21 PDF and CSV reports, F22 student portfolios |
@@ -481,12 +481,17 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 
 ### Speaking Transcriber sequence
 
-The owner prioritized this extension to Step 23 on 26 December 2026. Step 23A is on staging. The owner requested automatic AI previews for Step 23B before Listening. The remaining Step 23 simulator tasks and formal assessment policies stay open.
+Teacher-uploaded recordings and private previews are on staging. On 27 December 2026 the owner prioritized Step 23B.1a before Listening. Use the [local benchmark](tools/pronunciation/README.md) to decide whether a hosted pronunciation pilot is justified. The three-part Speaking simulator, formal attempt limits and teacher-controlled result release remain open.
 
 | Phase | Deliverable | Decision |
 | --- | --- | --- |
 | 23A · Speaking Transcriber | Private teacher uploads, exercise questions, permission, playback, optional draft transcription, correction and teacher-scored practice estimates | Delivered through [PR #51](deploy/render.md#staging-results-for-pr-51) using F26 and Step 21 rubrics |
-| 23B · Speaking feedback | F27 defaults to a private transcript, notes by question and qualitative feedback on all four criteria from authorized audio and exercise text after **Save private preview** | Teacher checks the recording, corrects or removes suggestions and decides what to share. Manual review remains available |
+| 23B · Speaking feedback | F27 drafts a transcript, notes by question and comments on all four criteria after authorization. Groq feedback uses text, so the teacher checks pronunciation and pace against the recording. | Delivered through [PR #52](deploy/render.md#staging-results-for-pr-52). Teachers check, edit and approve feedback. Scores remain teacher-entered. |
+| 23B.1a · Local benchmark | Compare OpenPronounce with and without the expected answer, Whisper Phoneme CTC with expected sounds and Praat for timing and pitch. | Run synthetic controls locally. Measure runtime, memory, false alarms and missed changes. Keep experimental results out of grades and student feedback. |
+| 23B.1b · Hosting pilot | Evaluate a private Hugging Face Space using synthetic data. | First check model licensing, access control, cost, cold starts, quotas, storage and deletion. |
+| 23B.1c · Integration | Connect the Rust API to an optional analyzer alongside Groq. | Require permission for the additional processor. Keep existing drafts and manual review available during outages or quota exhaustion. |
+| 23B.1d · Teacher review | Offer timestamped playback and editable observations with uncertainty indicators. | Teachers can replay, correct and dismiss each observation. Avoid treating accent variations or transcript errors as pronunciation faults. |
+| 23B.1e · Tutor evaluation | Compare observations with teacher judgments across accents, devices, noise and spontaneous answers. | Record false alarms, missed issues, review time and operating cost before a classroom decision. |
 | 23C · Scoring pilot | Compare F33 and F34 with independent raters using consented audio | Private evaluation only, no automatic final grading |
 
 ### AI scope
@@ -494,7 +499,7 @@ The owner prioritized this extension to Step 23 on 26 December 2026. Step 23A is
 - **Existing and planned enhancements.** F26 keeps optional speaking transcription and teacher review. F27 drafts feedback for the teacher. F28 offers grammar and spelling suggestions during practice. F29 explains vocabulary with examples. F30 drafts questions from authorized materials for teacher approval.
 - **Controls.** Label generated suggestions, obtain consent where applicable, set usage and spending limits and keep core workflows usable with AI disabled. Teachers approve feedback and questions before release. Disable AI writing assistance during formal assessments and timed simulations.
 - **Personalization.** F31 starts with transparent rules based on skill gaps and recent attempts in Step 24. A teacher can override a suggestion. No AI service is required.
-- **Pilot only.** F33 automated pronunciation scoring and F34 AI band estimates move to a private 23C evaluation. Require independent validation and a separate release decision before learner use. F32 conversation practice remains deferred.
+- **Pilot only.** Step 23B.1 evaluates acoustic evidence for teacher review. F33 automated pronunciation scoring and F34 AI band estimates remain restricted to private 23C evaluation. Require independent validation and a separate release decision before learner use. F32 conversation practice remains deferred.
 - **Excluded.** F35 automated final grading of Writing or Speaking. Objective answers can still use defined answer keys.
 
 ### Design references

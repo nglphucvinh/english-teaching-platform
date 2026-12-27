@@ -14,11 +14,15 @@ Full Rust web platform for an IELTS tutor and adult students.
 - [Implementation checklist](checklist.md) — milestones, current work and acceptance tests.
 - [Project memory](PROJECT_STATUS.md) — current decisions, implementation status and next steps.
 
+## Local pronunciation research
+
+[Step 23B.1a](tools/pronunciation/README.md) compares OpenPronounce, Whisper Phoneme CTC and Praat on synthetic English recordings before Listening. This isolated Python benchmark runs outside the Rust application. It requires no provider key, database, or hosting changes.
+
 ## Staging and production deployment
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #51 deployment record](deploy/render.md#staging-results-for-pr-51) for the latest staging checks. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #52 deployment record](deploy/render.md#staging-results-for-pr-52) for the latest staging checks. Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -377,9 +381,7 @@ Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignmen
 
 ## Speaking Transcriber
 
-**On staging** · [Step 23A](deploy/render.md#staging-results-for-pr-51) supports **Save private review** for manual work. With a configured provider, **Save and request permission** lets the student allow transcription. Reopen the review, choose **Generate draft**, select a passage and use **Copy to question**. Earlier permissions cover transcription alone.
-
-**Step 23B · [PR #52](https://github.com/nglphucvinh/english-teaching-platform/pull/52)** adds editable, private Groq or OpenAI previews for new teacher uploads. Open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. Both roles can also open **Speaking** in a course.
+**[Step 23B is on staging](deploy/render.md#staging-results-for-pr-52).** Open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. Both roles can also open **Speaking** in a course. New teacher uploads support private previews when a provider is configured. Manual review remains available.
 
 1. Choose **New speaking review**, an enrolled student, a title and Part 1, 2, 3 or Full mock. Enter up to 30 questions or cues, one per line. Check the recording and confirm permission to store and share it with that student. The student and exercise are fixed on save.
 2. With Groq configured, **Groq · Private preview** is selected by default. Confirm separately that the student authorized sending this recording and exercise to the named provider for transcription and feedback. Choose **Save private preview**. Processing starts immediately. You can leave and reopen the review.
@@ -388,6 +390,8 @@ Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignmen
 5. Wait for **Last saved** and confirm you checked the generated draft against the recording. Edits or a reload require a fresh check. **Preview feedback** shows the student copy. **Return feedback** is final, clears private drafts and leaves course grades unchanged. The student can replay the recording and read the reviewed feedback under **Speaking**.
 
 If permission is pending, select **Ask the student first** under the named provider and **Save and request permission**. The selected student can hear the recording and see the questions. **Allow transcription and feedback** starts the private draft. Withdrawal blocks further requests and discards a pending response. Audio already sent cannot be recalled.
+
+For older [Step 23A reviews](deploy/render.md#staging-results-for-pr-51), permission covers transcription alone. After student opt-in, use **Generate draft** with the original provider, select a passage and choose **Copy to question**.
 
 **Manual review** works with both providers disabled. If processing fails, use **Check status**, **Retry preview** or **Continue manually**. Switching to manual work discards late results. Reopening or repeating a save reuses the same review. Explicit retries may incur another charge.
 

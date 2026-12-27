@@ -1,0 +1,32 @@
+{
+  "whisper": {
+    "url": "https://huggingface.co/vb223/whisper-base-en-phoneme-ctc/resolve/f40fccda5eda22224e910f13f27dd47ef469a990",
+    "files": {
+      "config.json": "25341d3e9ca404e1f50cc757842c73263163e974a9bb4ccb752bda9cf0cc89c0",
+      "model.safetensors": "6bc245a12d7d1ab7963911b9922d257c4758058dd852c7d478a1844167676808"
+    }
+  },
+  "phones": {
+    "url": "https://huggingface.co/OpenPronounce/wav2vec2-base-phones-en/resolve/2e12ec2f203c8bf6019647add921482fa593da21",
+    "files": {
+      "config.json": "8b68797d91c35c64dca574c663a031ee94dcab478d5ce17beca23d857f674b2a",
+      "hidden_projection.safetensors": "b788176f8be10b984649ec3abfa69c846595e081eb6a1e69917de132fb8295e1",
+      "model.safetensors": "8143feb71b594346ef4de2688d80812cafda4086f84f61c4cafc775e37fc238a",
+      "preprocessor_config.json": "a2254a5b58f72cd4de3632f8eee64f3f098b7c1402128d2f419e7d00ae13e335",
+      "special_tokens_map.json": "bb7068de1150661a10b55f9e4b12a0e77af8bf91f5e45e1b58afaf1d0e17f675",
+      "tokenizer_config.json": "1273ec458332cc55226ec596904bae811420755ace7e5d69462b61c4f480b457",
+      "vocab.json": "d732ab2456c0c017930001dc9af0b41b3b93d25b2eb9740bf9d925508d7d87d0"
+    }
+  },
+  "asr": {
+    "url": "https://huggingface.co/facebook/wav2vec2-large-960h/resolve/bdeaacdf88f7a155f50a2704bc967aa81fbbb2ab",
+    "files": {
+      "config.json": "6c139286683060db31aba780ed9aed9e01128230366f509645c7224943f98e39",
+      "preprocessor_config.json": "b225d617c025463b9e157e06afea8b90dc7078fc70b013c533328423e0486b4a",
+      "pytorch_model.bin": "7aef99395c7b7ab5b78b6d00bdf71aebd93a7340b72d614303d598de8f94a10f",
+      "special_tokens_map.json": "bb7068de1150661a10b55f9e4b12a0e77af8bf91f5e45e1b58afaf1d0e17f675",
+      "tokenizer_config.json": "dc790594f5bc351a4311c6624f40acd95850d4aaf2a5cb3c656c9b610720b608",
+      "vocab.json": "19727f8944fe6459fc3f240ae2c198395b740f6a029bd23e06656266b83bcf64"
+    }
+  }
+}

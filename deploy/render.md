@@ -22,7 +22,7 @@ Select `etp-staging` in the [Neon console](https://console.neon.tech/). Its defa
 
 ### Create the first administrator
 
-**Staging is initialized.** The database has 26 successful migrations through 0027. The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
+**Staging is initialized.** The database has [28 successful migrations through 0029](#staging-results-for-pr-52). The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
 
 For a fresh database, do this **before** publishing the API so the address is reserved. From the repository root on your Mac, use the same reviewed commit as the deployment. Replace the example email and display name. Paste the staging connection string and a unique administrator password only into the hidden prompts. The command applies migrations and creates the account. The subshell discards the variables on exit.
 
@@ -173,6 +173,27 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 
 After deploying the API through migration 0029, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
 
+### Staging results for PR 52
+
+[PR #52](https://github.com/nglphucvinh/english-teaching-platform/pull/52) merged Step 23B at [`2e4a969`](https://github.com/nglphucvinh/english-teaching-platform/commit/2e4a969c918e4dc2994ba3fa2bc7693b655d7c03) on 26 December 2026 at 14:12 UTC. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51957579345) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51959353315) passed the Rust, frontend and Linux package checks on ARM64 and AMD64. The owner deployed to Render.
+
+Checks on 27 December 2026 UTC covered both Render origins and the linked Neon staging database.
+
+- The [direct API](https://etp-api-staging.onrender.com/api/health) and [web proxy](https://etp-web-staging.onrender.com/api/health) returned HTTP 200 with healthy application and database status. Anonymous `POST /api/courses/0/transcriber/0/preview` requests with an empty JSON object returned HTTP 401 on both origins. All four responses had `Cache-Control: private, no-store`.
+- Both [the site root](https://etp-web-staging.onrender.com/) and a fresh `/index.html` served `english-platform-frontend-76b2271a4682fe99_bg.wasm`. The bundle included Groq and OpenAI labels, **Save private preview**, **Original Whisper transcript**, **Retry preview** and **Allow transcription and feedback**.
+- A read-only Neon query found 28 successful SQLx migrations through 0029 and zero failures. All 28 checksums matched the repository. [0028](../backend/migrations/0028_speaking_previews.sql) added the four preview state and permission fields. [0029](../backend/migrations/0029_speaking_provider.sql) added `speech_provider` to `speaking_reviews` and `assignment_attempts`. All six columns were present.
+
+These checks did not establish which provider is enabled on Render. No recording was uploaded and no provider request was made during this check.
+
+### Verify speaking previews with two roles
+
+Use the [two test accounts](#test-as-a-teacher-and-student) and an active test course. Use synthetic audio only. Confirm the [provider configuration](#optional-speaking-provider) and spending controls before any live request.
+
+1. As the teacher, open **Grading → Speaking transcriber** and start a [new review](../README.md#speaking-transcriber). Verify the displayed provider. If no provider is enabled, verify the manual workflow.
+2. With permission confirmed, save a private preview. Check that the student cannot see the draft. With Groq, compare the original Whisper transcript with each answer. Listen for pace and pronunciation.
+3. Correct an answer and a criterion comment. Wait for **Last saved**, reload, and confirm the edits persist and review choices reset. Preview and return feedback without sharing the transcript or a band. Check the student copy and confirm grades are unchanged.
+4. In a separate review, request permission in the app. Before opt-in, verify that only the questions and recording are shared. Check the manual fallback and that the teacher can complete a review without AI.
+
 ### Staging results for PR 51
 
 [PR #51](https://github.com/nglphucvinh/english-teaching-platform/pull/51) merged Step 23A at [`2fcf79a`](https://github.com/nglphucvinh/english-teaching-platform/commit/2fcf79a9785b6c2669381f1daeb542dbf5d0874f) at 09:13 UTC on 26 December 2026. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51925531539) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51926681968) passed. The owner deployed to Render.
@@ -181,7 +202,7 @@ After deploying the API through migration 0029, open **etp-api-staging → Envir
 - Both `/` and a fresh `/index.html` referenced `english-platform-frontend-f67a45e8ff186b53_bg.wasm`. The bundle included **Speaking transcriber**, **New speaking review**, **Save private review**, **Preview feedback**, **Copy to question** and **Generate draft**.
 - A read-only Neon check confirmed 26 successful migrations through 0027 (`speaking reviews`), zero failures and the `speaking_reviews` table.
 
-These checks covered public endpoints, the deployed build and database state. The authenticated two-role walkthrough and a live provider check remain open. No student recording was uploaded. [Step 23B](../README.md#speaking-transcriber) requires a later deployment.
+These checks covered public endpoints, the deployed build and database state. The authenticated two-role walkthrough and a live provider check remain open. No student recording was uploaded. The [PR #52 deployment](#staging-results-for-pr-52) subsequently added private previews.
 
 ### Staging results for PR 50
 
