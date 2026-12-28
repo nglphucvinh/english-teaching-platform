@@ -1,0 +1,46 @@
+* { box-sizing: border-box }
+:root { font: 16px/1.5 system-ui, sans-serif; color: #153e38; background: #f6f7f2 }
+body { margin: 0 auto; max-width: 900px; padding: 0 28px 28px }
+header, .brand, .track, .playback, footer, #play, .legend { display: flex; align-items: center; gap: 10px }
+header, .track, .playback { justify-content: space-between }
+header { padding: 24px 0; border-bottom: 1px solid #d6dfd8 }
+.brand { font-size: 21px; font-weight: 730; letter-spacing: -.04em }
+.tag { background: #e4efe5; color: #245c4b; font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 20px }
+h1 { font: 500 clamp(34px, 6vw, 56px)/1.1 Georgia, serif; letter-spacing: -.045em; margin: 40px 0 12px }
+p { margin: 0; color: #526862 }
+section { margin: 28px 0 18px; border-radius: 20px; background: white; border: 1px solid #d8e0d9; box-shadow: 0 10px 24px #16382e08; padding: 18px }
+.options { display: flex; gap: 6px; margin-bottom: 16px }
+button { border: none; background: transparent; color: #476159; cursor: pointer; padding: 10px 20px; border-radius: 10px; font: 600 15px system-ui, sans-serif }
+button:hover { background: #eff4ef }
+button:focus-visible { outline: 3px solid #e5a338; outline-offset: 2px }
+button[aria-pressed=true] { background: #d7f2e1; color: #154734 }
+.scope { padding: 22px 26px; background: #112f2c; border-radius: 13px; color: #e6f6eb }
+.track { font: 13px ui-monospace, monospace; color: #c5ddd3 }
+canvas { display: block; width: 100%; height: 165px; margin: 14px 0 }
+#play { color: #142e29; background: #b2f0c9; border-radius: 30px; padding: 12px 19px }
+#play:hover { background: #dbffe7 }
+#play span:first-child { border: 6px solid transparent; border-left: 10px solid; border-right: none }
+#play.playing span:first-child { border: solid currentColor; border-width: 0 3px; height: 12px; width: 9px }
+.legend { font-size: 13px; color: #e7e8d8; gap: 7px }
+.legend::before { content: ''; width: 10px; height: 10px; background: #ffd087; border-radius: 3px }
+.readout { padding: 24px 12px 8px; display: flex; align-items: center; gap: 22px }
+.readout div:first-child { min-width: 155px; border-right: 1px solid #dce3db }
+.eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: #58766b }
+strong { display: block; font-size: 27px; letter-spacing: -.04em; font-variant-numeric: tabular-nums }
+h2 { margin: 0 0 4px; font-size: 17px; letter-spacing: -.02em }
+.readout p { font-size: 14px }
+footer { font-size: 13px; color: #4d655e; justify-content: center }
+footer svg { flex-shrink: 0 }
+@media (max-width: 610px) {
+  body { padding: 0 14px 20px }
+  header { padding: 16px 0 }
+  h1 { margin-top: 26px }
+  section { margin-top: 20px; padding: 10px }
+  .options { gap: 0; margin-bottom: 10px }
+  .options button { flex: 1; padding: 10px 0; font-size: 14px }
+  .scope { padding: 18px 12px }
+  .track, .legend { font-size: 11px }
+  #play { font-size: 13px; padding: 11px }
+  .readout { flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 8px 8px }
+  .readout div:first-child { border: none }
+}

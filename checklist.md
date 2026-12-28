@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). The Speaking Transcriber and private feedback previews are on staging through [PR #51](deploy/render.md#staging-results-for-pr-51) and [PR #52](deploy/render.md#staging-results-for-pr-52). [Step 23B.1a](#step-23b1a--local-pronunciation-benchmark) comes before Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). The Speaking Transcriber and private feedback previews are on staging through [PR #51](deploy/render.md#staging-results-for-pr-51) and [PR #52](deploy/render.md#staging-results-for-pr-52). [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the local benchmark. [Step 23B.1b](#step-23b1b--public-static-space-pilot) comes before Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -289,21 +289,32 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 #### Step 23B.1a — Local pronunciation benchmark
 
-**In progress** · [Run the benchmark and read the results](tools/pronunciation/README.md) · [Project memory](PROJECT_STATUS.md#step-23b1a-local-benchmark) · [Roadmap](BRD.md#speaking-transcriber-sequence). The owner prioritized this evaluation before Listening on 27 December 2026.
+**Synthetic benchmark merged in [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54)** · [Run the benchmark and read the results](tools/pronunciation/README.md) · [Project memory](PROJECT_STATUS.md#step-23b1a-local-benchmark) · [Roadmap](BRD.md#speaking-transcriber-sequence). The owner prioritized this evaluation before Listening on 27 December 2026.
 
 - [x] Isolate Python tools from the Rust workspace. Pin model revisions, verify downloaded files and run inference offline without student recordings, API keys or database access.
 - [x] Generate a clean answer, word substitution, longer pause, noise and digital silence with two synthetic English voices.
 - [x] Compare OpenPronounce in reference and free modes, Whisper Phoneme CTC alignment and Praat pitch and pause measurements. Record per-clip timing, peak memory, missed changes and unexpected responses on clean clips.
 - [x] Repeat all four modes on the same ten files. Confirm unchanged analysis outputs across both runs and pass five local benchmark tests.
-- [ ] Assess longer, spontaneous answers with the tutor using authorized samples. Check uncertain transcripts, mixed speakers, different accents and devices. Document how often proposed replay markers help or mislead the reviewer.
-- [ ] Decide which observations merit a private hosting trial. Check licenses, data handling, hardware, quota and cost before sending audio outside the local environment.
+- [x] Advance pause timing alone. Keep phoneme margins and word flags out of the hosted pilot.
+
+#### Step 23B.1b — Public Static Space pilot
+
+**In progress** · [Runbook and measurements](tools/pronunciation/PILOT.md) · [Project memory](PROJECT_STATUS.md#step-23b1b-public-static-space-pilot). [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) is live at [a49c7e3](https://huggingface.co/spaces/nglphucvinh/ielts-pause-lab/commit/a49c7e3921dd99695281019eb8a3dcf687f4bdd2).
+
+- [x] Build a browser-only Praat WebAssembly demo for a free public Hugging Face Static Space. Generate the controls locally. Provide playback and timing markers without uploads or scoring.
+- [x] Match Python on the three portable controls and ten original synthetic voice recordings. Verify silent input, retry after a failed download, mobile layouts and network activity in local Chrome.
+- [x] Reproduce the static build with only the ten public files. Keep the benchmark, WAVs, Docker files, tests and credentials separate.
+- [x] Retain the authenticated read-only [Docker fallback](tools/pronunciation/PILOT.md#docker-fallback) and its original synthetic checks. No automatic rerouting of audio.
+- [x] Publish on the public Static Space using a local build, the verified runtime and upstream source and license links.
+- [x] Verify the signed-out app, Hub embed and narrow layout. Check worker loading, timing, playback, network requests, first load and reload. Record [live results](tools/pronunciation/PILOT.md#live-verification).
+- [ ] Measure memory on desktop and physical mobile browsers. Test startup and playback on real mobile devices before integration.
 
 **Follow-up phases**
 
-- [ ] **23B.1b** Test a private Hugging Face Space on synthetic data. Verify authentication, storage cleanup, cold starts and failure behavior.
-- [ ] **23B.1c** Add optional Rust integration with explicit consent for the extra processor. Preserve Groq drafts and manual review during outages.
+- [ ] **23B.1c** Evaluate browser-side analysis in the Leptos teacher workspace. Keep Groq drafts and manual review available on unsupported devices. Require separate permission before any remote processing.
 - [ ] **23B.1d** Let teachers replay, edit or dismiss timestamped observations. Withhold uncertain feedback.
 - [ ] **23B.1e** Validate with the tutor and record quality, time saved and costs before deciding on classroom use.
+  - [ ] Assess longer, spontaneous answers with the tutor using authorized samples. Check uncertain transcripts, mixed speakers, different accents and devices. Document how often proposed replay markers help or mislead the reviewer.
 
 **Step 23C** · Keep automated pronunciation scoring and band estimates (F33 and F34) in a private validation pilot. The remaining simulator and formal assessment checks stay open.
 

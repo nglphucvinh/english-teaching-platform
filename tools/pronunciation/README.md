@@ -57,8 +57,10 @@ On an Apple M4 Pro with macOS 26.5, Python 3.12.8 and Praat 6.1.38, the eight sp
 
 Both voices read the same short sentence. Hiding the reference tests one processing mode. It cannot establish accuracy on unscripted IELTS answers. The observed margins and internal scores have no IELTS band mapping. There were no human ratings.
 
-### Before any hosted pilot
+### What moves forward
 
-Review the [OpenPronounce license and privacy settings](https://openpronounce.github.io/), including its AGPL terms and disabled external speech synthesis. Check hosting eligibility, private access, costs, queue delays and failure behavior. A local warm runtime does not predict shared GPU performance. Keep permission for any additional service separate from Groq and OpenAI.
+[PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) completed the synthetic comparison. [Step 23B.1b](PILOT.md) tests pause timing in a public Static Space with Praat WebAssembly. The local browser comparison uses the original synthetic WAVs. Only generated tones appear in the demo. Docker remains a fallback. Keep OpenPronounce and Whisper Phoneme CTC local.
 
-Use a separate, authorized evaluation set for tutor review. Include longer answers, unfamiliar vocabulary, legitimate accent variations, background noise and interviewer speech. Compare replay suggestions with teacher judgments, record missed issues and time spent dismissing misleading prompts, and withhold uncertain output. Follow the [remaining checks](../../checklist.md#step-23b1a--local-pronunciation-benchmark).
+Before considering a wider pilot, review the [OpenPronounce license and privacy settings](https://openpronounce.github.io/), including its AGPL terms and disabled external speech synthesis. Check hosting eligibility, private access, costs, queue delays and failure behavior. A local warm runtime does not predict shared GPU performance. Keep permission for any additional service separate from Groq and OpenAI.
+
+Use a separate, authorized evaluation set for tutor review. Include longer answers, unfamiliar vocabulary, legitimate accent variations, background noise and interviewer speech. Compare replay suggestions with teacher judgments, record missed issues and time spent dismissing misleading prompts, and withhold uncertain output. Follow the [remaining checks](../../checklist.md#step-23b1b--public-static-space-pilot).

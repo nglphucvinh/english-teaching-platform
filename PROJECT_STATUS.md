@@ -7,7 +7,7 @@
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Full Rust  
-**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice, teacher uploads and [Step 23B private Speaking previews](deploy/render.md#staging-results-for-pr-52) are on Render staging. Neon is verified through migration 0029. The current priority is [Step 23B.1a](#step-23b1a-local-benchmark) before Listening. Step 18 launch checks remain open and production remains disabled.
+**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice, teacher uploads and [Step 23B private Speaking previews](deploy/render.md#staging-results-for-pr-52) are on Render staging. Neon is verified through migration 0029. The current priority is [Step 23B.1b](#step-23b1b-public-static-space-pilot) before Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) is live on a public Static Space. Physical mobile checks remain open. Step 18 launch checks remain open and production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -37,7 +37,7 @@ On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independe
 | 20 | [Personalized home pages and grading](README.md#personalized-dashboards-and-centralized-grading) use existing course permissions, audio, drafts and correction history. | Deployed to Render. Neon confirmed migration 0023. |
 | 21 | [IELTS rubrics and feedback](README.md#ielts-rubrics-and-feedback) are live on staging. | Neon confirmed migration 0024. |
 | 22 | The [teaching library](README.md#teaching-resources) combines versioned questions, materials and existing curricula. | Deployed to Render. Neon confirmed migration 0025. |
-| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) and [Speaking Transcriber previews](README.md#speaking-transcriber) are on staging. | Evaluate [local pronunciation tools](#step-23b1a-local-benchmark) before Listening. Preserve the [remaining Step 23 work](#remaining-step-23-work). |
+| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) and [Speaking Transcriber previews](README.md#speaking-transcriber) are on staging. | Check physical devices for the [public Static Space pilot](#step-23b1b-public-static-space-pilot) before Listening. Preserve the [remaining Step 23 work](#remaining-step-23-work). |
 | 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
 | 26–27 | Class reports and in-app notifications already exist. | Add skill trends, exports, portfolios, private tutor notes, lesson planning, safe copying, bulk actions and configurable reminders. |
 | 28 | F26 transcription and the Speaking portion of F27 shipped in [Steps 23A and 23B](#step-23b-provider-switch). | Add other drafting, spending controls and practice assistance under the [AI limits](BRD.md#ai-scope). |
@@ -498,6 +498,8 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
+[PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the Step 23B.1a benchmark into `main` at `34586af` on 27 December 2026 UTC. The tree matches the PR branch tip `ea03757`. This was an isolated research change with no Render deployment required. Step 23B.1b started from that merge on `codex/step-23b-1b-private-space`.
+
 [PR #53](https://github.com/nglphucvinh/english-teaching-platform/pull/53) subsequently updated the backend `base64` dependency to 0.23 on `main` at `57e5d85`. Its deployment was not checked.
 
 [PR #52](https://github.com/nglphucvinh/english-teaching-platform/pull/52) merged Step 23B into `main` at `2e4a969` on 26 December 2026 UTC. The merged tree matches `096fe12` including the Groq provider switch. [PR CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51957579345) and [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/51959353315) passed. Sourcery skipped review because its monthly allowance was exhausted. The owner deployed to Render. [Staging checks](deploy/render.md#staging-results-for-pr-52) on 27 December verified both health endpoints, anonymous denial on the preview route, the updated frontend and migrations 0028 and 0029.
@@ -520,7 +522,7 @@ cargo fmt --all
 
 ## 12. Next Recommended Work
 
-1. Continue [Step 23B.1a](#step-23b1a-local-benchmark) before [Listening](#remaining-step-23-work). Review the local evidence with the tutor before choosing a hosting pilot.
+1. Continue [Step 23B.1b](#step-23b1b-public-static-space-pilot) before [Listening](#remaining-step-23-work). Check [the deployed browser demo](tools/pronunciation/PILOT.md#live-verification) on physical mobile browsers. Measure memory and startup time before integration.
 2. Repeat the [Speaking preview walkthrough](deploy/render.md#verify-speaking-previews-with-two-roles) and Reading and Writing checks on staging with synthetic data. Confirm the selected provider and validate output with the tutor before classroom use.
 3. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
 4. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
@@ -641,4 +643,15 @@ On 27 December 2026 the owner approved the [pronunciation roadmap](BRD.md#speaki
 - The [benchmark and recorded results](tools/pronunciation/README.md) use a separate Python environment. The Rust application and deployment remain unchanged. The local `tools/pronunciation/.local/` directory contains ignored weights, synthetic WAVs and a report. No student recordings, provider credentials, Hugging Face Space or paid inference were used.
 - Ten controls across two macOS voices covered clean speech, a word substitution, silence, noise and a longer pause. Five tests passed. All 40 analysis outputs matched across two runs on identical files. Praat located both longer pauses. Whisper Phoneme CTC responded to the changed word with a supplied sound sequence, but several clean sounds also had negative margins. OpenPronounce missed both substitutions in reference mode and misrecognized “jeans” without a reference.
 - Keep teacher playback and correction central. Evaluate pause markers first. Do not turn raw margins into error labels, learner scores or IELTS bands. The short synthetic comparison supplies no evidence of accuracy for spontaneous answers.
-- Next, review the [open 23B.1a checks](checklist.md#step-23b1a--local-pronunciation-benchmark). A private hosting trial, optional Rust integration, teacher replay controls and tutor validation are follow-up phases 23B.1b–e. Verify privacy, licensing, cost and performance before choosing a Space. Step 23C remains a separate private scoring evaluation. Preserve all four [open simulator and assessment tasks](#remaining-step-23-work).
+- PR #54 completed the synthetic comparison. Longer answers, accent variation, noise and mixed speakers remain part of the [tutor evaluation](checklist.md#step-23b1b--public-static-space-pilot).
+
+### Step 23B.1b public Static Space pilot
+
+On 27 December 2026 the owner chose a free public [Hugging Face Static Space](https://huggingface.co/docs/hub/spaces-sdks-static) with Praat WebAssembly before Listening. Retain private Docker as a fallback. The existing branch name `codex/step-23b-1b-private-space` reflects the earlier plan. [Pause Lab](tools/pronunciation/static/README.md) is separate from Render and teacher accounts.
+
+- [Local results and publishing instructions](tools/pronunciation/PILOT.md) cover the generated tones, silence control, playback and Web Worker. The public demo contains no uploads, voice recordings, external inference or scoring. The original voice recordings remain local synthetic test inputs.
+- Chrome 159 matched Python on all ten synthetic voice fixtures and all three portable controls. The measured long gap was 1.025–1.985 s. The clean static build matched the tested output. Browser tests covered playback state, mobile widths, local processing and recovery after a failed WebAssembly download. All 18 Python tests passed after the publishing updates.
+- Published [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) to the [public Static Space](https://huggingface.co/spaces/nglphucvinh/ielts-pause-lab) at [a49c7e3](https://huggingface.co/spaces/nglphucvinh/ielts-pause-lab/commit/a49c7e3921dd99695281019eb8a3dcf687f4bdd2) on 27 December 2026. The initial Hub build required credits. Build locally and publish the pinned assets with [the publisher](tools/pronunciation/PILOT.md#publish-the-static-space). No paid build, Docker deployment or Render changes.
+- Signed-out Chrome verified the standalone app, Hugging Face embed and a 375 px viewport. All three controls and playback passed without further app HTTP requests when switching. The WASM file is 24.7 MB and desktop startup took about 21.5 s on one fresh run. [Physical mobile and memory checks](checklist.md#step-23b1b--public-static-space-pilot) remain open.
+- The [private Docker fallback](tools/pronunciation/PILOT.md#docker-fallback) matched all ten cases locally on Linux AMD64. It uses application authentication and pinned synthetic inputs. Creating a new Docker Space [requires a paid plan](https://huggingface.co/docs/hub/spaces-overview). Never switch to remote analysis automatically.
+- Step 23B.1c evaluates optional browser processing in Leptos while preserving Groq previews and manual review. Separate permission is required for any extra remote processor. Teacher playback and tutor evaluation follow in 23B.1d–e. Step 23C remains a separate private scoring evaluation. Preserve all four [open simulator and assessment tasks](#remaining-step-23-work).

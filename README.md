@@ -14,9 +14,9 @@ Full Rust web platform for an IELTS tutor and adult students.
 - [Implementation checklist](checklist.md) — milestones, current work and acceptance tests.
 - [Project memory](PROJECT_STATUS.md) — current decisions, implementation status and next steps.
 
-## Local pronunciation research
+## Pronunciation research
 
-[Step 23B.1a](tools/pronunciation/README.md) compares OpenPronounce, Whisper Phoneme CTC and Praat on synthetic English recordings before Listening. This isolated Python benchmark runs outside the Rust application. It requires no provider key, database, or hosting changes.
+[PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the [local comparison](tools/pronunciation/README.md) of OpenPronounce, Whisper Phoneme CTC and Praat. The [Step 23B.1b public Static Space pilot](tools/pronunciation/PILOT.md) uses Praat WebAssembly to detect pauses in browser-generated tones. [Try Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) in a browser without signing in. Docker remains a separate fallback. Render and the Rust application are unchanged.
 
 ## Staging and production deployment
 

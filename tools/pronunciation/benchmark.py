@@ -51,7 +51,9 @@ def worker(name, repeats):
         torch.manual_seed(23)
         torch.set_num_threads(2)
     if name == "praat":
-        analyze = analyzers.praat
+        from space.acoustics import praat
+
+        analyze = praat
     elif name == "whisper-ctc":
         analyze = analyzers.whisper_ctc()
     else:
