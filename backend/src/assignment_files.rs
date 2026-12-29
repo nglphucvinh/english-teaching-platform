@@ -188,7 +188,7 @@ pub(crate) async fn download(
            EXISTS (SELECT 1 FROM enrollments e JOIN app_users u ON u.id=e.student_id
               WHERE e.course_id=$1 AND e.student_id=r.student_id AND e.status='active' AND u.is_active
               AND (r.teacher_id=$4 OR (r.student_id=$4 AND
-                (r.permission_requested OR r.az_enrollment=e.version OR r.released IS NOT NULL))))
+                (r.permission_requested OR r.released IS NOT NULL))))
          ELSE ($3 OR EXISTS (
            SELECT 1 FROM assignments a WHERE a.resource_id=f.id AND a.course_id=$1
              AND (a.student_id IS NULL OR a.student_id=$4))

@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). The Speaking Transcriber and private feedback previews are on staging through [PR #51](deploy/render.md#staging-results-for-pr-51) and [PR #52](deploy/render.md#staging-results-for-pr-52). [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the local benchmark. [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged [Step 23B.1b](#step-23b1b--public-static-space-pilot). [Step 23B.1c](#step-23b1c--azure-pronunciation-assessment) is in progress locally before Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). The Speaking Transcriber and private feedback previews are on staging through [PR #51](deploy/render.md#staging-results-for-pr-51) and [PR #52](deploy/render.md#staging-results-for-pr-52). [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the local benchmark. [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged [Step 23B.1b](#step-23b1b--public-static-space-pilot). [PR #72](https://github.com/nglphucvinh/english-teaching-platform/pull/72) merged the initial pronunciation checks. [Step 23B.1d](#step-23b1d--detailed-pronunciation-assessment-and-ai-assisted-feedback) is in progress locally before Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -311,21 +311,28 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 #### Step 23B.1c — Azure Pronunciation Assessment
 
-[Integration guide](docs/azure-pronunciation.md) · Local implementation in progress. Use Azure by default for pronunciation and offer local Praat pause checks as the fallback.
+[Integration guide](docs/azure-pronunciation.md) · Initial integration merged in PR #72. Use Azure by default for pronunciation and offer local Praat pause checks as the fallback.
 
 - [x] [Check a synthetic spoken answer](docs/azure-pronunciation.md#local-test-result) with the standalone SDK and prosody disabled.
-- [x] Preserve Groq transcription, feedback, editable previews and teacher-controlled release. Add a separate, optional check for a 1–60 second learner interval.
-- [x] Bind student permission to recording, enrollment and interval. Recheck before dispatch and after processing. Discard late cues on withdrawal and clear permission on release.
-- [x] Add a bounded decoder, continuous unscripted worker, shared usage limit and three attempts per recording. Return temporary word cues to the teacher only.
-- [x] Verify Azure priority, permission, mock replay cues, local Praat fallback and withdrawal in a two-account Chrome test. Keep classroom recordings away from the public Space.
+- [x] Preserve Groq transcription, feedback, editable previews and teacher-controlled release. Add a separate, optional check for a learner interval of 1–180 seconds.
+- [x] Use the existing platform agreement for teacher uploads and direct Azure checks. Remove new permission requests, checkboxes and send dialogs. Recheck teacher access and enrollment and discard late cues on release.
+- [x] Add a bounded decoder, continuous unscripted worker, shared monthly usage limit and teacher-only word cues.
+- [x] Verify private visibility, Azure priority, mock replay cues and local Praat fallback with a synthetic three-minute recording in Chrome. Keep classroom recordings away from the public Space.
 - [x] [Run the integrated worker on F0](docs/azure-pronunciation.md#integrated-f0-test) using 3.327 s and 34.713 s of synthetic speech. Verify recognition after 30 seconds and the 39 s increase in Azure Monitor against the application reservation.
 - [x] [Rehearse the Render install and startup](deploy/render.md#optional-step-23b1c-pronunciation-checks) with a non-root Debian 12 AMD64 container. Verify native SDK construction, FFmpeg output and missing-runtime fallback without consuming Azure quota.
 - [ ] Confirm both hosted runtime checks in the Render logs. Exercise cancellation and service failure recovery on staging. Keep paid prosody off.
-- [ ] Verify Praat source distribution, mobile memory and playback. Apply migration 0030 before deploying the UI. Repeat the two-role walkthrough on staging with synthetic data.
+- [ ] Verify Praat source distribution, mobile memory and playback. Apply migrations through 0032 before deploying the UI. Test a three-minute synthetic clip against live Azure and check usage on staging.
+
+#### Step 23B.1d — Detailed pronunciation assessment and AI-assisted feedback
+
+- [x] Show clip accuracy, fluency when available, assessed words and the count of review candidates. Distinguish Azure flags from low scores and provide timestamped playback with phoneme evidence when available.
+- [x] Remove the per-recording cap. Keep the shared monthly budget and one Azure dispatch at a time. Reuse private results for the same recording and exact interval. Clear results at release.
+- [x] Use Groq for optional practice suggestions from the measurements. Keep evidence available if Groq fails. Allow a text-only retry without another Azure call.
+- [x] Let the teacher hide examples, edit or dismiss a note and append it to Pronunciation. Keep existing comments, teacher scores and explicit release.
+- [ ] Verify real three-minute Azure and Groq responses, quota accounting on repeat visits, mobile layout and latency on staging before classroom rollout.
 
 **Follow-up phases**
 
-- [ ] **23B.1d** Let teachers replay, edit or dismiss timestamped observations. Withhold uncertain feedback.
 - [ ] **23B.1e** Validate with the tutor and record quality, time saved and costs before deciding on classroom use.
   - [ ] Assess longer, spontaneous answers with the tutor using authorized samples. Check uncertain transcripts, mixed speakers, different accents and devices. Document how often proposed replay markers help or mislead the reviewer.
 

@@ -32,8 +32,11 @@ impl Class {
         assert_eq!(response.status(), 201);
         let id: Value =
             serde_json::from_slice(&to_bytes(response.into_body(), 100).await.unwrap()).unwrap();
-        let data = json!({"student_id":self.student_id,"permission_requested":request,"file_id":id,
-            "ai_mode":mode,"speech_provider":provider,"provider_permission":mode=="private","part":"1","questions":["Are you interested in fashion?","What clothes do you wear?"],"title":"Fashion","storage_confirmed":true});
+        let mut data = json!({"student_id":self.student_id,"file_id":id,
+            "ai_mode":mode,"speech_provider":provider,"part":"1","questions":["Are you interested in fashion?","What clothes do you wear?"],"title":"Fashion"});
+        if request {
+            data["permission_requested"] = json!(true);
+        }
         let mut bad = data.clone();
         bad["storage_confirmed"] = json!(false);
         self.client
@@ -639,94 +642,66 @@ async fn pronunciation_class(pool: &PgPool, budget: i32) -> (Class, Arc<tokio::s
 }
 
 #[sqlx::test]
-async fn pronunciation_needs_separate_clip_grant_and_keeps_results_private(pool: PgPool) {
-    let (c, gate) = pronunciation_class(&pool, 3).await;
+async fn pronunciation_checks_three_minutes_directly_and_keeps_recording_private(pool: PgPool) {
+    let (c, gate) = pronunciation_class(&pool, 180).await;
     let (review, save, audio) = c.audio_review(false).await;
     let path = format!("{review}/pronunciation");
-    let consent = format!("{path}/consent");
-    let request = json!({"version":0,"start_ms":1200,"end_ms":3700});
-    let allow = json!({"version":1,"allow":true});
-    let run = json!({"version":2,"attempts":0,"learner_only":true});
-    c.client
-        .call("PUT", &path, &c.student, request.clone(), 403)
-        .await;
-    c.client
-        .call(
-            "PUT",
-            &path,
-            &c.teacher,
-            json!({"version":0,"start_ms":0,"end_ms":60001}),
-            422,
-        )
-        .await;
-    c.client
-        .call("PUT", &path, &c.teacher, request.clone(), 200)
-        .await;
-    c.client.call("PUT", &path, &c.teacher, request, 409).await;
-    c.client
-        .call("PUT", &consent, &c.peer, allow.clone(), 409)
-        .await;
-    c.client
-        .call("PUT", &consent, &c.teacher, allow.clone(), 403)
-        .await;
-    let item = c
-        .client
-        .call("GET", &review, &c.student, Value::Null, 200)
-        .await;
-    assert_eq!(item["pronunciation"]["start_ms"], 1200);
-    assert_eq!(item["azure_requested"], true);
-    assert_eq!(item["requested"], false);
-    assert_eq!(
-        c.client
-            .request("GET", &audio, &c.student, Value::Null)
-            .await
-            .status(),
-        200
-    );
-    c.client
-        .call(
-            "POST",
-            &path,
-            &c.teacher,
-            json!({"version":1,"attempts":0,"learner_only":true}),
-            409,
-        )
-        .await;
-    c.client.call("PUT", &consent, &c.student, allow, 200).await;
+    let run = json!({"start_ms":1200,"end_ms":181200,"attempts":0});
     c.client
         .call("POST", &path, &c.student, run.clone(), 403)
         .await;
-    c.client
-        .call(
-            "POST",
-            &path,
-            &c.teacher,
-            json!({"version":2,"attempts":0,"learner_only":false}),
-            422,
-        )
-        .await;
+    for (key, value) in [
+        ("start_ms", json!(-1)),
+        ("end_ms", json!(2199)),
+        ("end_ms", json!(181201)),
+        ("attempts", json!(-1)),
+    ] {
+        let mut invalid = run.clone();
+        invalid[key] = value;
+        c.client.call("POST", &path, &c.teacher, invalid, 422).await;
+    }
     gate.notify_one();
     let result = c
         .client
         .call("POST", &path, &c.teacher, run.clone(), 200)
         .await;
+    assert_eq!(result["cached"], false);
+    assert_eq!(result["evidence"]["accuracy"], 82.5);
+    assert_eq!(result["evidence"]["cues"][0]["start_ms"], 1300);
+    assert_eq!(result["evidence"]["cues"][0]["sound"]["symbol"], "k");
+    let mut saved = run.clone();
+    saved["attempts"] = json!(1);
+    let cached = c.client.call("POST", &path, &c.teacher, saved, 200).await;
+    assert_eq!(cached["cached"], true);
+    assert_eq!(cached["evidence"], result["evidence"]);
     assert_eq!(
-        result,
-        json!({"cues":[{"word":"comfortable","start_ms":1300,"end_ms":1600}]})
+        sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        180
     );
+    let detail = c
+        .client
+        .call("GET", &review, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(detail["pronunciation"]["end_ms"], 181200);
+    assert_eq!(detail["pronunciation"]["attempts"], 1);
+    assert!(!detail.to_string().contains("comfortable"));
+    for url in [&review, &audio] {
+        c.client
+            .call("GET", url, &c.student, Value::Null, 404)
+            .await;
+    }
     c.client
         .call("POST", &path, &c.teacher, run.clone(), 409)
         .await;
-    let retry = json!({"version":2,"attempts":1,"learner_only":true});
+    let mut retry = run;
+    retry["attempts"] = json!(1);
+    retry["end_ms"] = json!(2200);
     c.client
         .call("POST", &path, &c.teacher, retry.clone(), 429)
         .await;
-    let student = c
-        .client
-        .call("GET", &review, &c.student, Value::Null, 200)
-        .await;
-    assert_eq!(student["allowed"], false);
-    assert!(!student.to_string().contains("comfortable"));
     c.client.call("PUT", &save, &c.teacher, draft(), 200).await;
     c.client
         .call(
@@ -742,37 +717,103 @@ async fn pronunciation_needs_separate_clip_grant_and_keeps_results_private(pool:
         .client
         .call("GET", &review, &c.student, Value::Null, 200)
         .await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM pronunciation_results")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(student["pronunciation"]["saved"].is_null());
     assert!(student["pronunciation"]["start_ms"].is_null());
     assert!(!student.to_string().contains("comfortable"));
 }
 
+async fn mock_coach(
+    counter: Arc<AtomicUsize>,
+    fail_first: bool,
+) -> (Provider, tokio::task::JoinHandle<()>) {
+    let app=Router::new().route("/v1/chat/completions",post(move |Json(body):Json<Value>| async move {
+        let input=body["messages"][1]["content"].as_str().unwrap();
+        assert!(input.contains("comfortable") && input.contains("82.5"));
+        for forbidden in ["start_ms","name.wav","student_id","questions","transcript","audio"] {
+            assert!(!input.contains(forbidden));
+        }
+        if counter.fetch_add(1,Ordering::SeqCst)==0 && fail_first {
+            return Json(json!({"choices":[{"finish_reason":"length"}]}));
+        }
+        let message=json!({"feedback":"Replay comfortable, then say it in a short sentence."});
+        Json(json!({"choices":[{"finish_reason":"stop","message":{"content":message.to_string()}}]}))
+    }));
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let provider = Provider::local_for(
+        socket.local_addr().unwrap(),
+        crate::transcription::Service::Groq,
+    );
+    (
+        provider,
+        tokio::spawn(async move { axum::serve(socket, app).await.unwrap() }),
+    )
+}
+
 #[sqlx::test]
-async fn pronunciation_withdrawal_discards_late_result(pool: PgPool) {
-    let (c, gate) = pronunciation_class(&pool, 60).await;
-    let (review, _, _) = c.audio_review(false).await;
+async fn pronunciation_four_clips_and_feedback_retry_reuse_saved_evidence(pool: PgPool) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (provider, server) = mock_coach(calls.clone(), true).await;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let client = Client::with_pronunciation(
+        &pool,
+        Some(provider),
+        crate::materials::Storage::new(Arc::new(object_store::memory::InMemory::new())),
+        None,
+        Some(crate::pronunciation::Provider::fake(4, gate.clone())),
+    );
+    let c = class_with_client(&pool, client).await;
+    let (review, _, _) = c.make_with_provider(false, "manual", "Groq").await;
     let path = format!("{review}/pronunciation");
-    let consent = format!("{path}/consent");
-    c.client
-        .call(
-            "PUT",
-            &path,
-            &c.teacher,
-            json!({"version":0,"start_ms":0,"end_ms":5000}),
-            200,
-        )
-        .await;
-    c.client
-        .call(
-            "PUT",
-            &consent,
-            &c.student,
-            json!({"version":1,"allow":true}),
-            200,
-        )
-        .await;
-    let check = json!({"version":2,"attempts":0,"learner_only":true});
+    for n in 0..4 {
+        gate.notify_one();
+        let run = json!({"attempts":n,"start_ms":n*1000,"end_ms":(n+1)*1000});
+        let data = c.client.call("POST", &path, &c.teacher, run, 200).await;
+        assert_eq!(data["cached"], false);
+        assert_eq!(data["suggestion"].is_null(), n == 0);
+    }
+    let mut retry = json!({"attempts":4,"start_ms":0,"end_ms":1000,"retry_feedback":true});
+    for _ in 0..2 {
+        let saved = c
+            .client
+            .call("POST", &path, &c.teacher, retry.clone(), 200)
+            .await;
+        assert_eq!(saved["cached"], true);
+        assert!(
+            saved["suggestion"]
+                .as_str()
+                .unwrap()
+                .contains("Replay comfortable")
+        );
+    }
+    retry["end_ms"] = json!(2000);
+    c.client.call("POST", &path, &c.teacher, retry, 409).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 5);
+    assert_eq!(
+        sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        4
+    );
+    server.abort();
+}
+
+#[sqlx::test]
+async fn pronunciation_release_discards_late_result(pool: PgPool) {
+    let (c, gate) = pronunciation_class(&pool, 180).await;
+    let (review, save, _) = c.audio_review(false).await;
+    c.client.call("PUT", &save, &c.teacher, draft(), 200).await;
+    let path = format!("{review}/pronunciation");
+    let check = json!({"attempts":0,"start_ms":0,"end_ms":72000});
     let inflight = c.client.call("POST", &path, &c.teacher, check.clone(), 409);
-    let revoke = async {
+    let release = async {
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             while sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")
                 .fetch_one(&pool)
@@ -785,19 +826,21 @@ async fn pronunciation_withdrawal_discards_late_result(pool: PgPool) {
         })
         .await
         .unwrap();
-        c.client.call("POST", &path, &c.teacher, check, 429).await;
+        c.client
+            .call("POST", &path, &c.teacher, check.clone(), 409)
+            .await;
         c.client
             .call(
-                "PUT",
-                &consent,
-                &c.student,
-                json!({"version":2,"allow":false}),
+                "POST",
+                &review,
+                &c.teacher,
+                json!({"version":1,"share_transcript":false,"approved":true}),
                 200,
             )
             .await;
         gate.notify_one();
     };
-    tokio::join!(inflight, revoke);
+    tokio::join!(inflight, release);
     assert_eq!(
         sqlx::query_scalar::<_, i32>(
             "SELECT used_seconds FROM pronunciation_budget WHERE busy_until IS NULL"
@@ -805,7 +848,7 @@ async fn pronunciation_withdrawal_discards_late_result(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap(),
-        5
+        72
     );
 }
 
@@ -813,8 +856,17 @@ async fn pronunciation_withdrawal_discards_late_result(pool: PgPool) {
 #[sqlx::test]
 #[ignore = "requires trunk build, Chrome and the pilot's Playwright installation"]
 async fn pronunciation_browser(pool: PgPool) {
-    // One 3-second clip fits. The next check must offer the local fallback.
-    let (c, gate) = pronunciation_class(&pool, 3).await;
+    // One 180-second clip fits. The next check must offer the local fallback.
+    let (provider, coach) = mock_coach(Arc::new(AtomicUsize::new(0)), false).await;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let client = Client::with_pronunciation(
+        &pool,
+        Some(provider),
+        crate::materials::Storage::new(Arc::new(object_store::memory::InMemory::new())),
+        None,
+        Some(crate::pronunciation::Provider::fake(180, gate.clone())),
+    );
+    let c = class_with_client(&pool, client).await;
     gate.notify_one();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -835,5 +887,6 @@ async fn pronunciation_browser(pool: PgPool) {
         .await
         .unwrap();
     server.abort();
+    coach.abort();
     assert!(status.success());
 }

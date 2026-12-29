@@ -39,7 +39,7 @@ function encode(samples) {
 export async function localPauses(player, start, end) {
   const url = player.src;
   if (!url.startsWith("blob:" + location.origin + "/") || !(player.duration <= 1200) ||
-      !(start >= 0 && end <= player.duration * 1000 && end - start >= 1000 && end - start <= 60000)) {
+      !(start >= 0 && end <= player.duration * 1000 && end - start >= 1000 && end - start <= 180000)) {
     throw new Error("Invalid selection");
   }
   const file = await (await fetch(url)).arrayBuffer();
@@ -54,7 +54,7 @@ export async function localPauses(player, start, end) {
   let timer;
   try {
     const results = await new Promise((resolve, reject) => {
-      timer = setTimeout(reject, 60000);
+      timer = setTimeout(reject, 180000);
       worker.onmessage = ({ data }) => resolve(data);
       worker.onerror = reject;
       worker.postMessage(wav, [wav]);

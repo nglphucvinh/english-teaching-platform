@@ -1,4 +1,4 @@
-//! Optional teacher-only review cues. The draft and released report never include these results.
+//! Teacher-only assessment. Only comments added by the teacher enter the draft.
 use super::*;
 use wasm_bindgen::prelude::*;
 
@@ -14,14 +14,15 @@ extern "C" {
     ) -> Result<JsValue, JsValue>;
 }
 
-#[derive(Clone, Copy, Default, Deserialize)]
-pub(super) struct Permission {
+#[derive(Clone, Default, Deserialize)]
+pub(super) struct CheckStatus {
     enabled: bool,
-    version: i64,
     start_ms: Option<i32>,
     end_ms: Option<i32>,
-    allowed: bool,
+    stale: bool,
     attempts: Option<i32>,
+    groq: bool,
+    saved: Option<Vec<[i32; 2]>>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -33,7 +34,33 @@ struct Cue {
 
 #[derive(Deserialize)]
 struct Findings {
-    cues: Vec<Cue>,
+    cached: bool,
+    evidence: Evidence,
+    suggestion: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Evidence {
+    accuracy: f64,
+    fluency: Option<f64>,
+    words: u32,
+    attention: u32,
+    cues: Vec<Word>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Word {
+    #[serde(flatten)]
+    cue: Cue,
+    accuracy: f64,
+    flagged: bool,
+    sound: Option<Sound>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Sound {
+    symbol: String,
+    accuracy: f64,
 }
 
 #[derive(Deserialize)]
@@ -51,47 +78,26 @@ fn play(audio: Audio, start: i32, end: i32) {
     }
 }
 
-#[component]
-pub(super) fn Student(desk: Desk, id: i64, permission: Permission, audio: Audio) -> impl IntoView {
-    let grant = permission.allowed;
-    let change = move |_| {
-        desk.load(
-            None,
-            Some((
-                Request::put(&format!("{}/{id}/pronunciation/consent", desk.url())),
-                json!({"version":permission.version,"allow":!grant}),
-                None,
-            )),
-        );
-    };
-    permission.start_ms.zip(permission.end_ms).map(|(start,end)|view!{
-        <article class="voice-card">
-            <h4>"Microsoft Azure · Pronunciation only"</h4>
-            <p>{format!("Your teacher selected {} of the recording. If you agree, they can send this clip to Microsoft Azure Speech for private pronunciation review. Your voice and words may identify you.", label(start,end))}</p>
-            <p>"This is optional and separate from transcription. You can leave it unapproved or withdraw it later. Withdrawal stops future checks but cannot recall audio already sent."</p>
-            <div class="course-actions">
-                <button type="button" class="link-button" disabled=move||audio.get().is_none()
-                    on:click=move |_|play(audio,start,end)>"Play selected clip"</button>
-                <button type="button" class="secondary-button" disabled=move||desk.busy.get()||(!grant&&(!permission.enabled||!desk.active))
-                    on:click=change>{if grant{"Withdraw Azure permission"}else{"Allow Azure for this clip"}}</button>
-            </div>
-        </article>
-    })
-}
-
 #[derive(Clone, Copy)]
 struct PanelState {
-    permission: RwSignal<Permission>,
+    status: RwSignal<CheckStatus>,
     busy: RwSignal<bool>,
     azure_failed: RwSignal<bool>,
     note: RwSignal<String>,
     cues: RwSignal<Vec<Cue>>,
+    evidence: RwSignal<Option<Evidence>>,
+    suggestion: RwSignal<String>,
+    retry: RwSignal<bool>,
+    generated: RwSignal<bool>,
 }
 
 impl PanelState {
     fn start(self, message: &str) {
         self.busy.set(true);
         self.cues.set(Vec::new());
+        self.evidence.set(None);
+        self.suggestion.set(String::new());
+        self.retry.set(false);
         self.note.set(message.into());
     }
 
@@ -105,49 +111,31 @@ impl PanelState {
         self.cues.set(cues);
     }
 
-    fn azure(self, desk: Desk, id: i64, action: Action) {
-        let grant = self.permission.get_untracked();
+    fn azure(self, desk: Desk, id: i64, start_ms: i32, end_ms: i32, retry: bool) {
+        let current = self.status.get_untracked();
         let url = format!("{}/{id}", desk.url());
-        let endpoint = format!("{url}/pronunciation");
-        let api = desk
-            .api
-            .with_validation("Check clip length, audio and remaining attempts.");
-        self.start(match action {
-            Action::Ask(..) => "Requesting permission…",
-            Action::Refresh => "Checking permission…",
-            Action::Assess => "Checking with Azure… Keep this review open.",
+        let api = desk.api.with_validation("Check the audio and clip length.");
+        self.start(if retry {
+            "Preparing feedback with Groq…"
+        } else if current
+            .saved
+            .as_ref()
+            .is_some_and(|clips| clips.contains(&[start_ms, end_ms]))
+        {
+            "Opening saved assessment…"
+        } else {
+            "Checking pronunciation… Keep this review open."
         });
         spawn_local(async move {
-            let response = match action {
-                Action::Ask(start, end) => {
-                    let body = json!({"start_ms": start, "end_ms": end, "version": grant.version});
-                    api.send::<i64>(Request::put(&endpoint), Some(body))
-                        .await
-                        .map(|_| {
-                            (
-                                "Permission requested. Check again after the student responds."
-                                    .into(),
-                                vec![],
-                            )
-                        })
-                }
-                Action::Refresh => Ok(("Permission refreshed.".into(), vec![])),
-                Action::Assess => {
-                    let body = json!({
-                        "version": grant.version,
-                        "attempts": grant.attempts,
-                        "learner_only": true
-                    });
-                    api.send::<Findings>(Request::post(&endpoint), Some(body)).await.map(|data| {
-                        let message = if data.cues.is_empty() {
-                            "Azure suggested no words to replay. Check the recording yourself."
-                        } else {
-                            "Azure · Replay these words to check clarity. The recognized words can be wrong."
-                        };
-                        (message.into(), data.cues)
-                    })
-                }
-            };
+            let body = json!({
+                "attempts": current.attempts,
+                "retry_feedback":retry,
+                "start_ms": start_ms,
+                "end_ms": end_ms
+            });
+            let response = api
+                .send::<Findings>(Request::post(&format!("{url}/pronunciation")), Some(body))
+                .await;
             if self.busy.is_disposed() {
                 return;
             }
@@ -155,125 +143,153 @@ impl PanelState {
             if self.busy.is_disposed() {
                 return;
             }
-            if matches!(action, Action::Assess) {
-                self.azure_failed.set(response.is_err() || updated.is_err());
-            }
+            self.azure_failed.set(response.is_err() || updated.is_err());
             let Ok(detail) = updated else {
                 self.finish(Err(
-                    "Could not confirm permission. Reopen the review or check pauses locally.",
+                    "Could not refresh this review. Reopen it or check pauses locally.",
                 ));
                 return;
             };
             let latest = detail.pronunciation;
-            self.permission.set(latest);
-            if detail.released.is_some()
-                || (matches!(action, Action::Assess)
-                    && (!latest.allowed || latest.version != grant.version))
-            {
-                self.finish(Err("The review or permission changed. No result shown."));
-            } else {
-                self.finish(response.map_err(|message| {
-                    if matches!(action, Action::Assess) {
-                        "Azure could not complete this check. Check permission and limits, or use Praat locally."
-                    } else {
-                        message
-                    }
-                }));
+            let groq = latest.groq;
+            let stale = latest.stale;
+            self.status.set(latest);
+            if detail.released.is_some() || stale {
+                self.finish(Err("The review changed. No result shown."));
+                return;
             }
+            self.finish(match response {
+                Ok(data) => {
+                    self.retry.set(groq && data.suggestion.is_none());
+                    self.generated.set(data.suggestion.is_some());
+                    self.suggestion.set(data.suggestion.unwrap_or_default());
+                    self.evidence.set(Some(data.evidence));
+                    let message = if data.cached {
+                        "Saved assessment · No additional Azure usage."
+                    } else {
+                        "Assessment saved privately until you return feedback."
+                    };
+                    Ok((message.into(), vec![]))
+                }
+                Err(_) if retry => {
+                    Err("Feedback unavailable. Reopen the saved assessment to try again.")
+                }
+                Err(_) => Err(
+                    "Azure could not complete this check. Try again later or use Praat locally.",
+                ),
+            });
         });
     }
 }
 
-#[derive(Clone, Copy)]
-enum Action {
-    Ask(i32, i32),
-    Refresh,
-    Assess,
+// Keep the explanation and the control state in sync, independently of API notices.
+fn clip_issue(loaded: bool, start: i32, end: i32) -> Option<&'static str> {
+    if !loaded {
+        Some(
+            "To enable playback and pronunciation checks, choose “Load recording” above and wait for the audio player.",
+        )
+    } else if start < 0 || end < 0 {
+        Some("Enter both times in seconds, starting at 0 or later.")
+    } else if end <= start {
+        Some("Set End later than Start to select a clip.")
+    } else if end > 86_400_000 {
+        Some("Choose an end time within the first 24 hours of the recording.")
+    } else if end - start < 1000 {
+        Some("Select at least 1 second of speech.")
+    } else if end - start > 180_000 {
+        Some("This clip exceeds 3 minutes (180 seconds). Move Start forward or shorten End.")
+    } else {
+        None
+    }
 }
 
 #[component]
-pub(super) fn Panel(desk: Desk, id: i64, permission: Permission, audio: Audio) -> impl IntoView {
+pub(super) fn Panel(
+    desk: Desk,
+    id: i64,
+    status: CheckStatus,
+    audio: Audio,
+    remaining: Signal<usize>,
+    append: Callback<String>,
+) -> impl IntoView {
     let state = PanelState {
-        permission: RwSignal::new(permission),
+        status: RwSignal::new(status.clone()),
         busy: RwSignal::new(false),
         azure_failed: RwSignal::new(false),
         note: RwSignal::new(String::new()),
         cues: RwSignal::new(Vec::<Cue>::new()),
+        evidence: RwSignal::new(None),
+        suggestion: RwSignal::new(String::new()),
+        retry: RwSignal::new(false),
+        generated: RwSignal::new(false),
     };
-    let start = RwSignal::new(permission.start_ms.unwrap_or(0));
-    let end = RwSignal::new(permission.end_ms.unwrap_or(0));
+    let start = RwSignal::new(status.start_ms.unwrap_or(0));
+    let end = RwSignal::new(status.end_ms.unwrap_or(0));
     let update = move |target: RwSignal<i32>, ms: i32| {
         target.set(ms);
         state.azure_failed.set(false);
         state.note.set(String::new());
         state.cues.set(vec![]);
+        state.evidence.set(None);
+        state.suggestion.set(String::new());
     };
-    let field = move |name: &'static str, target: RwSignal<i32>| {
-        view! {
-            <label>{name}
-                <input type="number" min="0" step="0.001" max="86400"
-                    prop:value=move||if target.get()<0{String::new()}else{(target.get() as f64/1000.).to_string()}
-                    on:change=move|ev|update(target,event_target_value(&ev).parse::<f64>().map(|s|(s*1000.).round() as i32).unwrap_or(-1))/>
-                <button type="button" class="link-button" disabled=move||audio.get().is_none()
-                    on:click=move |_|if let Some(player)=audio.get_untracked(){update(target,(player.current_time()*1000.).floor() as i32)}>
-                    "Use current time"</button>
-            </label>
+    // Only programmatic changes should rewrite the input while entering decimals.
+    let start_field = NodeRef::<leptos::html::Input>::new();
+    let end_field = NodeRef::<leptos::html::Input>::new();
+    let set_time = move |input: NodeRef<leptos::html::Input>, target, ms| {
+        if let Some(element) = input.get_untracked() {
+            element.set_value(&(ms as f64 / 1000.).to_string());
         }
+        update(target, ms);
     };
-    let valid = move || {
-        start.get() >= 0
-            && end.get() <= 86_400_000
-            && (1000..=60_000).contains(&end.get().saturating_sub(start.get()))
-    };
-    let selected = move || {
-        let grant = state.permission.get();
-        (grant.start_ms, grant.end_ms) == (Some(start.get()), Some(end.get()))
+    let field =
+        move |name: &'static str, target: RwSignal<i32>, input: NodeRef<leptos::html::Input>| {
+            let use_time = move |_| {
+                if let Some(player) = audio.get_untracked() {
+                    set_time(
+                        input,
+                        target,
+                        (player.current_time() * 1000.).floor() as i32,
+                    );
+                }
+            };
+            view! {
+                <label>{name}
+                    <input node_ref=input type="number" min="0" step="0.001" max="86400"
+                        value=(target.get_untracked() as f64 / 1000.).to_string()
+                        on:input=move|ev| update(target, event_target_value(&ev).parse::<f64>()
+                            .map(|s| (s * 1000.).round() as i32).unwrap_or(-1))/>
+                    <button type="button" class="link-button" disabled=move||audio.get().is_none()
+                        on:click=use_time>"Use current time"</button>
+                </label>
+            }
+        };
+    let issue = move || clip_issue(audio.get().is_some(), start.get(), end.get());
+    let saved = move || {
+        state.status.with(|p| {
+            p.saved
+                .as_ref()
+                .is_some_and(|clips| clips.contains(&[start.get(), end.get()]))
+        })
     };
     let azure_available = move || {
-        let grant = state.permission.get();
-        grant.enabled && grant.attempts.unwrap_or(3) < 3
+        let (enabled, stale) = state.status.with(|p| (p.enabled, p.stale));
+        !stale && (enabled || saved())
     };
-    let offer_praat = move || {
-        !azure_available()
-            || !selected()
-            || !state.permission.get().allowed
-            || state.azure_failed.get()
-    };
+    let offer_praat = move || !azure_available() || state.azure_failed.get();
     let azure = move |_| {
         let (from, to) = (start.get_untracked(), end.get_untracked());
-        if !audio
-            .get_untracked()
-            .is_some_and(|player| to as f64 <= player.duration() * 1000.)
+        if !saved()
+            && !audio
+                .get_untracked()
+                .is_some_and(|player| to as f64 <= player.duration() * 1000.)
         {
             state.finish(Err(
                 "Wait for the recording to load and select a range within it.",
             ));
             return;
         }
-        let grant = state.permission.get_untracked();
-        let check = grant.allowed && (grant.start_ms, grant.end_ms) == (Some(from), Some(to));
-        let prompt = if check {
-            format!(
-                "I listened to {} and confirmed only this learner speaks. Send this clip to Microsoft Azure Speech now? Each check consumes quota.",
-                label(from, to)
-            )
-        } else {
-            format!(
-                "Ask this student to allow Microsoft Azure Speech to check {}? They will see the questions and can play the entire recording. Any earlier clip permission will be reset.",
-                label(from, to)
-            )
-        };
-        if window().confirm_with_message(&prompt).unwrap_or(false) {
-            state.azure(
-                desk,
-                id,
-                if check {
-                    Action::Assess
-                } else {
-                    Action::Ask(from, to)
-                },
-            );
-        }
+        state.azure(desk, id, from, to, false);
     };
     let local = move |_| {
         let Some(player) = audio.get_untracked() else {
@@ -308,31 +324,53 @@ pub(super) fn Panel(desk: Desk, id: i64, permission: Permission, audio: Audio) -
     view! {
         <details class="voice-card pronunciation">
             <summary>"Pronunciation · Private listening checks"</summary>
-            <p>"Load the recording and select 1–60 seconds of learner speech. Listen first to exclude other speakers. These temporary cues are visible only to you and never affect grades."</p>
+            <p>"Select 1–180 seconds (up to 3 minutes) of learner speech. Listen first to exclude other speakers. Results stay private until cleared on feedback release. Scores never change grades."</p>
             <fieldset disabled=move||state.busy.get()||desk.busy.get()>
+                {move||state.status.get().saved.map(|clips|view!{
+                    <label>"Saved clips"
+                        <select on:change=move|ev|{
+                            if let Ok([a,b])=serde_json::from_str::<[i32;2]>(&event_target_value(&ev)){
+                                set_time(start_field,start,a);set_time(end_field,end,b);
+                            }
+                        }>
+                            <option value="">"Choose a saved interval"</option>
+                            {clips.into_iter().map(|[a,b]|view!{
+                                <option value=format!("[{a},{b}]") prop:selected=move||start.get()==a && end.get()==b>{label(a,b)}</option>
+                            }).collect_view()}
+                        </select>
+                    </label>
+                })}
                 <div class="course-actions">
-                    {field("Start (seconds)",start)}{field("End (seconds)",end)}
-                    <button type="button" class="secondary-button" disabled=move||!valid()||audio.get().is_none()
+                    {field("Start (seconds)",start,start_field)}{field("End (seconds)",end,end_field)}
+                    <button type="button" class="secondary-button" aria-describedby="clip-guidance" disabled=move||issue().is_some()
                         on:click=move |_|play(audio,start.get_untracked(),end.get_untracked())>"Play selection"</button>
                 </div>
                 <p>{move||{
-                    let p=state.permission.get();
-                    if !p.enabled{"Azure is unavailable. Praat can check pauses on this device.".to_owned()}
-                    else if p.attempts.unwrap_or_default()>=3{"Azure check limit reached for this recording.".to_owned()}
-                    else if let Some((a,b))=p.start_ms.zip(p.end_ms){
-                        format!("Azure · {} for {}. {} of 3 checks used.",if p.allowed{"Permission granted"}else{"Waiting for permission"},label(a,b),p.attempts.unwrap_or_default())
-                    }else{"Azure checks pronunciation after the student approves this clip.".to_owned()}
+                    let p=state.status.get();
+                    if p.stale{"Enrollment changed. Use Praat for this recording."}
+                    else if saved(){"This clip has a saved assessment. Reopening it uses no Azure quota."}
+                    else if !p.enabled{"Azure is unavailable. Praat can check pauses on this device."}
+                    else if p.groq{"Azure receives only the clip. Groq uses the scores and selected words to draft feedback."}
+                    else {"Azure receives only the selected clip."}
+                }}</p>
+                <p id="clip-guidance" class="clip-guidance" role="status">{move || {
+                    if desk.busy.get() {
+                        "Wait for the review to finish updating."
+                    } else if saved() && audio.get().is_none() {
+                        "To replay words, choose “Load recording” above. Saved results are available now."
+                    } else {
+                        issue().unwrap_or_default()
+                    }
                 }}</p>
                 <div class="course-actions">
                     <Show when=azure_available>
                         <button type="button" class="primary-button" on:click=azure
-                            disabled=move||!valid()||audio.get().is_none()||(selected()&&!state.permission.get().allowed)>
-                            {move||if selected()&&state.permission.get().allowed{"Check with Azure"}else{"Ask for Azure permission"}}
+                            aria-describedby="clip-guidance" disabled=move||!saved()&&issue().is_some()>
+                            {move||if saved(){"View saved assessment"}else{"Check with Azure"}}
                         </button>
-                        <button type="button" class="link-button" on:click=move |_|state.azure(desk,id,Action::Refresh)>"Refresh permission"</button>
                     </Show>
                     <Show when=offer_praat>
-                        <button type="button" class="secondary-button" on:click=local disabled=move||!valid()||audio.get().is_none()>"Check pauses with Praat"</button>
+                        <button type="button" class="secondary-button" on:click=local aria-describedby="clip-guidance" disabled=move||issue().is_some()>"Check pauses with Praat"</button>
                     </Show>
                 </div>
                 <small>"If Azure cannot run, Praat checks pause timing only in this browser. No recording goes to the public demo. "
@@ -340,6 +378,52 @@ pub(super) fn Panel(desk: Desk, id: i64, permission: Permission, audio: Audio) -
                 </small>
             </fieldset>
             <p role="status">{move||state.note.get()}</p>
+            {move||state.evidence.get().map(|data|{
+                let retry=move |_| state.azure(desk,id,start.get_untracked(),end.get_untracked(),true);
+                view!{
+                    <article class="voice-card speech-results">
+                        <h4>"Pronunciation assessment"</h4>
+                        <dl>
+                            <div><dt>"Word accuracy"</dt><dd>{format!("{}/100",data.accuracy)}</dd></div>
+                            <div><dt>"Fluency"</dt><dd>{data.fluency.map(|n|format!("{n}/100")).unwrap_or_else(||"Unavailable".into())}</dd></div>
+                            <div><dt>"Words assessed"</dt><dd>{data.words}</dd></div>
+                            <div><dt>"Worth replaying"</dt><dd>{data.attention}</dd></div>
+                        </dl>
+                        <small>"Accuracy averages scored words. Fluency weights each utterance by word count. These scores do not determine an IELTS band."</small>
+                        {if data.attention==0 {"No words were flagged or scored below 75. Listen for clarity, stress and rhythm across the answer."}
+                         else {"Listen before giving feedback. Azure flags and scores below 75 are prompts for review. Up to 12 examples appear below."}}
+                        {data.cues.into_iter().map(|word|{
+                            let cue=word.cue;
+                            let dismissed=RwSignal::new(false);
+                            let replay=format!("{} · {}",cue.word,label(cue.start_ms,cue.end_ms));
+                            let sound=word.sound.map(|s|format!("Lowest sound score · {} · {}/100",s.symbol,s.accuracy));
+                            view!{<div class="speech-word" hidden=move||dismissed.get()>
+                                <button type="button" class="link-button" disabled=move||audio.get().is_none()
+                                    on:click=move |_|play(audio,(cue.start_ms-400).max(0),cue.end_ms+400)>{replay}</button>
+                                <span><strong>{format!("{}/100",word.accuracy)}</strong>
+                                    {if word.flagged{" · Azure flag"}else{" · Lower accuracy"}}<small>{sound}</small>
+                                </span>
+                                <button type="button" class="link-button" on:click=move |_|dismissed.set(true)>"Hide"</button>
+                            </div>}
+                        }).collect_view()}
+                        <Show when=move||state.retry.get()>
+                            <button type="button" class="secondary-button" disabled=move||state.busy.get()||state.suggestion.with(|s|!s.is_empty()) on:click=retry>"Retry Groq feedback"</button>
+                        </Show>
+                        <label>{move||if state.generated.get(){"Groq practice note · Edit before adding"}else{"Practice note"}}
+                            <textarea rows="4" maxlength="1000" prop:value=move||state.suggestion.get()
+                                on:input=move|ev|state.suggestion.set(event_target_value(&ev))></textarea>
+                        </label>
+                        <small>"Check the wording against the recording. Add the note to the Pronunciation field to save your edits. Your existing feedback stays in place."</small>
+                        <div class="course-actions">
+                            <button type="button" class="secondary-button" disabled=move||state.suggestion.with(|s|s.trim().is_empty()||s.trim().chars().count()>remaining.get())||desk.busy.get()
+                                on:click=move |_|{append.run(state.suggestion.get_untracked().trim().to_owned());state.suggestion.set(String::new());state.note.set("Added to Pronunciation below. Review it before sharing.".into())}>"Add to Pronunciation"</button>
+                            <button type="button" class="link-button" on:click=move |_|state.suggestion.set(String::new())>"Dismiss note"</button>
+                        </div>
+                        <small>{move||if state.suggestion.with(|s|s.trim().chars().count())>remaining.get() {"Wait for the draft to load or shorten the note to fit the Pronunciation field."}else{""}}</small>
+                    </article>
+                }
+            })}
+
             <div class="course-actions">{move||state.cues.get().into_iter().map(|cue|{
                 let text=format!("{} · {}",cue.word,label(cue.start_ms,cue.end_ms));
                 view!{<button type="button" class="link-button" on:click=move |_|play(audio,(cue.start_ms-400).max(0),cue.end_ms+400)>{text}</button>}

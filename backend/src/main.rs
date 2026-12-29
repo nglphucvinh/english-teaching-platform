@@ -577,11 +577,7 @@ fn router(app_state: AppState) -> Router {
         )
         .route(
             "/api/courses/{course}/transcriber/{id}/pronunciation",
-            post(pronunciation::assess).put(pronunciation::request),
-        )
-        .route(
-            "/api/courses/{course}/transcriber/{id}/pronunciation/consent",
-            axum::routing::put(pronunciation::consent),
+            post(pronunciation::assess),
         )
         .route(
             "/api/courses/{course}/transcriber/{id}/preview",
