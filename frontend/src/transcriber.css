@@ -60,3 +60,13 @@
 .speech-word { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding-top: 10px; border-top: 1px solid #dbe3ee; overflow-wrap: anywhere; }
 .speech-word > span { flex: 1 1 12rem; }
 .voice .speech-word small { margin-top: 4px; color: var(--muted); }
+
+.voice .refinement-change {
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 12px;
+    background: var(--action-faint);
+    border-left: 3px solid var(--action);
+    border-radius: 4px;
+}
+.voice .refinement-change small { color: var(--brand); font-weight: 600; }

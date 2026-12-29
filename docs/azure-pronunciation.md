@@ -1,10 +1,10 @@
 # Azure Pronunciation Assessment for the Speaking Transcriber
 
-**Step 23B.1d · In development locally · 29 December 2026**. The [integrated F0 test](#integrated-f0-test) passed on the development Mac. Azure becomes the primary pronunciation check when credentials and runtime are configured. Praat is the fallback for pause timing. Three-minute clips and detailed feedback are local updates to PR #72. The live F0 results below cover the earlier worker.
+**Step 23B.1d · [Deployed to Render staging](../deploy/render.md#staging-results-for-pr-73) · 29 December 2026.** The owner confirmed the Speaking Transcriber works after deployment. Azure is the primary pronunciation check when configured. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
 
 ## Teacher workflow
 
-1. Use **Save private preview** as usual. Groq transcribes and drafts feedback. OpenAI stays selectable. Azure never runs automatically.
+1. [Open the transcriber](speaking-transcriber.md#current-teacher-workflow) and choose an existing private review or **New speaking review**. For a new AI draft, choose **Save private preview**. Groq transcribes and drafts feedback. OpenAI stays selectable. Azure never runs automatically.
 2. Choose **Load recording** and expand **Pronunciation · Private listening checks**. Select 1–180 seconds (up to 3 minutes) using the time fields or playback position. Listen first to exclude other speakers. The panel explains when the recording or selection is missing.
 3. Choose **Check with Azure**. The platform agreement covers processing. This action sends only the selected audio, with no student request or confirmation dialog. The private recording and questions stay hidden from the learner until release. Click a suggested word to replay it in context. Listen before writing any comment.
 4. When Azure is unavailable, a check fails or the quota is exhausted, the fallback appears. Choose **Check pauses with Praat** or listen manually. Praat runs in a browser worker using the same [pause detector](../tools/pronunciation/static/src/analysis.js) as Pause Lab. It loads about 25 MB on first use, decodes recordings up to 20 minutes locally and marks internal quiet intervals of at least 0.25 seconds. Unsupported codecs, silence or worker failures leave playback and editing available. No classroom recording goes to Hugging Face or Docker.
@@ -26,11 +26,27 @@ The [worker](../backend/src/azure_speech.py) summarizes final utterances from [A
 
 The **75** threshold is a provisional practice prompt for tutor validation. Prioritize explicit flags, then lower accuracy. Show up to twelve examples in playback order, including the lowest-scored phoneme per example when present. Listen for recognition errors before writing feedback. A result with zero candidates still shows the summary. A missing score for every word is an assessment failure.
 
-For Groq reviews with the same provider configured, **Check with Azure** also asks Groq for a practice note. The follow-up sends summary measurements and up to five review words with scores, flags and available sound evidence. It excludes the recording, full transcript, exercise, timestamps and account details. Older transcription-only requests do not enable Groq coaching. OpenAI reviews still show the Azure assessment. No provider switch occurs.
+For Groq reviews with the same provider configured, **Check with Azure** also asks Groq for coaching. Step 23B.1d.1 returns separate pronunciation and pacing suggestions in that request. The follow-up sends summary measurements and up to five review words with scores, flags and available sound evidence. It excludes the recording, full transcript, exercise, timestamps and account details. Older transcription-only requests do not enable Groq coaching. OpenAI reviews still show the Azure assessment. No provider switch occurs.
 
-Edit the practice note, then choose **Add to Pronunciation** to append the text to the existing teacher comment. The normal draft save and release workflow applies. **Hide** and **Dismiss note** affect the current view. Reopening a saved assessment restores its original evidence and suggestion. Unapplied edits in the practice note are temporary.
+On the PR #73 staging version and in manual reviews, edit the practice note, then choose **Add to Pronunciation** to append the text to the existing teacher comment. The normal draft save and release workflow applies. **Hide** and **Dismiss note** affect the current view. Reopening a saved assessment restores its original evidence and suggestion. Unapplied edits in the practice note are temporary.
 
 Select **Saved clips** and **View saved assessment** to reopen an exact interval without resending audio. **Retry Groq feedback** requests only the missing note. There is no per-recording check limit. Each new interval consumes the shared monthly allowance. Results from the earlier replay-only version cannot be restored.
+
+## Automatic IELTS feedback refinement
+
+**Step 23B.1d.1 · Local implementation.** Open a private Groq preview, load the recording, select the learner’s answer and choose **Check with Azure**. Keep the editor open until the check finishes. Review the status message and scroll to **IELTS Speaking feedback**.
+
+| Criterion | What changes in an untouched Groq draft |
+| --- | --- |
+| Pronunciation | The new exercise uses the selected clip’s word and sound evidence and replaces the initial transcript-only practice disclaimer. |
+| Fluency and coherence | The original advice about connecting ideas remains. The latest pacing exercise replaces the previous one. Without a fluency score the comment stays unchanged. |
+| Lexical resource and grammatical range and accuracy | Both comments stay unchanged. |
+
+A fresh check or successful **Retry Groq feedback** can update the draft. Each criterion is checked independently when the result arrives. If you typed a comment, the app keeps it and shows a suggested replacement. Choose **Replace** for that criterion or **Keep my comment**. Older edited drafts without reliable history also use this choice.
+
+Choose **Undo** under an automatically updated comment to restore its previous wording, even after the draft has saved and reopened. Typing a change, accepting a replacement or undoing an update protects that criterion from later automatic changes. Reopening a saved assessment offers suggestions without changing the draft. An older saved clip can have pronunciation advice alone.
+
+Wait for **Last saved**. Check the transcript and feedback against the recording again before returning the report. The editor leaves answers, overall feedback and teacher-entered marks unchanged. Students see the reviewed comments only. Private suggestions and undo history are cleared at release.
 
 ## Local test result
 
@@ -76,7 +92,7 @@ Confirm subscription prices, currency, tax and other service costs separately. A
 
 ## Local setup
 
-Use the [development database and API](../README.md) with synthetic recordings only. Install Node.js 20+ and npm for Trunk. The API applies [migration 0031](../backend/migrations/0031_pronunciation_direct.sql) and [migration 0032](../backend/migrations/0032_pronunciation_results.sql) even when Azure is off. They retire the old per-clip permission state and check limit while retaining usage. No migration dispatches audio.
+Use the [development database and API](../README.md) with synthetic recordings only. Install Node.js 20+ and npm for Trunk. The API applies [migration 0031](../backend/migrations/0031_pronunciation_direct.sql), [migration 0032](../backend/migrations/0032_pronunciation_results.sql) and [migration 0033](../backend/migrations/0033_pronunciation_fluency.sql) even when Azure is off. They retire the old per-clip permission state and check limit while retaining usage. No migration dispatches audio.
 
 Install Python 3.12 and FFmpeg. From the repository root, create the SDK environment once. The local benchmark directory is ignored by Git.
 
@@ -110,17 +126,17 @@ Read `pronunciation.attempts` from the teacher review. Send the selected times i
 
 | Action | Method and path | JSON body | Success |
 | --- | --- | --- | --- |
-| Teacher checks the clip | `POST /api/courses/{course}/transcriber/{id}/pronunciation` | `{"start_ms":1200,"end_ms":181200,"attempts":0}` | HTTP 200 with `cached`, `evidence` and optional `suggestion` |
+| Teacher checks the clip | `POST /api/courses/{course}/transcriber/{id}/pronunciation` | `{"start_ms":1200,"end_ms":181200,"attempts":0}` | HTTP 200 with `cached`, `evidence` and optional `suggestion` and `fluency_suggestion` |
 
 - [Axum](../backend/src/pronunciation.rs) checks the clip length, active users, teacher ownership, enrollment, attempt count and unreleased review. It rechecks access before dispatch and before returning cues. Release clears the interval and invalidates late responses.
 - FFmpeg reads a temporary file and extracts [16 kHz mono signed 16-bit PCM](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-use-audio-input-streams) from WAV, MP3, M4A or WebM. Invalid lengths and digital silence fail before dispatch. Only that PCM goes to the [Python worker](../backend/src/azure_speech.py). It uses [continuous recognition](https://learn.microsoft.com/en-us/python/api/azure-cognitiveservices-speech/azure.cognitiveservices.speech.speechrecognizer?view=azure-python) for unscripted `en-US` with phoneme detail and prosody disabled.
 - The teacher review lists saved millisecond pairs in `pronunciation.saved`. `attempts` is a concurrency token. Set `retry_feedback: true` for a feedback-only retry on a cached interval. A cache miss on that path returns 409 without contacting Azure.
-- [Migration 0032](../backend/migrations/0032_pronunciation_results.sql) stores bounded evidence and optional Groq text by immutable file ID and exact interval. The API checks enrollment before reading or saving. The release transaction removes every private assessment for that recording. Raw provider responses, extra audio copies and full Azure transcripts are never saved. Only text the teacher adds to the normal draft can appear on the student report.
+- [Migration 0032](../backend/migrations/0032_pronunciation_results.sql) stores bounded evidence and optional Groq text by immutable file ID and exact interval. [Migration 0033](../backend/migrations/0033_pronunciation_fluency.sql) adds a nullable pacing suggestion. Earlier results remain readable. The API checks enrollment before reading or saving. The release transaction removes every private assessment for that recording. Raw provider responses, extra audio copies and full Azure transcripts are never saved. The student report includes only criteria in the teacher-reviewed draft. It excludes private history and unused suggestions.
 - The database reserves rounded-up seconds before sending, including failed or timed-out attempts. `SPEECH_MONTHLY_SECONDS` accepts 1–18,000, defaults to 15,000 and resets by UTC calendar month. It cannot track other apps using the resource. Use the same configuration on all replicas. One in-flight check uses a 270-second lease with a 240-second worker deadline. Saved intervals bypass the budget reservation. Busy or exhausted requests return 429. Stale reviews or attempts return 409. Retry explicitly after checking the current state.
 
 ## Verification
 
-With local PostgreSQL configured as in the [README](../README.md), run the offline tests from the repository root. The Debian 12 check requires Docker and downloads system packages and the pinned SDK. It uses no Azure credentials. The browser check requires Chrome and a development build pointing at localhost. It uses generated tones, a temporary database and a simulated Azure provider.
+With local PostgreSQL configured as in the [README](../README.md), run the offline tests from the repository root. The Debian 12 check requires Docker and downloads system packages and the pinned SDK. It uses no Azure credentials. The browser check requires Chrome and a development build pointing at localhost. It uses generated tones, a temporary database and simulated Azure and Groq providers.
 
 ```sh
 python3 -B -m unittest discover -s backend -p test_azure_speech.py
@@ -128,7 +144,7 @@ bash deploy/test-render-speech.sh
 cargo test --locked -p english-platform-backend pronunciation
 (cd tools/pronunciation/static && npm ci --ignore-scripts)
 (cd frontend && trunk build)
-cargo test --locked -p english-platform-backend pronunciation_browser -- --ignored --nocapture
+cargo test --locked -p english-platform-backend pronunciation_browser -- --ignored --nocapture --test-threads=1
 ```
 
 Before enabling classroom use, repeat the synthetic workflow on staging. Check cancellation, service failure recovery, quota metrics and release behavior. Verify browser memory, playback, [Praat source and license](../tools/pronunciation/static/README.md#build) and mobile compatibility before distribution. Compare flagged and unflagged examples across accents with the tutor before relying on the cues.

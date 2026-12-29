@@ -2,6 +2,8 @@ use super::*;
 use ielts_feedback::Released;
 #[path = "pronunciation.rs"]
 mod pronunciation;
+#[path = "refinement.rs"]
+mod refinement;
 
 #[component]
 pub(crate) fn Shortcut(open: Callback<(i64, &'static str)>) -> impl IntoView {
@@ -643,6 +645,9 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
     let provider = detail.item.speech_provider;
     let legacy = detail.item.ai_mode == "manual" && detail.item.requested;
     let criteria = RwSignal::new(<[String; 4]>::default());
+    let history = RwSignal::new(None::<ielts_feedback::refinement::Refinement>);
+    let alternatives = RwSignal::new(<[Option<String>; 4]>::default());
+    let checking = RwSignal::new(false);
     let reviewed = RwSignal::new(false);
     let answers = RwSignal::new(vec![Answer::default(); count]);
     let message = RwSignal::new(String::new());
@@ -654,7 +659,13 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
         desk.course,
         format!("transcriber/{id}"),
         true,
-        move || json!({"answers":answers.get(),"feedback":message.get(),"marking":editor.marking.get(),"criteria":criteria.get()}),
+        move || {
+            let mut data = json!({"answers":answers.get(),"feedback":message.get(),"marking":editor.marking.get(),"criteria":criteria.get()});
+            if let Some(tracked) = history.get() {
+                data["refinement"] = json!(tracked);
+            }
+            data
+        },
         move |data| {
             if let Ok(saved) = serde_json::from_value::<Vec<Answer>>(data["answers"].clone())
                 && saved.len() == count
@@ -663,6 +674,8 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
                 message.set(data["feedback"].as_str().unwrap_or_default().into());
                 editor.restore(&data);
                 criteria.set(serde_json::from_value(data["criteria"].clone()).unwrap_or_default());
+                history.set(serde_json::from_value(data["refinement"].clone()).unwrap_or_default());
+                alternatives.set(Default::default());
                 reviewed.set(false);
                 share.set(false);
                 preview.set(false);
@@ -671,6 +684,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
     );
     let ready = move || {
         draft.ready()
+            && !checking.get()
             && !desk.busy.get()
             && editor.ready()
             && (!assisted || reviewed.get())
@@ -713,6 +727,14 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
         editor.approved.set(false);
         preview.set(false)
     };
+    let refinement = refinement::Controls {
+        enabled: assisted && provider == SpeechProvider::Groq,
+        criteria,
+        history,
+        alternatives,
+        editable: Signal::derive(move || draft.editable() && !desk.busy.get() && !preview.get()),
+        invalidate: Callback::new(move |()| invalidate()),
+    };
     let remaining = Signal::derive(move || {
         if draft.editable() {
             criteria.with(|v| {
@@ -737,7 +759,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
     view! {
         {draft.notice()}
         <div hidden=move||preview.get()>
-            <pronunciation::Panel desk=desk id=id status=detail.pronunciation audio=audio remaining=remaining append=append />
+            <pronunciation::Panel desk=desk id=id status=detail.pronunciation audio=audio remaining=remaining append=append refinement=refinement checking=checking />
         </div>
         <fieldset class="voice-editor account-form" disabled=move||desk.busy.get()||!draft.editable() hidden=move||preview.get()>
             {assisted.then(||view!{
@@ -748,7 +770,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
                 </div>
             })}
             {(assisted&&provider==SpeechProvider::Groq).then(||view!{
-                <p>"Groq feedback uses text only. Listen to confirm pace, pauses and pronunciation before sharing."</p>
+                <p>"The first draft uses the transcript. A pronunciation check can update feedback on pacing and pronunciation. Listen before sharing."</p>
                 <details><summary>"Original Whisper transcript"</summary><p class="task-copy">{detail.generated.clone().unwrap_or_default()}</p></details>
             })}
             {(legacy || (detail.cancelled && detail.generated.is_some())).then(||view!{<Generated provider=provider desk=desk id=id allowed=legacy&&detail.item.allowed requested=legacy initial=detail.generated answers=answers share=share editor=editor />})}
@@ -781,7 +803,8 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
                 <h4>"IELTS Speaking feedback"</h4>
                 {ielts_feedback::Rubric::Speaking.criteria().into_iter().enumerate().map(|(i,name)|view!{
                     <label>{name}<textarea maxlength="2000" rows="3" prop:value=move||criteria.with(|v|v[i].clone())
-                        on:input=move|e|{invalidate();criteria.update(|v|v[i]=event_target_value(&e))}></textarea></label>
+                        on:input=move|e|{refinement.edit(i,event_target_value(&e));}></textarea></label>
+                    {refinement.actions(i,name)}
                 }).collect_view()}
             </article>
             <label>"Overall feedback (required)"<textarea rows="4" maxlength="5000" prop:value=move||message.get()

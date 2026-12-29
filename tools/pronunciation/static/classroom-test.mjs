@@ -8,6 +8,10 @@ import { control } from "./src/controls.js";
 
 const {TEST_API: api, TEST_COURSE: course, TEST_TEACHER: teacher, TEST_STUDENT: student, TEST_LEARNER: learner} = process.env;
 assert.match(api, /^http:\/\/127\.0\.0\.1:\d+$/);
+const mode = process.env.TEST_MODE ?? "manual";
+const manual = mode === "manual";
+let resume;
+const editing = new Promise(resolve => { resume = resolve; });
 const base = api + "/api/courses/" + course;
 // Repeat the three-second control to exercise the full classroom clip limit.
 const sample = new Uint8Array(control("pause"));
@@ -39,8 +43,9 @@ async function open(token) {
   p.setDefaultTimeout(18000);
   p.on("dialog",d=>{errors.push("Unexpected confirmation dialog"); return d.dismiss();});
   p.on("pageerror",e=>{console.log(e.message); errors.push(e.message);});
-  await p.route("**/*",route=>{
+  await p.route("**/*",async route=>{
     const url=route.request().url();
+    if (mode === "edit" && url.endsWith("/pronunciation") && route.request().method()==="POST") await editing;
     if(url.startsWith("http://localhost:3000/")) return route.continue({url:url.replace("http://localhost:3000",api)});
     if(url.startsWith(origin+"/")||url.startsWith("blob:"))return route.continue();
     errors.push("unexpected external network");
@@ -54,11 +59,11 @@ async function open(token) {
   const form = p.locator("form").filter({hasText:"New speaking review"});
   await form.locator("select").first().selectOption(learner);
   await form.getByLabel("Exercise title").fill("Synthetic sample");
-  await form.getByLabel("Exercise questions").fill("What clothes do you wear?");
+  await form.getByLabel("Exercise questions").fill("Are you interested in fashion?\nWhat clothes do you wear?");
   await form.locator('input[type="file"]').setInputFiles({name:"test.wav",mimeType:"audio/wav",buffer:Buffer.from(wav)});
   assert.equal(await form.getByRole("checkbox").count(),0);
-  await form.getByLabel("Prepare feedback").selectOption("manual");
-  await button(p,"Save private review").click();
+  if(manual) await form.getByLabel("Prepare feedback").selectOption("manual");
+  await button(p,manual ? "Save private review" : "Save private preview").click();
   return p;
 }
 try {
@@ -85,21 +90,50 @@ try {
   await end.fill("180");
   await button(t,"Play selection").click();
   assert.equal(await praat.count(), 0);
+  const pronunciation=t.getByLabel("Pronunciation",{exact:true});
+  const fluency=t.getByLabel("Fluency and coherence",{exact:true});
+  const lexical=t.getByLabel("Lexical resource",{exact:true});
+  const grammar=t.getByLabel("Grammatical range and accuracy",{exact:true});
+  const reviewed=t.getByLabel(/I checked the transcript and feedback/);
+  const initial=await pronunciation.inputValue();
+  const originalFlow=await fluency.inputValue();
+  const updated="Replay comfortable, then say it in a short sentence.";
+  const teacherText="Teacher observation.";
+  if (!manual) {
+    assert.match(initial,/listening check/);
+    assert.match(originalFlow,/transcript only/);
+    await reviewed.check();
+  }
+  const saved=t.waitForResponse(r=>r.url().includes("/drafts/transcriber/") && r.request().method()==="PUT" && r.ok());
   await azure.click();
+  if(mode==="edit") {
+    await pronunciation.fill(teacherText);
+    resume();
+  }
   await t.getByRole("button",{name:/comfortable · 0\.10/}).waitFor();
   assert.equal(await praat.count(), 0);
   await t.getByText("82.5/100").waitFor();
   await t.getByText("76/100").waitFor();
-  await t.getByText(/Groq practice note/).waitFor();
   await t.getByText(/Lowest sound score/).waitFor();
-  const note=t.locator(".speech-results textarea");
-  assert.match(await note.inputValue(),/Replay comfortable/);
-  await note.fill("Practise the first sound.");
-  const pronunciation=t.getByLabel("Pronunciation",{exact:true});
-  await pronunciation.fill("Teacher observation.");
-  await button(t,"Add to Pronunciation").click();
-  assert.equal(await pronunciation.inputValue(),"Teacher observation.\nPractise the first sound.");
-  await t.getByText(/Last saved/).first().waitFor();
+  if(manual) {
+    await t.getByText(/Groq practice note/).waitFor();
+    const note=t.locator(".speech-results textarea");
+    assert.match(await note.inputValue(),/Replay comfortable/);
+    await note.fill("Practise the first sound.");
+    await pronunciation.fill(teacherText);
+    await button(t,"Add to Pronunciation").click();
+    assert.equal(await pronunciation.inputValue(),"Teacher observation.\nPractise the first sound.");
+  } else {
+    assert.equal(await fluency.inputValue(),"Connect the two ideas. Practise pausing between phrases.");
+    assert.equal(await grammar.inputValue(),"Try a because clause.");
+    assert.equal(await lexical.inputValue(),"Name a fabric.");
+    assert.equal(await reviewed.isChecked(),false);
+    assert.equal(await pronunciation.inputValue(),mode==="edit"?teacherText:updated);
+    if(mode==="edit") await button(t,"Replace Pronunciation").waitFor();
+    else await button(t,"Undo Pronunciation update").waitFor();
+  }
+  await saved;
+  await t.locator(".draft-status[data-unsaved=true]").waitFor({state:"hidden"});
   const studentList = await fetch(base + "/transcriber", {headers:{Authorization:"Bearer " + student}});
   assert.equal(studentList.status,200);
   assert.deepEqual((await studentList.json()).items,[]);
@@ -110,7 +144,25 @@ try {
   await button(t,"View saved assessment").click();
   await t.getByText(/No additional Azure usage/).waitFor();
   await t.getByText("82.5/100").waitFor();
-  assert.equal(await pronunciation.inputValue(),"Teacher observation.\nPractise the first sound.");
+  if (manual) {
+    assert.equal(await pronunciation.inputValue(),"Teacher observation.\nPractise the first sound.");
+  } else {
+    if (mode==="edit") {
+      assert.equal(await pronunciation.inputValue(),teacherText);
+      await button(t,"Replace Pronunciation").click();
+      assert.equal(await pronunciation.inputValue(),updated);
+    } else {
+      await button(t,"Undo Pronunciation update").click();
+      assert.equal(await pronunciation.inputValue(),initial);
+      await button(t,"View saved assessment").click();
+      await button(t,"Replace Pronunciation").waitFor();
+      assert.equal(await pronunciation.inputValue(),initial);
+    }
+    await button(t,"Undo Fluency and coherence update").click();
+    assert.equal(await fluency.inputValue(),originalFlow);
+    await fluency.fill("My own fluency comment.");
+    assert.equal(await button(t,"Undo Fluency and coherence update").count(),0);
+  }
   await end.fill("178.875");
   await t.locator(".pronunciation select").selectOption("[0,180000]");
   assert.equal(await end.inputValue(),"180");
@@ -125,7 +177,7 @@ try {
   await praat.click();
   await t.getByRole("button",{name:/Pause · 1\.0.*1\.9/}).first().waitFor({timeout:60000});
   assert.deepEqual(errors,[]);
-  console.log("Three-minute assessment, private recording, editable Groq note, saved intervals, reload and Praat fallback passed");
+  console.log(mode, "three-minute assessment, private feedback, saved intervals, reload and Praat fallback passed");
 } finally {
   await browser.close();
   server.close();

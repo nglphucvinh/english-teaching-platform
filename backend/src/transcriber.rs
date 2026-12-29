@@ -4,7 +4,7 @@ use super::*;
 mod preview;
 use accounts::database_error;
 use courses::access;
-use ielts_feedback::Marking;
+use ielts_feedback::{Marking, refinement::Refinement};
 use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
 
@@ -353,6 +353,8 @@ struct Review {
     feedback: String,
     #[serde(default)]
     criteria: [String; 4],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refinement: Option<Refinement>,
     #[serde(default)]
     marking: Marking,
 }
@@ -368,6 +370,7 @@ pub(super) struct Save {
 struct Stored {
     count: i32,
     ai_status: String,
+    speech_provider: String,
     version: i64,
     saved_at: i64,
     content: Option<DbJson<Review>>,
@@ -376,7 +379,7 @@ struct Stored {
 
 async fn locked(tx: &mut sqlx::PgConnection, course: i64, id: i64) -> Result<Stored, StatusCode> {
     sqlx::query_as(
-        "SELECT jsonb_array_length(r.questions) AS count,r.version,r.ai_status,
+        "SELECT jsonb_array_length(r.questions) AS count,r.version,r.ai_status,r.speech_provider,
         extract(epoch FROM r.saved_at)::bigint AS saved_at,r.content,r.release_request
         FROM speaking_reviews r JOIN enrollments e USING(course_id,student_id)
         JOIN app_users u ON u.id=r.student_id
@@ -404,7 +407,18 @@ pub(super) async fn read(
     }
     Ok(Json(match row.content {
         None => Value::Null,
-        Some(c) => json!({"version":row.version,"saved_at":row.saved_at,"content":c.0}),
+        Some(DbJson(mut c)) => {
+            // The initial generated preview is version one. Older edited
+            // drafts have no reliable per-field history, so offer suggestions only.
+            if row.version == 1
+                && row.ai_status == "ready"
+                && row.speech_provider == "Groq"
+                && c.refinement.is_none()
+            {
+                c.refinement = Some(Refinement::from_preview(&c.criteria));
+            }
+            json!({"version":row.version,"saved_at":row.saved_at,"content":c})
+        }
     }))
 }
 
@@ -523,6 +537,7 @@ impl Review {
         self.answers.len() == count
             && valid(&self.feedback, 5000)
             && self.criteria.iter().all(|s| valid(s, 2000))
+            && self.refinement.as_ref().is_none_or(Refinement::valid)
             && self.answers.iter().all(|a| {
                 valid(&a.transcript, 50000)
                     && valid(&a.note, 2000)
