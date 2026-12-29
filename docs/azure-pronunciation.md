@@ -1,6 +1,6 @@
 # Azure Pronunciation Assessment for the Speaking Transcriber
 
-**Step 23B.1d · [Deployed to Render staging](../deploy/render.md#staging-results-for-pr-73) · 29 December 2026.** The owner confirmed the Speaking Transcriber works after deployment. Azure is the primary pronunciation check when configured. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
+**Step 23B.1d.1 · [Deployed to Render staging](../deploy/render.md#staging-results-for-pr-74) · 29 December 2026.** The [PR #74 API startup](../deploy/render.md#staging-results-for-pr-74) disabled Azure for that process. [Step 23B.1d.2](../deploy/render.md#speech-runtime-reliability) addresses the timeout. Azure is the primary pronunciation check when configured. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
 
 ## Teacher workflow
 
@@ -28,13 +28,13 @@ The **75** threshold is a provisional practice prompt for tutor validation. Prio
 
 For Groq reviews with the same provider configured, **Check with Azure** also asks Groq for coaching. Step 23B.1d.1 returns separate pronunciation and pacing suggestions in that request. The follow-up sends summary measurements and up to five review words with scores, flags and available sound evidence. It excludes the recording, full transcript, exercise, timestamps and account details. Older transcription-only requests do not enable Groq coaching. OpenAI reviews still show the Azure assessment. No provider switch occurs.
 
-On the PR #73 staging version and in manual reviews, edit the practice note, then choose **Add to Pronunciation** to append the text to the existing teacher comment. The normal draft save and release workflow applies. **Hide** and **Dismiss note** affect the current view. Reopening a saved assessment restores its original evidence and suggestion. Unapplied edits in the practice note are temporary.
+In manual reviews, edit the practice note, then choose **Add to Pronunciation** to append the text to the existing teacher comment. The normal draft save and release workflow applies. **Hide** and **Dismiss note** affect the current view. Reopening a saved assessment restores its original evidence and suggestion. Unapplied edits in the practice note are temporary.
 
 Select **Saved clips** and **View saved assessment** to reopen an exact interval without resending audio. **Retry Groq feedback** requests only the missing note. There is no per-recording check limit. Each new interval consumes the shared monthly allowance. Results from the earlier replay-only version cannot be restored.
 
 ## Automatic IELTS feedback refinement
 
-**Step 23B.1d.1 · Local implementation.** Open a private Groq preview, load the recording, select the learner’s answer and choose **Check with Azure**. Keep the editor open until the check finishes. Review the status message and scroll to **IELTS Speaking feedback**.
+**Step 23B.1d.1 · Deployed in PR #74. Automatic refinement requires a successful Azure check.** Open a private Groq preview, load the recording, select the learner’s answer and choose **Check with Azure**. Keep the editor open until the check finishes. Review the status message and scroll to **IELTS Speaking feedback**.
 
 | Criterion | What changes in an untouched Groq draft |
 | --- | --- |
