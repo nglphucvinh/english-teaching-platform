@@ -26,3 +26,37 @@
 .voice .pronunciation input { width:9em; padding:8px; border-radius:8px; border:1px solid var(--control-border); font:inherit; }
 .voice .pronunciation small { display:block; margin-top:10px; }
 .voice .pronunciation p:empty { display:none; }
+.voice .pronunciation .clip-guidance {
+    padding: 10px 12px;
+    background: white;
+    border-left: 4px solid var(--action);
+    color: var(--brand);
+    line-height: 1.5;
+    font-weight: 600;
+}
+
+.voice .pronunciation :is(select, textarea) {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 10px;
+    border: 1px solid var(--control-border);
+    border-radius: 8px;
+    font: inherit;
+    font-weight: 400;
+    background: white;
+    color: var(--brand);
+}
+.voice .pronunciation select { width: min(100%, 22rem); margin-bottom: 12px; }
+.speech-results dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: 8px;
+    margin: 0;
+}
+.speech-results dl > div { background: var(--action-faint); padding: 12px; border-radius: 8px; }
+.speech-results dt { font-size: 0.875rem; color: var(--muted); }
+.speech-results dd { font-size: 1.25rem; font-weight: 700; margin: 6px 0 0; color: var(--brand); }
+.speech-word { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding-top: 10px; border-top: 1px solid #dbe3ee; overflow-wrap: anywhere; }
+.speech-word > span { flex: 1 1 12rem; }
+.voice .speech-word small { margin-top: 4px; color: var(--muted); }

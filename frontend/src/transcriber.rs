@@ -29,8 +29,6 @@ struct Item {
     student: String,
     title: String,
     part: String,
-    #[serde(default)]
-    azure_requested: bool,
     requested: bool,
     allowed: bool,
     #[serde(default)]
@@ -45,8 +43,6 @@ impl Item {
     fn status(&self) -> &'static str {
         if self.returned {
             "Feedback returned"
-        } else if self.azure_requested {
-            "Azure pronunciation permission requested"
         } else if self.ai_status.as_deref() == Some("working") {
             "Preparing private preview"
         } else if self.ai_status.as_deref() == Some("ready") {
@@ -102,7 +98,7 @@ struct Detail {
     questions: Vec<String>,
     generated: Option<String>,
     #[serde(default)]
-    pronunciation: pronunciation::Permission,
+    pronunciation: pronunciation::CheckStatus,
     consent_version: i64,
     generation: Option<i64>,
     #[serde(default)]
@@ -221,7 +217,7 @@ pub(crate) fn Reviews(api: Api, course: i64, teacher: bool, active: bool) -> imp
 #[component]
 fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
     view! {
-        <p>{if desk.teacher{"Review recordings from class. Speaking homework stays in Assignments. Practice estimates are separate from course grades."}else{"Listen to your recordings, manage processing permissions and read feedback from your teacher."}}</p>
+        <p>{if desk.teacher{"Review recordings from class. Speaking homework stays in Assignments. Practice estimates are separate from course grades."}else{"Listen to your recordings and read feedback from your teacher."}}</p>
         {(desk.teacher&&desk.active).then(||view!{
             <button class="primary-button" disabled=move||desk.busy.get() on:click=move|_|{desk.error.set("");desk.page.set(Some(Screen::New))}>"New speaking review"</button>
         })}
@@ -272,8 +268,6 @@ fn Upload(desk: Desk) -> impl IntoView {
     } else {
         "manual"
     });
-    let permission = RwSignal::new(false);
-    let confirmed = RwSignal::new(false);
     spawn_local(async move {
         let url = format!("{API_BASE_URL}/api/courses/{}/enrollments", desk.course);
         let result = desk.api.send::<Roster>(Request::get(&url), None).await;
@@ -293,15 +287,13 @@ fn Upload(desk: Desk) -> impl IntoView {
     let submit = move |e: SubmitEvent| {
         e.prevent_default();
         let data = json!({"student_id":student.get_untracked(),"title":title.get_untracked().trim(),"part":part.get_untracked(),
-            "questions":prompts.get_untracked(),"permission_requested":mode.get_untracked()=="request","storage_confirmed":confirmed.get_untracked(),
-            "ai_mode":mode.get_untracked(),"speech_provider":provider,"provider_permission":mode.get_untracked()=="private"&&permission.get_untracked()});
+            "questions":prompts.get_untracked(),
+            "ai_mode":mode.get_untracked(),"speech_provider":provider});
         desk.load(None, Some((Request::post(&desk.url()), data, Some(file))))
     };
     let ready = move || {
         student.get().is_some()
             && file.audio.with(Option::is_some)
-            && confirmed.get()
-            && (mode.get() != "private" || permission.get())
             && !title.with(|t| t.trim().is_empty())
             && prompts.with(|v| {
                 (1..=30).contains(&v.len()) && v.iter().all(|q| q.chars().count() <= 2000)
@@ -311,7 +303,7 @@ fn Upload(desk: Desk) -> impl IntoView {
         <form class="account-form" on:submit=submit>
             <fieldset disabled=move||desk.busy.get()>
                 <legend>"New speaking review"</legend>
-                <label>"Student"<select required on:change=move|e|{student.set(event_target_value(&e).parse().ok());confirmed.set(false);permission.set(false);}>
+                <label>"Student"<select required on:change=move|e|{student.set(event_target_value(&e).parse().ok());}>
                     <option value="">"Choose an enrolled student"</option>
                     {move||students.with(|v|v.iter().map(|m|view!{<option value=m.student_id.to_string()>{format!("{} · {}",m.display_name,m.email)}</option>}).collect_view())}
                 </select></label>
@@ -327,37 +319,23 @@ fn Upload(desk: Desk) -> impl IntoView {
                     <small>"One question or cue per line, up to 30. Each can have up to 2,000 characters."</small>
                 </label>
                 <ol class="voice-preview">{move||prompts.get().into_iter().map(|q|view!{<li>{q}</li>}).collect_view()}</ol>
-                <div on:change=move|_|{confirmed.set(false);permission.set(false);}>
-                    <speaking::AudioInput file=file recording=RwSignal::new(false) consent=permission upload_only=true />
-                </div>
-                <label class="toggle"><input type="checkbox" prop:checked=move||confirmed.get() on:change=move|e|confirmed.set(event_target_checked(&e)) />
-                    "I have permission to store this student’s recording and share it with the selected student."</label>
+                <speaking::AudioInput file=file recording=RwSignal::new(false) upload_only=true />
                 {if desk.provider.get_value().is_some(){
                     view!{<div class="voice-card voice-mode">
                         <label>"Prepare feedback"<select aria-label="Prepare feedback" on:change=move|e|{
-                            permission.set(false);
-                            mode.set(match event_target_value(&e).as_str(){"private"=>"private","request"=>"request",_=>"manual"});
+                            mode.set(match event_target_value(&e).as_str(){"private"=>"private",_=>"manual"});
                         }>
                             <option value="private">{format!("{name} · Private preview")}</option>
-                            <option value="request">{format!("{name} · Ask the student first")}</option>
                             <option value="manual">"Manual review"</option>
                         </select></label>
-                        <Show when=move||mode.get()!="manual">
-                            <small>{provider.preview_info()}" Usage may incur charges. You review the results before sharing."</small>
-                        </Show>
                         <Show when=move||mode.get()=="private">
-                            <label class="toggle"><input type="checkbox" prop:checked=move||permission.get() on:change=move|e|permission.set(event_target_checked(&e)) />
-                                {format!("The student has given permission to send this recording and exercise to {name} for transcription and feedback.")}</label>
-                            <small>"Saving starts processing immediately. This preview stays private."</small>
+                            <small>{provider.preview_info()}" Saving starts processing immediately and may incur charges. The preview stays private until you return feedback."</small>
                         </Show>
-                        <Show when=move||mode.get()=="request">
-                            <small>"The student sees the recording and questions now. Processing starts only when they agree. The draft stays private."</small>
-                        </Show>
-                        <Show when=move||mode.get()=="manual"><small>"No recording or questions will be sent to an AI provider."</small></Show>
+                        <Show when=move||mode.get()=="manual"><small>"Saving a manual review keeps the recording and questions on the platform."</small></Show>
                     </div>}.into_any()
                 }else{view!{<small>"Automatic transcription is off. You can type the transcript and review the recording manually."</small>}.into_any()}}
                 <button class="primary-button" disabled=move||!ready()>{move||match mode.get(){
-                    "private"=>"Save private preview","request"=>"Save and request permission",_=>"Save private review"
+                    "private"=>"Save private preview",_=>"Save private review"
                 }}</button>
             </fieldset>
         </form>
@@ -384,7 +362,6 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
     let name = provider.name();
     let available = desk.provider.get_value() == Some(provider);
     let combined = detail.item.ai_mode == "request";
-    let pronunciation = detail.pronunciation;
     let pending = matches!(
         detail.item.ai_status.as_deref(),
         Some("working" | "failed" | "waiting")
@@ -417,9 +394,6 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
         <small class="eyebrow">{detail.item.label()}</small>
         <h3>{detail.item.title.clone()}</h3>
         <speaking::Playback api=desk.api course=desk.course id=id attempt=0 node=audio />
-        {(detail.released.is_none() && !desk.teacher).then(||view!{
-            <pronunciation::Student desk=desk id=id permission=pronunciation audio=audio />
-        })}
         {if let Some(result)=detail.released{
             view!{<Summary questions=detail.questions result=result audio=audio provider=provider />}.into_any()
         }else if desk.teacher&&desk.active&&pending{
@@ -739,10 +713,31 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
         editor.approved.set(false);
         preview.set(false)
     };
+    let remaining = Signal::derive(move || {
+        if draft.editable() {
+            criteria.with(|v| {
+                2000usize.saturating_sub(v[3].chars().count() + usize::from(!v[3].is_empty()))
+            })
+        } else {
+            0
+        }
+    });
+    let append = Callback::new(move |text: String| {
+        if text.is_empty() || text.chars().count() > remaining.get_untracked() {
+            return;
+        }
+        invalidate();
+        criteria.update(|v| {
+            if !v[3].is_empty() {
+                v[3].push('\n');
+            }
+            v[3].push_str(&text);
+        });
+    });
     view! {
         {draft.notice()}
         <div hidden=move||preview.get()>
-            <pronunciation::Panel desk=desk id=id permission=detail.pronunciation audio=audio />
+            <pronunciation::Panel desk=desk id=id status=detail.pronunciation audio=audio remaining=remaining append=append />
         </div>
         <fieldset class="voice-editor account-form" disabled=move||desk.busy.get()||!draft.editable() hidden=move||preview.get()>
             {assisted.then(||view!{

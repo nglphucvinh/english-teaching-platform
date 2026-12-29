@@ -9,12 +9,12 @@ from unittest.mock import MagicMock, patch
 from src.azure_speech import markers, recognize
 
 
-def word(ms=200, error="Mispronunciation"):
+def word(ms=200, error="Mispronunciation", accuracy=53):
     return {
         "Word": "comfortable",
         "Duration": 2000000,
         "Offset": ms * 10000,
-        "PronunciationAssessment": {"AccuracyScore": 53, "ErrorType": error},
+        "PronunciationAssessment": {"AccuracyScore": accuracy, "ErrorType": error},
     }
 
 
@@ -25,25 +25,28 @@ class SpeechTests(unittest.TestCase):
         self.recognizer = self.sdk.SpeechRecognizer.return_value
         self.stream = self.sdk.audio.PushAudioInputStream.return_value
         self.stream.close.side_effect = self.complete
-        self.pcm = bytes([1]) * 32000 * 40
+        self.pcm = bytes([1]) * 32000 * 180
 
     def emit(self, offset):
         result = SimpleNamespace(
             reason=self.sdk.ResultReason.RecognizedSpeech,
-            json=json.dumps({"NBest": [{"Words": [word(offset), word(error="None")]}]}),
+            json=json.dumps({"NBest": [{"PronunciationAssessment": {"FluencyScore": 82}, "Words": [word(offset), word(error="None", accuracy=95)]}]}),
         )
         self.recognizer.recognized.connect.call_args.args[0](SimpleNamespace(result=result))
 
     def complete(self):
         self.emit(200)
-        self.emit(38000)
+        self.emit(179500)
         self.recognizer.session_stopped.connect.call_args.args[0](None)
 
     def test_continuous_finals_only_return_bounded_replay_data(self):
-        self.assertEqual(recognize(self.pcm, self.sdk), [
-            {"word": "comfortable", "start_ms": 200, "end_ms": 400},
-            {"word": "comfortable", "start_ms": 38000, "end_ms": 38200},
-        ])
+        result = recognize(self.pcm, self.sdk)
+        self.assertEqual(result["accuracy"], 74)
+        self.assertEqual(result["fluency"], 82)
+        self.assertEqual(result["words"], 4)
+        self.assertEqual(result["attention"], 2)
+        self.assertEqual([c["start_ms"] for c in result["cues"]], [200, 179500])
+        self.assertTrue(all(c["flagged"] for c in result["cues"]))
         self.stream.write.assert_called_once_with(self.pcm)
         self.assertEqual(self.sdk.PronunciationAssessmentConfig.call_args.kwargs["reference_text"], "")
         self.sdk.PronunciationAssessmentConfig.return_value.enable_prosody_assessment.assert_not_called()
@@ -62,7 +65,7 @@ class SpeechTests(unittest.TestCase):
         self.recognizer.stop_continuous_recognition.assert_called_once()
 
     def test_reject_invalid_input_before_connecting(self):
-        for pcm in (b"", bytes(32000), b"x" * 31999, self.pcm + self.pcm):
+        for pcm in (b"", bytes(32000), b"x" * 31999, self.pcm + bytes(32)):
             with self.assertRaises(ValueError):
                 recognize(pcm, self.sdk)
         self.sdk.SpeechRecognizer.assert_not_called()
@@ -71,5 +74,25 @@ class SpeechTests(unittest.TestCase):
         for rows in ([], [{"Words": [{}]}], [{"Words": [word(900)]}]):
             with self.assertRaises(ValueError):
                 markers(rows, 1000)
-        self.assertEqual(markers([{"Words": [word(error="None")]}], 1000), [])
-        self.assertEqual(len(markers([{"Words": [word()] * 15}], 1000)), 12)
+        result = markers([{"Words": [word(error="None", accuracy=95)]}], 1000)
+        self.assertEqual(result["cues"], [])
+        self.assertEqual(result["accuracy"], 95)
+        self.assertIsNone(result["fluency"])
+        self.assertEqual(len(markers([{"Words": [word()] * 15}], 1000)["cues"]), 12)
+
+    def test_lower_scores_sounds_and_weighted_fluency(self):
+        low = word(ms=50, error="None", accuracy=73)
+        low["Phonemes"] = [
+            {"Phoneme": "k", "PronunciationAssessment": {"AccuracyScore": 88}},
+            {"Phoneme": "m", "PronunciationAssessment": {"AccuracyScore": 67}},
+        ]
+        result = markers([
+            {"Words": [low], "PronunciationAssessment": {"FluencyScore": 60}},
+            {"Words": [word(), word()], "PronunciationAssessment": {"FluencyScore": 90}},
+        ], 1000)
+        self.assertEqual(result["fluency"], 80)
+        self.assertFalse(result["cues"][0]["flagged"])
+        self.assertEqual(result["cues"][0]["sound"], {"symbol": "m", "accuracy": 67})
+        for invalid in (-1, 101, float("nan"), True):
+            with self.assertRaises(ValueError):
+                markers([{"Words": [word(accuracy=invalid)]}], 1000)

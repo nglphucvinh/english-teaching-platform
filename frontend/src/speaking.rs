@@ -106,11 +106,13 @@ struct Capture {
     error: RwSignal<&'static str>,
     session: StoredValue<Option<Session>, LocalStorage>,
     request: RwSignal<u64>,
-    consent: RwSignal<bool>,
+    consent: Option<RwSignal<bool>>,
 }
 impl Capture {
     fn choose(self, selected: Option<File>) {
-        self.consent.set(false);
+        if let Some(consent) = self.consent {
+            consent.set(false);
+        }
         self.file.key.set(None);
         self.file.uploaded.set(None);
         self.file.audio.set(None);
@@ -219,7 +221,7 @@ impl Capture {
 pub(super) fn AudioInput(
     file: Attachment,
     recording: RwSignal<bool>,
-    consent: RwSignal<bool>,
+    #[prop(optional)] consent: Option<RwSignal<bool>>,
     #[prop(optional)] upload_only: bool,
 ) -> impl IntoView {
     let error = RwSignal::new("");
