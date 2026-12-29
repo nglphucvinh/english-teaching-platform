@@ -80,16 +80,25 @@ try {
   await button(s,"Allow Azure for this clip").click();
   await button(s,"Withdraw Azure permission").waitFor();
   await button(t,"Refresh permission").click();
-  await button(t,"Check with Azure").click();
+  const azure = button(t, "Check with Azure");
+  const praat = button(t, "Check pauses with Praat");
+  await azure.waitFor();
+  assert.equal(await praat.count(), 0);
+  await azure.click();
   await t.getByRole("button",{name:/comfortable · 0.10/}).waitFor();
+  assert.equal(await praat.count(), 0);
+  await azure.click();
+  await t.getByText(/Azure could not complete/).waitFor();
+  await praat.click();
+  await t.getByRole("button",{name:/Pause · 1\.0.*1\.9/}).waitFor();
   assert.ok(!(await s.locator("body").innerText()).includes("comfortable"));
   await button(s,"Withdraw Azure permission").click();
   await button(s,"Allow Azure for this clip").waitFor();
   await button(t,"Refresh permission").click();
   await t.getByText(/Waiting for permission for/).waitFor();
-  assert.equal(await t.getByRole("button",{name:/comfortable/}).count(),0);
+  assert.equal(await t.getByRole("button",{name:/comfortable|Pause ·/}).count(),0);
   assert.deepEqual(errors,[]);
-  console.log("Browser Praat, separate Azure permission, mock cues and withdrawal passed");
+  console.log("Azure priority, quota fallback to browser Praat, permission and withdrawal passed");
 } finally {
   await browser.close();
   server.close();

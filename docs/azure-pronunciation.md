@@ -1,6 +1,6 @@
 # Azure Pronunciation Assessment for the Speaking Transcriber
 
-**Step 23B.1c · In development locally · 29 December 2026**. The [integrated F0 test](#integrated-f0-test) passed on the development Mac. Azure defaults to off. Render has not changed.
+**Step 23B.1c · In development locally · 29 December 2026**. The [integrated F0 test](#integrated-f0-test) passed on the development Mac. Azure becomes the primary pronunciation check when credentials and runtime are configured. Praat is the fallback for pause timing. Render has not changed.
 
 ## Teacher workflow
 
@@ -8,7 +8,7 @@
 2. Open the private editor, load the recording and expand **Pronunciation · Private listening checks**. Choose the start and end in seconds or use the current playback position. Play the selection and confirm it contains only the learner. Select 1–60 seconds.
 3. **Ask for Azure permission** makes the original recording and questions available to the assigned student. Check that the student may hear the whole file first. The student can listen to the selected interval, leave it unapproved, allow it or withdraw separately from transcription. A new selection needs new permission.
 4. Choose **Refresh permission**, then **Check with Azure**. Confirm the speaker before each transfer. Only the selected audio goes to Azure. Click a suggested word to replay it in context. No flags does not imply flawless speech. Listen before writing any comment.
-5. If Azure is off, declined, busy or unsuccessful, choose **Check pauses with Praat** or listen manually. Praat runs in a browser worker using the same [pause detector](../tools/pronunciation/static/src/analysis.js) as Pause Lab. It loads about 25 MB on first use, decodes recordings up to 20 minutes locally and marks internal quiet intervals of at least 0.25 seconds. Unsupported codecs, silence or worker failures leave playback and editing available. No classroom recording goes to Hugging Face or Docker.
+5. When Azure is unavailable, permission is missing, a check fails or the quota is exhausted, the fallback appears. Choose **Check pauses with Praat** or listen manually. Praat runs in a browser worker using the same [pause detector](../tools/pronunciation/static/src/analysis.js) as Pause Lab. It loads about 25 MB on first use, decodes recordings up to 20 minutes locally and marks internal quiet intervals of at least 0.25 seconds. Unsupported codecs, silence or worker failures leave playback and editing available. No classroom recording goes to Hugging Face or Docker.
 
 For “What kind of clothes do you usually wear?”, the question belongs in the existing exercise and feedback workflow. Send Azure only the selected learner audio. A spontaneous answer has many valid wordings. Use **unscripted** assessment with an empty reference. Never use the exercise questions, a model answer or an unverified Whisper transcript as a script. Reserve scripted mode for a separate read-aloud exercise with an exact passage.
 
@@ -79,12 +79,12 @@ cargo build --locked -p english-platform-backend
   read -rs "SPEECH_KEY?Speech resource key "
   echo
   export SPEECH_KEY SPEECH_REGION
-  export AZURE_PRONUNCIATION_ENABLED=true SPEECH_MONTHLY_SECONDS=15000
+  export SPEECH_MONTHLY_SECONDS=15000
   APP_ENV=development ./target/debug/english-platform-backend
 )
 ```
 
-In a separate terminal run `cd frontend && trunk serve`. Stop the API to end the temporary session. Restart without the feature flag to disable Azure. A missing key, invalid region format, missing executable path or out-of-range budget disables the provider. Bad credentials or an SDK import failure can still consume an application attempt. Keep both paths and all credentials on the server. Use the separate [Render build and startup checks](../deploy/render.md#optional-step-23b1c-pronunciation-checks).
+In a separate terminal run `cd frontend && trunk serve`. Stop the API to end the temporary session. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. To disable Azure explicitly, set it to `false` and restart. An explicit `true` is still supported. Invalid override values disable Azure. A missing key, invalid region format, missing executable path or out-of-range budget disables the provider. Bad credentials or an SDK import failure can still consume an application attempt. Keep both paths and all credentials on the server. Use the separate [Render build and startup checks](../deploy/render.md#optional-step-23b1c-pronunciation-checks).
 
 ## API and privacy
 

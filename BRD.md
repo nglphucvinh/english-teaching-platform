@@ -471,7 +471,7 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 | 21 | High | F08 Criterion-based rubrics and F15 inline writing corrections, revised drafts and reusable feedback |
 | 22 | High | F05 Versioned question bank and F14 searchable teaching resources |
 | 23 | High | F06 Four-skill exam simulator and F07 repeatable practice with controlled explanations |
-| 23A–C | 23B.1c in progress | [Speaking Transcriber](#speaking-transcriber-sequence) and editable previews on staging. Validate optional Azure replay cues and local Praat pause checks before Listening. |
+| 23A–C | 23B.1c in progress | [Speaking Transcriber](#speaking-transcriber-sequence) and editable previews on staging. Validate Azure as the primary pronunciation check and local Praat as the pause fallback before Listening. |
 | 24 | High | F03 Diagnostic assessment, F04 weekly plans, F23 exam countdown and F31 rule-based recommendations |
 | 25 | High | F09 Mistake notebook, F11 flashcards, F12 spaced repetition and F13 focused grammar practice |
 | 26 | Medium | F16 Skill trends and target gaps, F21 PDF and CSV reports, F22 student portfolios |

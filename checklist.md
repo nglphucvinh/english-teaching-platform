@@ -311,13 +311,13 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 #### Step 23B.1c — Azure Pronunciation Assessment
 
-[Integration guide](docs/azure-pronunciation.md) · Local implementation in progress. Keep Azure off by default.
+[Integration guide](docs/azure-pronunciation.md) · Local implementation in progress. Use Azure by default for pronunciation and offer local Praat pause checks as the fallback.
 
 - [x] [Check a synthetic spoken answer](docs/azure-pronunciation.md#local-test-result) with the standalone SDK and prosody disabled.
 - [x] Preserve Groq transcription, feedback, editable previews and teacher-controlled release. Add a separate, optional check for a 1–60 second learner interval.
 - [x] Bind student permission to recording, enrollment and interval. Recheck before dispatch and after processing. Discard late cues on withdrawal and clear permission on release.
 - [x] Add a bounded decoder, continuous unscripted worker, shared usage limit and three attempts per recording. Return temporary word cues to the teacher only.
-- [x] Verify local Praat fallback, permission, mock Azure replay cues and withdrawal in a two-account Chrome test. Keep classroom recordings away from the public Space.
+- [x] Verify Azure priority, permission, mock replay cues, local Praat fallback and withdrawal in a two-account Chrome test. Keep classroom recordings away from the public Space.
 - [x] [Run the integrated worker on F0](docs/azure-pronunciation.md#integrated-f0-test) using 3.327 s and 34.713 s of synthetic speech. Verify recognition after 30 seconds and the 39 s increase in Azure Monitor against the application reservation.
 - [x] [Rehearse the Render install and startup](deploy/render.md#optional-step-23b1c-pronunciation-checks) with a non-root Debian 12 AMD64 container. Verify native SDK construction, FFmpeg output and missing-runtime fallback without consuming Azure quota.
 - [ ] Confirm both hosted runtime checks in the Render logs. Exercise cancellation and service failure recovery on staging. Keep paid prosody off.

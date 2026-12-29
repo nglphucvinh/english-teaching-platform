@@ -18,7 +18,7 @@ Rust web platform for an IELTS tutor and adult students. Optional pronunciation 
 
 [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the [local comparison](tools/pronunciation/README.md) of OpenPronounce, Whisper Phoneme CTC and Praat. [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged the [Step 23B.1b public Static Space pilot](tools/pronunciation/PILOT.md), which uses Praat WebAssembly to detect pauses in browser-generated tones. [Try Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) in a browser without signing in. Docker remains a separate fallback. Render and the Rust application are unchanged.
 
-[Step 23B.1c](docs/azure-pronunciation.md) is in development. Groq continues to transcribe and draft feedback. Teachers can check pauses locally with Praat or request separate student permission for optional Azure word replay cues. Azure defaults to off. See the [Render build and startup commands](deploy/render.md#optional-step-23b1c-pronunciation-checks) to prepare the SDK and verify FFmpeg.
+[Step 23B.1c](docs/azure-pronunciation.md) is in development. Groq continues to transcribe and draft feedback. Azure is the primary pronunciation check when configured. Teachers request separate permission for each selected interval. Local Praat pause checks are the fallback. See the [Render build and startup commands](deploy/render.md#optional-step-23b1c-pronunciation-checks) to prepare the SDK and verify FFmpeg.
 
 ## Staging and production deployment
 

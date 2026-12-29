@@ -20,16 +20,17 @@ mkdir -p target/release
 cat > target/release/english-platform-backend <<'STUB'
 #!/bin/bash
 set -eu
-test "$AZURE_PRONUNCIATION_ENABLED" = "$EXPECTED"
+test "${AZURE_PRONUNCIATION_ENABLED-unset}" = "$EXPECTED"
 test "$SPEAKING_PROVIDER" = groq
-if [[ "$EXPECTED" == true ]]; then
+if [[ "$EXPECTED" == unset ]]; then
     test -x "$SPEECH_PYTHON"
     test -x "$SPEECH_FFMPEG"
 fi
 STUB
 chmod +x target/release/english-platform-backend
-export AZURE_PRONUNCIATION_ENABLED=true SPEAKING_PROVIDER=groq
-EXPECTED=true bash deploy/render-speech.sh start
+export SPEAKING_PROVIDER=groq
+EXPECTED=unset bash deploy/render-speech.sh start
+AZURE_PRONUNCIATION_ENABLED=false EXPECTED=false bash deploy/render-speech.sh start
 mv .render-speech missing-runtime
 EXPECTED=false bash deploy/render-speech.sh start
 TEST

@@ -25,12 +25,25 @@ pub(super) struct Provider {
 
 impl Provider {
     pub fn from_env() -> Option<Self> {
-        use std::env::var;
-        if var("AZURE_PRONUNCIATION_ENABLED").as_deref() != Ok("true") {
-            return None;
-        }
+        Self::configured(|name| std::env::var(name))
+    }
+
+    fn configured(var: impl Fn(&str) -> Result<String, std::env::VarError>) -> Option<Self> {
+        use std::env::VarError;
+        let automatic = match var("AZURE_PRONUNCIATION_ENABLED").as_deref() {
+            Err(VarError::NotPresent) => true,
+            Ok("true") => false,
+            Ok("false") => return None,
+            _ => {
+                tracing::warn!("Invalid Azure pronunciation override. Expected true or false.");
+                return None;
+            }
+        };
         let key = var("SPEECH_KEY").unwrap_or_default();
         let region = var("SPEECH_REGION").unwrap_or_default();
+        if automatic && key.is_empty() && region.is_empty() {
+            return None;
+        }
         let python = var("SPEECH_PYTHON").unwrap_or_default();
         let ffmpeg = var("SPEECH_FFMPEG").unwrap_or_default();
         let budget = var("SPEECH_MONTHLY_SECONDS")
@@ -378,4 +391,37 @@ pub(super) async fn assess(
     review.authorized(&mut tx, input.attempts + 1).await?;
     tx.commit().await.map_err(database_error)?;
     Ok(Json(json!({"cues":cues})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Provider;
+
+    #[test]
+    fn pronunciation_uses_configured_azure_by_default_and_respects_opt_out() {
+        let executable = std::env::current_exe().unwrap();
+        let configured = |flag: Option<&str>, key: &str, region: &str, budget: &str| {
+            Provider::configured(|name| {
+                match name {
+                    "AZURE_PRONUNCIATION_ENABLED" => flag,
+                    "SPEECH_KEY" => Some(key),
+                    "SPEECH_REGION" => Some(region),
+                    "SPEECH_PYTHON" | "SPEECH_FFMPEG" => executable.to_str(),
+                    "SPEECH_MONTHLY_SECONDS" => Some(budget),
+                    _ => None,
+                }
+                .map(str::to_owned)
+                .ok_or(std::env::VarError::NotPresent)
+            })
+            .is_some()
+        };
+        assert!(configured(None, "dummy", "southeastasia", "15000"));
+        assert!(configured(Some("true"), "dummy", "southeastasia", "15000"));
+        for flag in ["false", "invalid", ""] {
+            assert!(!configured(Some(flag), "dummy", "southeastasia", "15000"));
+        }
+        assert!(!configured(None, "", "southeastasia", "15000"));
+        assert!(!configured(None, "dummy", "", "15000"));
+        assert!(!configured(None, "dummy", "southeastasia", "0"));
+    }
 }

@@ -83,6 +83,7 @@ pub(super) fn Student(desk: Desk, id: i64, permission: Permission, audio: Audio)
 struct PanelState {
     permission: RwSignal<Permission>,
     busy: RwSignal<bool>,
+    azure_failed: RwSignal<bool>,
     note: RwSignal<String>,
     cues: RwSignal<Vec<Cue>>,
 }
@@ -154,6 +155,9 @@ impl PanelState {
             if self.busy.is_disposed() {
                 return;
             }
+            if matches!(action, Action::Assess) {
+                self.azure_failed.set(response.is_err() || updated.is_err());
+            }
             let Ok(detail) = updated else {
                 self.finish(Err(
                     "Could not confirm permission. Reopen the review or check pauses locally.",
@@ -192,6 +196,7 @@ pub(super) fn Panel(desk: Desk, id: i64, permission: Permission, audio: Audio) -
     let state = PanelState {
         permission: RwSignal::new(permission),
         busy: RwSignal::new(false),
+        azure_failed: RwSignal::new(false),
         note: RwSignal::new(String::new()),
         cues: RwSignal::new(Vec::<Cue>::new()),
     };
@@ -199,6 +204,7 @@ pub(super) fn Panel(desk: Desk, id: i64, permission: Permission, audio: Audio) -
     let end = RwSignal::new(permission.end_ms.unwrap_or(0));
     let update = move |target: RwSignal<i32>, ms: i32| {
         target.set(ms);
+        state.azure_failed.set(false);
         state.note.set(String::new());
         state.cues.set(vec![]);
     };
@@ -222,6 +228,16 @@ pub(super) fn Panel(desk: Desk, id: i64, permission: Permission, audio: Audio) -
     let selected = move || {
         let grant = state.permission.get();
         (grant.start_ms, grant.end_ms) == (Some(start.get()), Some(end.get()))
+    };
+    let azure_available = move || {
+        let grant = state.permission.get();
+        grant.enabled && grant.attempts.unwrap_or(3) < 3
+    };
+    let offer_praat = move || {
+        !azure_available()
+            || !selected()
+            || !state.permission.get().allowed
+            || state.azure_failed.get()
     };
     let azure = move |_| {
         let (from, to) = (start.get_untracked(), end.get_untracked());
@@ -301,23 +317,25 @@ pub(super) fn Panel(desk: Desk, id: i64, permission: Permission, audio: Audio) -
                 </div>
                 <p>{move||{
                     let p=state.permission.get();
-                    if !p.enabled{"Azure is off. Praat checks pauses on this device.".to_owned()}
+                    if !p.enabled{"Azure is unavailable. Praat can check pauses on this device.".to_owned()}
                     else if p.attempts.unwrap_or_default()>=3{"Azure check limit reached for this recording.".to_owned()}
                     else if let Some((a,b))=p.start_ms.zip(p.end_ms){
                         format!("Azure · {} for {}. {} of 3 checks used.",if p.allowed{"Permission granted"}else{"Waiting for permission"},label(a,b),p.attempts.unwrap_or_default())
-                    }else{"Azure requires separate student permission for the selected clip.".to_owned()}
+                    }else{"Azure checks pronunciation after the student approves this clip.".to_owned()}
                 }}</p>
                 <div class="course-actions">
-                    <Show when=move||state.permission.get().enabled>
-                        <button type="button" class="secondary-button" on:click=azure
-                            disabled=move||!valid()||audio.get().is_none()||(state.permission.get().attempts.unwrap_or(3)>=3)||(selected()&&!state.permission.get().allowed)>
+                    <Show when=azure_available>
+                        <button type="button" class="primary-button" on:click=azure
+                            disabled=move||!valid()||audio.get().is_none()||(selected()&&!state.permission.get().allowed)>
                             {move||if selected()&&state.permission.get().allowed{"Check with Azure"}else{"Ask for Azure permission"}}
                         </button>
                         <button type="button" class="link-button" on:click=move |_|state.azure(desk,id,Action::Refresh)>"Refresh permission"</button>
                     </Show>
-                    <button type="button" class="secondary-button" on:click=local disabled=move||!valid()||audio.get().is_none()>"Check pauses with Praat"</button>
+                    <Show when=offer_praat>
+                        <button type="button" class="secondary-button" on:click=local disabled=move||!valid()||audio.get().is_none()>"Check pauses with Praat"</button>
+                    </Show>
                 </div>
-                <small>"Praat runs in your browser. It checks timing only. No recording is sent to the public demo. You can always continue manually. "
+                <small>"If Azure cannot run, Praat checks pause timing only in this browser. No recording goes to the public demo. "
                     <a href="/pronunciation/NOTICE.txt" target="_blank" rel="noopener noreferrer">"Praat source and license"</a>
                 </small>
             </fieldset>

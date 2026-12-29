@@ -813,7 +813,8 @@ async fn pronunciation_withdrawal_discards_late_result(pool: PgPool) {
 #[sqlx::test]
 #[ignore = "requires trunk build, Chrome and the pilot's Playwright installation"]
 async fn pronunciation_browser(pool: PgPool) {
-    let (c, gate) = pronunciation_class(&pool, 60).await;
+    // One 3-second clip fits. The next check must offer the local fallback.
+    let (c, gate) = pronunciation_class(&pool, 3).await;
     gate.notify_one();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
