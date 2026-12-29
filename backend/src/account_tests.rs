@@ -3,7 +3,7 @@ use super::*;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-pub(super) struct Client(Router);
+pub(super) struct Client(pub(super) Router);
 
 impl Client {
     pub(super) fn new(pool: &PgPool) -> Self {
@@ -35,8 +35,19 @@ impl Client {
         materials: materials::Storage,
         mailer: Option<Arc<invitations::Mailer>>,
     ) -> Self {
+        Self::with_pronunciation(pool, transcriber, materials, mailer, None)
+    }
+
+    pub(super) fn with_pronunciation(
+        pool: &PgPool,
+        transcriber: Option<transcription::Provider>,
+        materials: materials::Storage,
+        mailer: Option<Arc<invitations::Mailer>>,
+        pronunciation: Option<pronunciation::Provider>,
+    ) -> Self {
         let secret = random_hex_token().unwrap();
         Self(router(AppState {
+            pronunciation,
             mailer,
             transcriber,
             materials,

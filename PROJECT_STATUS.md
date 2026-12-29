@@ -2,12 +2,12 @@
 
 ## English Teaching Platform
 
-**Last updated:** 27 December 2026<br>
+**Last updated:** 29 December 2026<br>
 **Workflow reference:** [Platform flowcharts](docs/flows/README.md)<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
-**Technology direction:** Full Rust  
-**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice, teacher uploads and [Step 23B private Speaking previews](deploy/render.md#staging-results-for-pr-52) are on Render staging. Neon is verified through migration 0029. The current priority is [Step 23B.1b](#step-23b1b-public-static-space-pilot) before Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) is live on a public Static Space. Physical mobile checks remain open. Step 18 launch checks remain open and production remains disabled.
+**Technology direction:** Rust application with optional speech tools<br>
+**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice, teacher uploads and [Step 23B private Speaking previews](deploy/render.md#staging-results-for-pr-52) are on Render staging. Neon is verified through migration 0029. [Step 23B.1b](#step-23b1b-public-static-space-pilot) merged. [Step 23B.1c](#step-23b1c-azure-pronunciation-assessment) is in progress locally before Listening. Configured Azure is the primary pronunciation check. Praat provides local pause checks when Azure cannot run. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) is live on a public Static Space. Physical mobile checks remain open. Step 18 launch checks remain open and production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -37,7 +37,7 @@ On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independe
 | 20 | [Personalized home pages and grading](README.md#personalized-dashboards-and-centralized-grading) use existing course permissions, audio, drafts and correction history. | Deployed to Render. Neon confirmed migration 0023. |
 | 21 | [IELTS rubrics and feedback](README.md#ielts-rubrics-and-feedback) are live on staging. | Neon confirmed migration 0024. |
 | 22 | The [teaching library](README.md#teaching-resources) combines versioned questions, materials and existing curricula. | Deployed to Render. Neon confirmed migration 0025. |
-| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) and [Speaking Transcriber previews](README.md#speaking-transcriber) are on staging. | Check physical devices for the [public Static Space pilot](#step-23b1b-public-static-space-pilot) before Listening. Preserve the [remaining Step 23 work](#remaining-step-23-work). |
+| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) and [Speaking Transcriber previews](README.md#speaking-transcriber) are on staging. | Validate [Azure pronunciation and local Praat](#step-23b1c-azure-pronunciation-assessment) before Listening. Preserve the [remaining Step 23 work](#remaining-step-23-work). |
 | 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
 | 26–27 | Class reports and in-app notifications already exist. | Add skill trends, exports, portfolios, private tutor notes, lesson planning, safe copying, bulk actions and configurable reminders. |
 | 28 | F26 transcription and the Speaking portion of F27 shipped in [Steps 23A and 23B](#step-23b-provider-switch). | Add other drafting, spending controls and practice assistance under the [AI limits](BRD.md#ai-scope). |
@@ -83,7 +83,7 @@ Conversation practice remains deferred. Step 23B.1 evaluates acoustic evidence f
 
 ## 5. Selected Technology
 
-The project will use a Full Rust implementation:
+The application uses Rust for the API and web interface. Step 23B.1c adds isolated speech tools.
 
 - Rust for backend and frontend application code.
 - Axum for the backend HTTP API.
@@ -94,6 +94,7 @@ The project will use a Full Rust implementation:
 - JWT bearer tokens for authentication.
 - Docker Compose through OrbStack for local PostgreSQL development.
 - Optional Groq or OpenAI API for speaking transcription and private feedback previews.
+- Optional Python Speech SDK child process and FFmpeg for Azure pronunciation checks. The browser pause worker uses JavaScript bindings to Praat WebAssembly. Node.js and npm stage these assets during the Trunk build.
 
 The MVP remains web-first. Keep application secrets in the API service environment and out of Git and frontend builds.
 
@@ -498,6 +499,8 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
+[PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged Step 23B.1b into `main` at `3206b41` on 28 December 2026 UTC. The pilot files match `9cd9d72`. Intervening dependency updates changed `Cargo.lock` and `tools/pronunciation/requirements.txt`. The recorded local tests describe the original pilot environment. The [public Space](tools/pronunciation/PILOT.md#live-verification) was deployed separately at `a49c7e3`. No Render deployment is required by the pilot.
+
 [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the Step 23B.1a benchmark into `main` at `34586af` on 27 December 2026 UTC. The tree matches the PR branch tip `ea03757`. This was an isolated research change with no Render deployment required. Step 23B.1b started from that merge on `codex/step-23b-1b-private-space`.
 
 [PR #53](https://github.com/nglphucvinh/english-teaching-platform/pull/53) subsequently updated the backend `base64` dependency to 0.23 on `main` at `57e5d85`. Its deployment was not checked.
@@ -522,7 +525,7 @@ cargo fmt --all
 
 ## 12. Next Recommended Work
 
-1. Continue [Step 23B.1b](#step-23b1b-public-static-space-pilot) before [Listening](#remaining-step-23-work). Check [the deployed browser demo](tools/pronunciation/PILOT.md#live-verification) on physical mobile browsers. Measure memory and startup time before integration.
+1. Follow up on the [successful local F0 test](docs/azure-pronunciation.md#integrated-f0-test) with target runtime checks, failure recovery and physical mobile Praat validation. Keep the [remaining simulator work](#remaining-step-23-work) open.
 2. Repeat the [Speaking preview walkthrough](deploy/render.md#verify-speaking-previews-with-two-roles) and Reading and Writing checks on staging with synthetic data. Confirm the selected provider and validate output with the tutor before classroom use.
 3. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
 4. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
@@ -643,15 +646,25 @@ On 27 December 2026 the owner approved the [pronunciation roadmap](BRD.md#speaki
 - The [benchmark and recorded results](tools/pronunciation/README.md) use a separate Python environment. The Rust application and deployment remain unchanged. The local `tools/pronunciation/.local/` directory contains ignored weights, synthetic WAVs and a report. No student recordings, provider credentials, Hugging Face Space or paid inference were used.
 - Ten controls across two macOS voices covered clean speech, a word substitution, silence, noise and a longer pause. Five tests passed. All 40 analysis outputs matched across two runs on identical files. Praat located both longer pauses. Whisper Phoneme CTC responded to the changed word with a supplied sound sequence, but several clean sounds also had negative margins. OpenPronounce missed both substitutions in reference mode and misrecognized “jeans” without a reference.
 - Keep teacher playback and correction central. Evaluate pause markers first. Do not turn raw margins into error labels, learner scores or IELTS bands. The short synthetic comparison supplies no evidence of accuracy for spontaneous answers.
-- PR #54 completed the synthetic comparison. Longer answers, accent variation, noise and mixed speakers remain part of the [tutor evaluation](checklist.md#step-23b1b--public-static-space-pilot).
+- PR #54 completed the synthetic comparison. Longer answers, accent variation, noise and mixed speakers remain part of the [tutor evaluation](checklist.md#step-23b1c--azure-pronunciation-assessment).
 
 ### Step 23B.1b public Static Space pilot
 
-On 27 December 2026 the owner chose a free public [Hugging Face Static Space](https://huggingface.co/docs/hub/spaces-sdks-static) with Praat WebAssembly before Listening. Retain private Docker as a fallback. The existing branch name `codex/step-23b-1b-private-space` reflects the earlier plan. [Pause Lab](tools/pronunciation/static/README.md) is separate from Render and teacher accounts.
+On 27 December 2026 the owner chose a free public [Hugging Face Static Space](https://huggingface.co/docs/hub/spaces-sdks-static) with Praat WebAssembly before Listening. Retain private Docker as a fallback. The branch name `codex/step-23b-1b-private-space` in [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) reflects the earlier plan. [Pause Lab](tools/pronunciation/static/README.md) is separate from Render and teacher accounts.
 
 - [Local results and publishing instructions](tools/pronunciation/PILOT.md) cover the generated tones, silence control, playback and Web Worker. The public demo contains no uploads, voice recordings, external inference or scoring. The original voice recordings remain local synthetic test inputs.
 - Chrome 159 matched Python on all ten synthetic voice fixtures and all three portable controls. The measured long gap was 1.025–1.985 s. The clean static build matched the tested output. Browser tests covered playback state, mobile widths, local processing and recovery after a failed WebAssembly download. All 18 Python tests passed after the publishing updates.
 - Published [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) to the [public Static Space](https://huggingface.co/spaces/nglphucvinh/ielts-pause-lab) at [a49c7e3](https://huggingface.co/spaces/nglphucvinh/ielts-pause-lab/commit/a49c7e3921dd99695281019eb8a3dcf687f4bdd2) on 27 December 2026. The initial Hub build required credits. Build locally and publish the pinned assets with [the publisher](tools/pronunciation/PILOT.md#publish-the-static-space). No paid build, Docker deployment or Render changes.
 - Signed-out Chrome verified the standalone app, Hugging Face embed and a 375 px viewport. All three controls and playback passed without further app HTTP requests when switching. The WASM file is 24.7 MB and desktop startup took about 21.5 s on one fresh run. [Physical mobile and memory checks](checklist.md#step-23b1b--public-static-space-pilot) remain open.
 - The [private Docker fallback](tools/pronunciation/PILOT.md#docker-fallback) matched all ten cases locally on Linux AMD64. It uses application authentication and pinned synthetic inputs. Creating a new Docker Space [requires a paid plan](https://huggingface.co/docs/hub/spaces-overview). Never switch to remote analysis automatically.
-- Step 23B.1c evaluates optional browser processing in Leptos while preserving Groq previews and manual review. Separate permission is required for any extra remote processor. Teacher playback and tutor evaluation follow in 23B.1d–e. Step 23C remains a separate private scoring evaluation. Preserve all four [open simulator and assessment tasks](#remaining-step-23-work).
+
+### Step 23B.1c Azure Pronunciation Assessment
+
+On 29 December 2026 the owner chose [Azure Pronunciation Assessment](docs/azure-pronunciation.md) before Listening. Preserve Groq for transcription and feedback and keep OpenAI selectable. Praat is the local pause fallback. The public Space and Docker pilot stay isolated from classroom data.
+
+- The owner created a Free F0 Speech resource. A one-time [standalone SDK check](docs/azure-pronunciation.md#local-test-result) succeeded with synthetic speech. The prompt saved no key. The [integrated worker test](docs/azure-pronunciation.md#integrated-f0-test) passed on 29 December 2026 at 00:25 UTC. The portal confirmed Free in Southeast Asia. Both requests returned 200. The 34.713 s clip yielded seven utterances, 87 scored words and two replay cues, including recognition past 30 s. Azure Monitor’s 24-hour Audio Seconds Transcribed sum rose from 4 to 43 seconds, matching the 39 s reserved locally for both clips.
+- Work started locally on `codex/step-23b-1c-azure-pronunciation` after PR #59 and incorporated dependency updates through PR #70. Migration 0030 adds separate interval permission and a shared monthly budget. Render and Neon remain unchanged. Select Azure automatically with the backend key, region, Python Speech SDK and FFmpeg. Leave `AZURE_PRONUNCIATION_ENABLED` unset unless explicitly disabling Azure with `false`.
+- Teacher selects 1–60 seconds, checks the speaker and requests separate student consent. Only that clip goes to Azure. Use unscripted en-US, prosody off, one request at a time, three attempts per recording and 15,000 seconds per UTC month by default. Never convert cues to bands, persist them or feed them into Groq.
+- Local PostgreSQL tests covered permission, duplicate checks, budget, release and withdrawal mid-request. Chrome tested real browser Praat and simulated Azure with two accounts. Verify deployment dependencies, service failure recovery and mobile performance before rollout.
+- The [Render deployment rehearsal](deploy/render.md#optional-step-23b1c-pronunciation-checks) passed on Debian 12 AMD64 using Python 3.11.2, Speech SDK 1.53.2 and FFmpeg 5.1.9. The Free staging API still has the original Rust commands and auto-deploy off. After merge, apply the documented API commands and look for `Speech runtime OK` during build and startup before sending a test clip. The runtime checks use no credentials.
+- Keep [23B.1d–e and 23C](checklist.md#step-23b1c--azure-pronunciation-assessment) separate for editable observations, tutor validation and private scoring evaluation. Preserve all four [open simulator and assessment tasks](#remaining-step-23-work).

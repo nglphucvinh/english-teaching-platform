@@ -122,6 +122,7 @@ impl Api {
             507 => {
                 Err("Course storage is full. Remove files or wait for pending removals to finish.")
             }
+            429 => Err("The service is busy or its usage limit was reached."),
             502 => Err("An external service failed. Please try again."),
             503 => Err(BUSY),
             _ => Err("The request failed. Please try again."),

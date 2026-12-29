@@ -91,6 +91,12 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Test Azure pronunciation worker offline
+        run: python3 -B -m unittest discover -s backend -p test_azure_speech.py
+
+      - name: Verify the Render Speech runtime on Debian 12
+        run: bash deploy/test-render-speech.sh
+
       - name: Run tests
         run: cargo test --workspace
 

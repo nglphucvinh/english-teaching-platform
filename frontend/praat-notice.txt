@@ -1,0 +1,13 @@
+Praat WebAssembly 6.4.6200
+
+The browser pause checker uses the unmodified praat-wasm runtime and JavaScript
+bindings provided under GNU GPL version 3 or later, without warranty.
+
+License
+https://www.gnu.org/licenses/gpl-3.0.txt
+
+Source and build instructions
+https://github.com/reynoldsnlp/praat.github.io/tree/f2da7c33e1ae99cb134251cbd90b5e5fecf2e4cc
+
+Package
+https://www.npmjs.com/package/praat-wasm/v/6.4.6200
