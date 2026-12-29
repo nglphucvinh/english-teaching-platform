@@ -1,6 +1,6 @@
 # Speaking transcriber for teachers
 
-**Step 23B.1d · [Deployed to Render staging](../deploy/render.md#staging-results-for-pr-73) · 29 December 2026.** Teachers can review a recording against an IELTS exercise, edit feedback and optionally share a teacher-scored practice estimate. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**Step 23B.1d.1 · [Deployed to Render staging](../deploy/render.md#staging-results-for-pr-74) · 29 December 2026.** Teachers can review a recording against an IELTS exercise, edit feedback and optionally share a teacher-scored practice estimate. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Current teacher workflow
 
@@ -51,7 +51,8 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | [23B.1b · Public Static Space (merged)](../tools/pronunciation/PILOT.md) | Run Praat WebAssembly locally in the browser with generated tones. Keep private Docker as a separate fallback. | Verify timing against synthetic controls, playback, device costs and absence of audio uploads. |
 | [23B.1c · Azure Pronunciation Assessment](azure-pronunciation.md) | Check up to three minutes of learner speech directly. Keep Groq for transcription and feedback. Offer local Praat for pause timing. | Initial integration merged in PR #72. Keep evidence private. |
 | [23B.1d · Detailed pronunciation assessment and AI-assisted feedback](azure-pronunciation.md#detailed-assessment) | Review clip scores, timed examples, sound evidence and a Groq practice note. | [Deployed in PR #73](../deploy/render.md#staging-results-for-pr-73). Reuse saved intervals without a three-check cap. |
-| [23B.1d.1 · Automatic IELTS feedback refinement](azure-pronunciation.md#automatic-ielts-feedback-refinement) | Update untouched Groq pronunciation and pacing advice after checking a clip. Offer replacements for teacher edits and per-comment undo. | Local implementation. Review the revised private draft before release. |
+| [23B.1d.1 · Automatic IELTS feedback refinement](azure-pronunciation.md#automatic-ielts-feedback-refinement) | Update untouched Groq pronunciation and pacing advice after checking a clip. Offer replacements for teacher edits and per-comment undo. | [PR #74 API and frontend deployed](../deploy/render.md#staging-results-for-pr-74). Live refinement verification awaits Azure recovery. |
+| [23B.1d.2 · Speech runtime reliability](../deploy/render.md#speech-runtime-reliability) | Allow one retry when an offline FFmpeg check times out. | In progress. Keep Groq and local Praat available if startup disables Azure. |
 | [23B.1e · Tutor validation](../BRD.md#speaking-transcriber-sequence) | Compare suggestions with tutor judgments. | Evaluate false alarms, missed issues, cost and teacher time. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 
@@ -63,7 +64,7 @@ A spoken answer to “What kind of clothes do you usually wear?” has no fixed 
 
 The synthetic comparison located both extended pauses. OpenPronounce missed the word substitutions and Whisper Phoneme CTC produced negative margins on some clean sounds. The [published pilot](https://nglphucvinh-ielts-pause-lab.static.hf.space/) merged in [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) measures pauses on generated tones. Physical mobile checks remain open.
 
-In a private review, open **Pronunciation · Private listening checks** and play a learner-only selection. [Azure](azure-pronunciation.md) can suggest words to replay. Select 1–180 seconds and choose **Check with Azure** to send the clip directly. **Check pauses with Praat** analyzes the selected audio in the teacher’s browser. On the PR #73 staging build, check the [detailed results](azure-pronunciation.md#detailed-assessment), edit the suggested note and use **Add to Pronunciation** to save it in the existing draft. The teacher controls all scores and release. Classroom audio never goes to the public Space.
+In a private review, open **Pronunciation · Private listening checks** and play a learner-only selection. [Azure](azure-pronunciation.md) can suggest words to replay. Select 1–180 seconds and choose **Check with Azure** to send the clip directly. **Check pauses with Praat** analyzes the selected audio in the teacher’s browser. In manual reviews, check the [detailed results](azure-pronunciation.md#detailed-assessment), edit the suggested note and use **Add to Pronunciation** to save it in the existing draft. The teacher controls all scores and release. Classroom audio never goes to the public Space.
 
 In Step 23B.1d.1, new checks [refine eligible comments automatically](azure-pronunciation.md#automatic-ielts-feedback-refinement). Review changes under **IELTS Speaking feedback**. Manual reviews still use **Add to Pronunciation**.
 

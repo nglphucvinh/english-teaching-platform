@@ -7,8 +7,21 @@ SPEECH_FFMPEG="$(command -v ffmpeg || true)"
 export SPEECH_FFMPEG
 
 check_runtime() {
+    if [[ ! -x "$SPEECH_PYTHON" ]]; then
+        echo "Speech runtime Python executable is missing or not executable." >&2
+        return 1
+    fi
     # Match the isolated environment used by Axum. Never read a resource key.
-    env -i timeout 20 "$SPEECH_PYTHON" -I deploy/check-speech.py "$SPEECH_FFMPEG"
+    # Two FFmpeg probes, up to 2 x 15s each, plus 10s for Python and the SDK.
+    local status
+    env -i timeout --kill-after=2s 70s "$SPEECH_PYTHON" -I deploy/check-speech.py "$SPEECH_FFMPEG" || {
+        status=$?
+        case "$status" in
+            124) echo "Speech runtime check timed out after 70s." >&2 ;;
+            137) echo "Speech runtime check was killed." >&2 ;;
+        esac
+        return "$status"
+    }
 }
 
 case "${1:-}" in

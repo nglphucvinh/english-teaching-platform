@@ -31,6 +31,48 @@ chmod +x target/release/english-platform-backend
 export SPEAKING_PROVIDER=groq
 EXPECTED=unset bash deploy/render-speech.sh start
 AZURE_PRONUNCIATION_ENABLED=false EXPECTED=false bash deploy/render-speech.sh start
+
+# Reproduce the Render cold start. Stall the first version check only, then
+# delegate to real FFmpeg. The wrapper must leave automatic Azure selection on.
+mkdir bin
+cat > bin/ffmpeg <<'FFMPEG'
+#!/bin/bash
+set -eu
+if [[ "$1" == -version && ! -f first-attempt ]]; then
+    touch first-attempt
+    exec sleep 30
+fi
+if [[ "$1" != -version && -f stall-decode ]]; then
+    exec sleep 30
+fi
+exec /usr/bin/ffmpeg "$@"
+FFMPEG
+chmod +x bin/ffmpeg
+export PATH="$PWD/bin:$PATH"
+EXPECTED=unset bash deploy/render-speech.sh start >recovery.log 2>&1 || { cat recovery.log; exit 1; }
+cat recovery.log
+grep -qF 'FFmpeg version check timed out after 15s (attempt 1/2). Retrying once.' recovery.log
+grep -qF 'Speech runtime OK' recovery.log
+
+# Repeated decode timeouts must still start the API with Groq and no Azure.
+touch stall-decode
+EXPECTED=false bash deploy/render-speech.sh start >timeout.log 2>&1 || { cat timeout.log; exit 1; }
+grep -qF 'FFmpeg clip decode timed out after 15s (attempt 2/2)' timeout.log
+grep -qF 'Disabling Azure pronunciation for this process' timeout.log
+echo "Repeated FFmpeg timeouts: fallback verified."
+
+# A broken executable must fail the install-time check without retrying.
+printf '#!/bin/bash\nexit 42\n' > bin/ffmpeg
+if bash deploy/render-speech.sh check >broken.log 2>&1; then
+    echo "Broken FFmpeg passed verification" >&2
+    exit 1
+fi
+grep -qF 'FFmpeg version check failed with exit code 42' broken.log
+if grep -qF 'Retrying' broken.log; then exit 1; fi
+EXPECTED=false bash deploy/render-speech.sh start >broken-start.log 2>&1
+grep -qF 'FFmpeg version check failed with exit code 42' broken-start.log
 mv .render-speech missing-runtime
-EXPECTED=false bash deploy/render-speech.sh start
+EXPECTED=false bash deploy/render-speech.sh start >missing.log 2>&1
+grep -qF 'Speech runtime Python executable is missing' missing.log
+echo "Broken FFmpeg and missing Python: fallback verified."
 TEST

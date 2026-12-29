@@ -8,7 +8,23 @@ import tempfile
 import wave
 from pathlib import Path
 
-import azure.cognitiveservices.speech as sdk
+FFMPEG_TIMEOUT = 15
+
+
+def probe_ffmpeg(stage, command):
+    # Only the offline probe can retry. No audio or credentials go to Azure.
+    for attempt in (1, 2):
+        try:
+            return subprocess.check_output(command, timeout=FFMPEG_TIMEOUT)
+        except subprocess.TimeoutExpired as exc:
+            reason = f"FFmpeg {stage} timed out after {FFMPEG_TIMEOUT}s (attempt {attempt}/2)"
+            if attempt == 2:
+                raise SystemExit(reason) from exc
+            print(f"{reason}. Retrying once.", file=sys.stderr)
+        except subprocess.CalledProcessError as exc:
+            raise SystemExit(f"FFmpeg {stage} failed with exit code {exc.returncode}") from exc
+        except OSError as exc:
+            raise SystemExit(f"Cannot run FFmpeg for {stage}: {exc.strerror}") from exc
 
 
 def decode(ffmpeg):
@@ -19,20 +35,27 @@ def decode(ffmpeg):
         with wave.open(str(path), "wb") as wav:
             wav.setparams((1, 2, 16000, 0, "NONE", ""))
             wav.writeframes(bytes(16000) + signal + bytes(16000))
-        output = subprocess.check_output([
+        output = probe_ffmpeg("clip decode", [
             ffmpeg, "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file",
             "-threads", "1", "-f", "wav", "-i", str(path), "-map", "0:a:0",
             "-ss", "500ms", "-t", "1000ms", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1",
-        ], timeout=10)
+        ])
     if output != signal:
-        raise RuntimeError("FFmpeg clip mismatch")
+        raise SystemExit("FFmpeg clip mismatch")
     return output
 
 
 def main(ffmpeg):
-    if not Path(ffmpeg).is_absolute():
-        raise RuntimeError("FFmpeg executable not found")
-    version = subprocess.check_output([ffmpeg, "-version"], text=True, timeout=5).split()[2]
+    if not Path(ffmpeg).is_absolute() or not Path(ffmpeg).is_file():
+        raise SystemExit("FFmpeg executable not found")
+    try:
+        import azure.cognitiveservices.speech as sdk
+    except (ImportError, OSError) as exc:
+        raise SystemExit(f"Cannot load Azure Speech SDK: {exc}") from exc
+    version_info = probe_ffmpeg("version check", [ffmpeg, "-version"]).split()
+    if len(version_info) < 3 or version_info[:2] != [b"ffmpeg", b"version"]:
+        raise SystemExit("Unrecognized FFmpeg version output")
+    version = version_info[2].decode("ascii", errors="replace")
     samples = decode(ffmpeg)
     worker = runpy.run_path("backend/src/azure_speech.py")
     recognizer, stream, assessment = worker["create_recognizer"](sdk, "offline", "southeastasia")
