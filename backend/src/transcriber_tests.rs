@@ -602,6 +602,10 @@ async fn groq_reuses_private_whisper_text_and_checks_provider_consent(pool: PgPo
     let criteria = &draft["content"]["criteria"];
     assert!(criteria[0].as_str().unwrap().contains("transcript only"));
     assert!(criteria[3].as_str().unwrap().contains("listening check"));
+    assert_eq!(
+        draft["content"]["refinement"]["coherence"],
+        "Connect the two ideas."
+    );
     assert_eq!(uploads.load(Ordering::SeqCst), 1);
     assert_eq!(feedback.load(Ordering::SeqCst), 2);
     let (private, _, _) = c.make_with_provider(false, "private", "Groq").await;
@@ -733,7 +737,14 @@ async fn mock_coach(
     counter: Arc<AtomicUsize>,
     fail_first: bool,
 ) -> (Provider, tokio::task::JoinHandle<()>) {
-    let app=Router::new().route("/v1/chat/completions",post(move |Json(body):Json<Value>| async move {
+    let app=Router::new()
+        .route("/v1/audio/transcriptions",post(||async {Json(json!({"text":"A little. I wear jeans."}))}))
+        .route("/v1/chat/completions",post(move |Json(body):Json<Value>| async move {
+        let schema=&body["response_format"]["json_schema"];
+        if schema["name"]=="speaking_preview" {
+            return Json(json!({"choices":[{"finish_reason":"stop","message":{"content":suggestions().to_string()}}]}));
+        }
+        assert_eq!(schema["schema"]["required"],json!(["feedback","fluency"]));
         let input=body["messages"][1]["content"].as_str().unwrap();
         assert!(input.contains("comfortable") && input.contains("82.5"));
         for forbidden in ["start_ms","name.wav","student_id","questions","transcript","audio"] {
@@ -742,7 +753,7 @@ async fn mock_coach(
         if counter.fetch_add(1,Ordering::SeqCst)==0 && fail_first {
             return Json(json!({"choices":[{"finish_reason":"length"}]}));
         }
-        let message=json!({"feedback":"Replay comfortable, then say it in a short sentence."});
+        let message=json!({"feedback":"Replay comfortable, then say it in a short sentence.","fluency":"Practise pausing between phrases."});
         Json(json!({"choices":[{"finish_reason":"stop","message":{"content":message.to_string()}}]}))
     }));
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -777,6 +788,7 @@ async fn pronunciation_four_clips_and_feedback_retry_reuse_saved_evidence(pool: 
         let data = c.client.call("POST", &path, &c.teacher, run, 200).await;
         assert_eq!(data["cached"], false);
         assert_eq!(data["suggestion"].is_null(), n == 0);
+        assert_eq!(data["fluency_suggestion"].is_null(), n == 0);
     }
     let mut retry = json!({"attempts":4,"start_ms":0,"end_ms":1000,"retry_feedback":true});
     for _ in 0..2 {
@@ -785,6 +797,10 @@ async fn pronunciation_four_clips_and_feedback_retry_reuse_saved_evidence(pool: 
             .call("POST", &path, &c.teacher, retry.clone(), 200)
             .await;
         assert_eq!(saved["cached"], true);
+        assert_eq!(
+            saved["fluency_suggestion"],
+            "Practise pausing between phrases."
+        );
         assert!(
             saved["suggestion"]
                 .as_str()
@@ -801,6 +817,79 @@ async fn pronunciation_four_clips_and_feedback_retry_reuse_saved_evidence(pool: 
             .await
             .unwrap(),
         4
+    );
+    server.abort();
+}
+
+#[sqlx::test]
+async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
+    use ielts_feedback::refinement::Refinement;
+    let (provider, server) = mock_coach(Arc::new(AtomicUsize::new(0)), false).await;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let client = Client::with_pronunciation(
+        &pool,
+        Some(provider),
+        crate::materials::Storage::new(Arc::new(object_store::memory::InMemory::new())),
+        None,
+        Some(crate::pronunciation::Provider::fake(60, gate.clone())),
+    );
+    let c = class_with_client(&pool, client).await;
+    let (path, save, _) = c.make_with_provider(false, "private", "Groq").await;
+    wait_for(&c, &path, "ready").await;
+    let draft = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    let mut content = draft["content"].clone();
+    let mut tracking: Refinement = serde_json::from_value(content["refinement"].clone()).unwrap();
+    let mut comment = content["criteria"][3].as_str().unwrap().to_owned();
+    gate.notify_one();
+    let check = json!({"start_ms":0,"end_ms":1000,"attempts":0});
+    let result = c
+        .client
+        .call(
+            "POST",
+            &format!("{path}/pronunciation"),
+            &c.teacher,
+            check,
+            200,
+        )
+        .await;
+    assert!(tracking.apply(3, &mut comment, result["suggestion"].as_str().unwrap()));
+    content["criteria"][3] = json!(comment);
+    content["refinement"] = json!(tracking);
+    let body = json!({"version":draft["version"],"content":content});
+    let saved = c.client.call("PUT", &save, &c.teacher, body, 200).await;
+    assert!(
+        saved["content"]["refinement"]
+            .to_string()
+            .contains("listening check")
+    );
+    let mut release = json!({"version":saved["version"],"approved":false,"share_transcript":false});
+    c.client
+        .call("POST", &path, &c.teacher, release.clone(), 422)
+        .await;
+    release["reviewed_ai"] = json!(true);
+    c.client.call("POST", &path, &c.teacher, release, 200).await;
+    let report = c
+        .client
+        .call("GET", &path, &c.student, Value::Null, 200)
+        .await;
+    assert_eq!(report["released"]["criteria"][3], comment);
+    for private in [
+        "refinement",
+        "listening check",
+        "Practise pausing",
+        "fluency_suggestion",
+    ] {
+        assert!(!report.to_string().contains(private));
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM pronunciation_results")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
     );
     server.abort();
 }
@@ -856,6 +945,22 @@ async fn pronunciation_release_discards_late_result(pool: PgPool) {
 #[sqlx::test]
 #[ignore = "requires trunk build, Chrome and the pilot's Playwright installation"]
 async fn pronunciation_browser(pool: PgPool) {
+    run_classroom(pool, "manual").await;
+}
+
+#[sqlx::test]
+#[ignore = "requires trunk build, Chrome and the pilot's Playwright installation"]
+async fn pronunciation_browser_refines_untouched_draft(pool: PgPool) {
+    run_classroom(pool, "auto").await;
+}
+
+#[sqlx::test]
+#[ignore = "requires trunk build, Chrome and the pilot's Playwright installation"]
+async fn pronunciation_browser_protects_pending_edits(pool: PgPool) {
+    run_classroom(pool, "edit").await;
+}
+
+async fn run_classroom(pool: PgPool, mode: &str) {
     // One 180-second clip fits. The next check must offer the local fallback.
     let (provider, coach) = mock_coach(Arc::new(AtomicUsize::new(0)), false).await;
     let gate = Arc::new(tokio::sync::Notify::new());
@@ -880,6 +985,7 @@ async fn pronunciation_browser(pool: PgPool) {
         .arg("../tools/pronunciation/static/classroom-test.mjs")
         .env("TEST_API", format!("http://{address}"))
         .env("TEST_COURSE", c.course.to_string())
+        .env("TEST_MODE", mode)
         .env("TEST_TEACHER", c.teacher)
         .env("TEST_STUDENT", c.student)
         .env("TEST_LEARNER", c.student_id.to_string())

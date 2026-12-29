@@ -102,9 +102,9 @@ If startup fails, inspect **Logs** for the first error. Check the [listening por
 
 ### Optional Step 23B.1c pronunciation checks
 
-On 29 December 2026 the Render CLI showed `etp-api-staging` on the native Rust Free plan in Singapore, with automatic deploys off and the original Cargo commands above. [Render’s native runtimes](https://render.com/docs/native-runtimes) include Python 3, pip and FFmpeg on Debian 12. [Free services](https://render.com/docs/free) have no shell access. The first hosted verification therefore happens in the build and service logs.
+On 29 December 2026 the Render CLI showed `etp-api-staging` on the native Rust Free plan in Singapore, with automatic deploys off and the original Cargo commands above. [Render’s native runtimes](https://render.com/docs/native-runtimes) include Python 3, pip and FFmpeg on Debian 12. [Free services](https://render.com/docs/free) have no shell access. Use the build and service logs to check the hosted runtime.
 
-The [Debian 12 rehearsal](test-render-speech.sh) passed locally on Linux AMD64 as a non-root user. Both checks reported Python 3.11.2, Speech SDK 1.53.2 and FFmpeg 5.1.9. Removing the runtime disabled Azure while preserving the Groq selection in a stub API process. The hosted service still needs its first run with these settings.
+The [Debian 12 rehearsal](test-render-speech.sh) passed locally on Linux AMD64 as a non-root user. Both checks reported Python 3.11.2, Speech SDK 1.53.2 and FFmpeg 5.1.9. Removing the runtime disabled Azure while preserving the Groq selection in a stub API process. The [PR #73 deployment record](#staging-results-for-pr-73) covers the teacher workflow. Hosted runtime logs still need separate verification.
 
 **After merge**, use these two settings on the API service. Keep the repository root and native Rust runtime. Leave the frontend build command unchanged.
 
@@ -113,11 +113,13 @@ The [Debian 12 rehearsal](test-render-speech.sh) passed locally on Linux AMD64 a
 | Build Command | `bash deploy/render-speech.sh install && cargo build --locked --release -p english-platform-backend` |
 | Start Command | `bash deploy/render-speech.sh start` |
 
-1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. Deploy the backend through [migration 0032](../backend/migrations/0032_pronunciation_results.sql) before deploying the updated static site.
+1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. For Step 23B.1d.1, deploy the backend through [migration 0033](../backend/migrations/0033_pronunciation_fluency.sql) before deploying the updated static site.
 2. Look for `Speech runtime OK` in **both** build and startup logs. The [installer](render-speech.sh) uses [hash-locked Linux wheels](render-speech-requirements.txt) and sets `SPEECH_PYTHON` and `SPEECH_FFMPEG` automatically. The [offline check](check-speech.py) extracts exactly 32,000 PCM bytes with FFmpeg and creates the real SDK recognizer and push stream. It uses no key and sends no audio. An installation failure stops the build. A failed startup check disables Azure for that process and starts the API with its other services available.
 3. Check [API health](#check-a-staging-deployment), the Groq preview and manual editing. Deploy the static site. Use synthetic audio with Azure disabled or over budget to verify that **Check pauses with Praat** loads `/pronunciation/worker.js` and `/pronunciation/praat/dist/praat.wasm` from the site origin. Verify playback after a blocked worker download.
 4. Keep `SPEAKING_PROVIDER=groq`. Load the synthetic recording, select 1–180 seconds and verify that **Check with Azure** sends one check directly. Check accuracy, fluency and the Groq practice note. Reopen the same interval and verify no further Azure usage. Try a fourth distinct clip within budget. Confirm that a failed or quota-limited check offers Praat again. Local and staging budgets are independent and Azure counts both. Compare [Azure Monitor readings](../docs/azure-pronunciation.md#integrated-f0-test) before and after two-role checks. Verify private visibility, stale requests and release. Monitor memory and cold starts.
-5. To turn off external checks, set `AZURE_PRONUNCIATION_ENABLED=false` and restart via a deploy. The original build and start commands above can run the same commit without the optional runtime. Keep the updated API and migration 0032 in place. Older API versions depend on the retired per-clip approval fields.
+5. To turn off external checks, set `AZURE_PRONUNCIATION_ENABLED=false` and restart via a deploy. The original build and start commands above can run the same commit without the optional runtime. Keep the updated API and migrations in place. Older API versions depend on the retired per-clip approval fields.
+
+For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verify [both automatic updates](../docs/azure-pronunciation.md#automatic-ielts-feedback-refinement), undo one and edit the other. Save, reload and check a different interval. Both teacher choices should remain in place with optional replacements. Confirm that opening the saved interval does not change the draft or Azure usage. Return feedback and check the student copy for reviewed comments only.
 
 ### Teacher invitation email
 
@@ -191,6 +193,14 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 ### Optional speaking provider
 
 After deploying the API through migration 0029, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
+
+### Staging results for PR 73
+
+[PR #73](https://github.com/nglphucvinh/english-teaching-platform/pull/73) merged Step 23B.1d into `main` at [`5ecf640`](https://github.com/nglphucvinh/english-teaching-platform/commit/5ecf640ac356bec4c05b339bb7da9dfd755e47ec) on 29 December 2026. The owner deployed it to Render staging and confirmed that the [Speaking Transcriber](../docs/speaking-transcriber.md#current-teacher-workflow) works.
+
+- **Teacher access** — Open **Grading → Speaking transcriber**, select a course and choose **Open transcriber**. Alternatively, open **Speaking** inside the course.
+- **Release scope** — [Migration 0031](../backend/migrations/0031_pronunciation_direct.sql) supports direct checks of 1–180 seconds. [Migration 0032](../backend/migrations/0032_pronunciation_results.sql) removes the per-recording cap and stores private interval results until feedback release. The monthly budget remains in effect.
+- **Outstanding checks** — Verify the hosted runtime logs and migration history, then follow the [pronunciation checks](#optional-step-23b1c-pronunciation-checks) with synthetic speech. Record the live three-minute result, Groq note, usage before and after reopening the same interval, and mobile playback. The earlier [F0 measurements](../docs/azure-pronunciation.md#integrated-f0-test) came from the local worker.
 
 ### Staging results for PR 52
 

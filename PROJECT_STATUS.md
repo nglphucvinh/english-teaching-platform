@@ -7,7 +7,7 @@
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Rust application with optional speech tools<br>
-**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice, teacher uploads and [Step 23B private Speaking previews](deploy/render.md#staging-results-for-pr-52) are on Render staging. Neon is verified through migration 0029. [Step 23B.1b](#step-23b1b-public-static-space-pilot) merged. [PR #72](https://github.com/nglphucvinh/english-teaching-platform/pull/72) merged the initial Azure checks. [Step 23B.1d](#step-23b1d-detailed-pronunciation-assessment-and-ai-assisted-feedback) is in progress locally before Listening. Configured Azure is the primary pronunciation check. Praat provides local pause checks when Azure cannot run. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) is live on a public Static Space. Physical mobile checks remain open. Step 18 launch checks remain open and production remains disabled.
+**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice and the [Speaking Transcriber through Step 23B.1d](deploy/render.md#staging-results-for-pr-73) are on Render staging. The owner confirmed the transcriber works after deployment. [Step 23B.1d.1](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) is in progress locally before tutor validation and Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) remains a separate public demo. Physical mobile and Step 18 launch checks remain open. Production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -37,7 +37,7 @@ On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independe
 | 20 | [Personalized home pages and grading](README.md#personalized-dashboards-and-centralized-grading) use existing course permissions, audio, drafts and correction history. | Deployed to Render. Neon confirmed migration 0023. |
 | 21 | [IELTS rubrics and feedback](README.md#ielts-rubrics-and-feedback) are live on staging. | Neon confirmed migration 0024. |
 | 22 | The [teaching library](README.md#teaching-resources) combines versioned questions, materials and existing curricula. | Deployed to Render. Neon confirmed migration 0025. |
-| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) and [Speaking Transcriber previews](README.md#speaking-transcriber) are on staging. | Validate [detailed pronunciation feedback](docs/azure-pronunciation.md#detailed-assessment) with the tutor before Listening. Preserve the [remaining Step 23 work](#remaining-step-23-work). |
+| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) and [Speaking Transcriber with detailed pronunciation feedback](README.md#speaking-transcriber) are on staging. | Validate [detailed pronunciation feedback](docs/azure-pronunciation.md#detailed-assessment) with the tutor before Listening. Preserve the [remaining Step 23 work](#remaining-step-23-work). |
 | 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
 | 26–27 | Class reports and in-app notifications already exist. | Add skill trends, exports, portfolios, private tutor notes, lesson planning, safe copying, bulk actions and configurable reminders. |
 | 28 | F26 transcription and the Speaking portion of F27 shipped in [Steps 23A and 23B](#step-23b-provider-switch). | Add other drafting, spending controls and practice assistance under the [AI limits](BRD.md#ai-scope). |
@@ -75,7 +75,7 @@ Step 11 merged in [PR #23](https://github.com/nglphucvinh/english-teaching-platf
 
 ## 4. AI Direction
 
-The owner prefers Groq with the option to select OpenAI. [Step 23B](#step-23b-provider-switch) keeps permission specific to the provider and purpose. Groq previews use the transcript and questions. The separate pronunciation note uses Azure measurements and selected words. Teachers listen for pace and pronunciation, edit the draft and decide which comments, transcript and teacher-entered scores to return. The active Render provider still needs verification in the teacher workspace.
+The owner prefers Groq with the option to select OpenAI. [Step 23B](#step-23b-provider-switch) keeps permission specific to the provider and purpose. Groq previews use the transcript and questions. The follow-up Groq request uses Azure measurements and selected words for pronunciation and fluency suggestions. Teachers listen for pace and pronunciation, edit the draft and decide which comments, transcript and teacher-entered scores to return. The active Render provider still needs verification in the teacher workspace.
 
 The teacher approves transcripts, feedback and final Writing and Speaking grades. Step 24 starts with explainable recommendations that work without AI. Step 28 covers optional feedback and question drafts plus practice-only language support. Require appropriate consent, usage limits and cost controls. Disable writing assistance in timed simulations and formal assessments.
 
@@ -499,6 +499,8 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
+[PR #73](https://github.com/nglphucvinh/english-teaching-platform/pull/73) merged Step 23B.1d into `main` at `5ecf640` on 29 December 2026, following the initial Azure integration in [PR #72](https://github.com/nglphucvinh/english-teaching-platform/pull/72). The owner confirmed [deployment and transcriber access on Render staging](deploy/render.md#staging-results-for-pr-73).
+
 [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged Step 23B.1b into `main` at `3206b41` on 28 December 2026 UTC. The pilot files match `9cd9d72`. Intervening dependency updates changed `Cargo.lock` and `tools/pronunciation/requirements.txt`. The recorded local tests describe the original pilot environment. The [public Space](tools/pronunciation/PILOT.md#live-verification) was deployed separately at `a49c7e3`. No Render deployment is required by the pilot.
 
 [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the Step 23B.1a benchmark into `main` at `34586af` on 27 December 2026 UTC. The tree matches the PR branch tip `ea03757`. This was an isolated research change with no Render deployment required. Step 23B.1b started from that merge on `codex/step-23b-1b-private-space`.
@@ -525,7 +527,7 @@ cargo fmt --all
 
 ## 12. Next Recommended Work
 
-1. Follow up on the [successful local F0 test](docs/azure-pronunciation.md#integrated-f0-test) with target runtime checks, failure recovery and physical mobile Praat validation. Keep the [remaining simulator work](#remaining-step-23-work) open.
+1. Verify Step 23B.1d.1 on staging after deployment, then continue with Step 23B.1e. Compare [pronunciation suggestions](docs/azure-pronunciation.md#detailed-assessment) with tutor judgments, tracking missed issues, false alarms, time saved and cost. Verify live three-minute processing, saved-clip usage, failure recovery and mobile playback on staging. Keep the [remaining simulator work](#remaining-step-23-work) open.
 2. Repeat the [Speaking preview walkthrough](deploy/render.md#verify-speaking-previews-with-two-roles) and Reading and Writing checks on staging with synthetic data. Confirm the selected provider and validate output with the tutor before classroom use.
 3. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
 4. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
@@ -663,17 +665,27 @@ On 27 December 2026 the owner chose a free public [Hugging Face Static Space](ht
 On 29 December 2026 the owner chose [Azure Pronunciation Assessment](docs/azure-pronunciation.md) before Listening. Preserve Groq for transcription and feedback and keep OpenAI selectable. Praat is the local pause fallback. The public Space and Docker pilot stay isolated from classroom data.
 
 - The owner created a Free F0 Speech resource. A one-time [standalone SDK check](docs/azure-pronunciation.md#local-test-result) succeeded with synthetic speech. The prompt saved no key. The [integrated worker test](docs/azure-pronunciation.md#integrated-f0-test) passed on 29 December 2026 at 00:25 UTC. The portal confirmed Free in Southeast Asia. Both requests returned 200. The 34.713 s clip yielded seven utterances, 87 scored words and two replay cues, including recognition past 30 s. Azure Monitor’s 24-hour Audio Seconds Transcribed sum rose from 4 to 43 seconds, matching the 39 s reserved locally for both clips.
-- [PR #72](https://github.com/nglphucvinh/english-teaching-platform/pull/72) merged. The local follow-up uses the existing platform agreement for new teacher uploads and Azure checks. Omit repeat permission prompts. Keep the manual review option and leave older pending transcription requests and Speaking homework separate.
+- [PR #72](https://github.com/nglphucvinh/english-teaching-platform/pull/72) merged. The deployed workflow uses the existing platform agreement for new teacher uploads and Azure checks. Omit repeat permission prompts. Keep the manual review option and leave older pending transcription requests and Speaking homework separate.
 - Select **Load recording**, choose 1–180 seconds of learner speech and click **Check with Azure** to send only that interval. New checks leave the review private. Use unscripted en-US, prosody off, one request at a time and 15,000 seconds per UTC month by default. Step 23B.1d replaces the initial replay-only result.
-- Deploy the API through [migration 0032](backend/migrations/0032_pronunciation_results.sql) before the static site. The three-minute checks use simulated Azure locally. A live three-minute run and hosted quota verification remain open.
+- The PR #73 release includes migrations [0031](backend/migrations/0031_pronunciation_direct.sql) and [0032](backend/migrations/0032_pronunciation_results.sql). The last independent Neon migration check covered 0029. Verification through 0032 remains open.
 - The [Render deployment rehearsal](deploy/render.md#optional-step-23b1c-pronunciation-checks) passed on Debian 12 AMD64 using Python 3.11.2, Speech SDK 1.53.2 and FFmpeg 5.1.9. Use the documented API commands and look for `Speech runtime OK` during build and startup before sending a test clip. The runtime checks use no credentials.
 
 ### Step 23B.1d Detailed pronunciation assessment and AI-assisted feedback
 
-The owner approved this step before Listening. Work is local on `codex/pronunciation-check-guidance`. The previous three-check cap no longer applies to pronunciation. Keep the separate transcription and preview limits unchanged.
+[Deployed to Render staging with PR #73](deploy/render.md#staging-results-for-pr-73). The owner confirmed the transcriber works. Teachers can use **Grading → Speaking transcriber → select a course → Open transcriber** or **Courses → select a course → Speaking**. The three-check cap is gone for pronunciation. Separate transcription and preview limits are unchanged.
 
 - Show the [assessment summary](docs/azure-pronunciation.md#detailed-assessment) even if Azure flags no words. Display word and sound scores as listening prompts. The app’s below-75 threshold is provisional. There is no conversion to an IELTS band.
 - Save bounded results per immutable recording and exact interval until feedback release. Opening a saved result uses no additional Azure quota. Preserve teacher-only access, active enrollment, monthly reservations and local Praat fallback.
 - On eligible Groq reviews, draft a practice note from aggregate scores and up to five candidate words with sound evidence. No extra recording upload. Teachers can edit, dismiss or append the note to their existing Pronunciation comment. Only the normal teacher-reviewed report reaches the student.
 - Local checks used simulated Azure and Groq responses, disposable PostgreSQL and Chrome. A fourth interval worked, and reopening an earlier result or retrying only a failed note consumed no extra Azure seconds.
 - Verify live providers on synthetic speech and run Step 23B.1e tutor validation. Keep private scoring evaluation in Step 23C. Preserve all four [open simulator and assessment tasks](#remaining-step-23-work).
+
+### Step 23B.1d.1 Automatic IELTS feedback refinement after pronunciation assessment
+
+The owner approved this step before tutor validation because the PR #73 workflow left IELTS comments unchanged until the teacher appended a note. Development started on `codex/step-23b-1d-1-feedback-refinement` from `5ecf640`. PR #73 remains the last confirmed Render deployment.
+
+- Use the existing Groq call and [migration 0033](backend/migrations/0033_pronunciation_fluency.sql) for separate pronunciation and pacing suggestions. Keep the initial coherence advice. Without a fluency measurement leave that criterion alone.
+- The open teacher editor merges fresh results and successful feedback retries into untouched Groq comments through normal autosave. Protect individual teacher edits, including changes made during processing. Older edited previews without tracking and saved clips offer suggestions only. Manual reviews retain the existing practice note.
+- Undo restores one previous comment per criterion and protects it from later automatic changes. Teacher review is required again before release. Keep history private, leave all bands unchanged and never automatically share results.
+- Three local Chrome scenarios passed with synthetic audio and simulated Azure and Groq services. They covered manual reviews, untouched AI comments, typing while a check is pending, saved-clip reuse and undo after reload. The local release test confirmed that the returned report excludes the unused suggestion and undo history. Live provider behavior is still unverified for this step.
+- After deployment, verify [refinement](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) with live synthetic speech before Step 23B.1e. Listening and the remaining Step 23 work stay open.

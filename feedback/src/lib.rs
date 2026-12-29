@@ -1,6 +1,8 @@
 //! Shared practice estimates and text anchors for the reviewer and grading API.
 use serde::{Deserialize, Serialize};
 
+pub mod refinement;
+
 pub type Scores = [Option<f64>; 4];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, Serialize)]

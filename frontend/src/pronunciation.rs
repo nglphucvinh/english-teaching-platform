@@ -1,4 +1,4 @@
-//! Teacher-only assessment. Only comments added by the teacher enter the draft.
+//! Teacher-only evidence. Eligible feedback updates the private draft for review.
 use super::*;
 use wasm_bindgen::prelude::*;
 
@@ -37,6 +37,7 @@ struct Findings {
     cached: bool,
     evidence: Evidence,
     suggestion: Option<String>,
+    fluency_suggestion: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -81,6 +82,7 @@ fn play(audio: Audio, start: i32, end: i32) {
 #[derive(Clone, Copy)]
 struct PanelState {
     status: RwSignal<CheckStatus>,
+    refinement: refinement::Controls,
     busy: RwSignal<bool>,
     azure_failed: RwSignal<bool>,
     note: RwSignal<String>,
@@ -94,6 +96,7 @@ struct PanelState {
 impl PanelState {
     fn start(self, message: &str) {
         self.busy.set(true);
+        self.refinement.clear();
         self.cues.set(Vec::new());
         self.evidence.set(None);
         self.suggestion.set(String::new());
@@ -162,6 +165,17 @@ impl PanelState {
                 Ok(data) => {
                     self.retry.set(groq && data.suggestion.is_none());
                     self.generated.set(data.suggestion.is_some());
+                    let update = if groq && let Some(note) = data.suggestion.as_deref() {
+                        let flow = data
+                            .fluency_suggestion
+                            .as_deref()
+                            .filter(|_| data.evidence.fluency.is_some());
+                        self.refinement.receive(note, flow, !data.cached || retry)
+                    } else if groq {
+                        " Groq feedback is unavailable. Your comments are unchanged.".to_owned()
+                    } else {
+                        String::new()
+                    };
                     self.suggestion.set(data.suggestion.unwrap_or_default());
                     self.evidence.set(Some(data.evidence));
                     let message = if data.cached {
@@ -169,7 +183,7 @@ impl PanelState {
                     } else {
                         "Assessment saved privately until you return feedback."
                     };
-                    Ok((message.into(), vec![]))
+                    Ok((format!("{message}{update}"), vec![]))
                 }
                 Err(_) if retry => {
                     Err("Feedback unavailable. Reopen the saved assessment to try again.")
@@ -211,10 +225,13 @@ pub(super) fn Panel(
     audio: Audio,
     remaining: Signal<usize>,
     append: Callback<String>,
+    refinement: refinement::Controls,
+    checking: RwSignal<bool>,
 ) -> impl IntoView {
     let state = PanelState {
         status: RwSignal::new(status.clone()),
-        busy: RwSignal::new(false),
+        busy: checking,
+        refinement,
         azure_failed: RwSignal::new(false),
         note: RwSignal::new(String::new()),
         cues: RwSignal::new(Vec::<Cue>::new()),
@@ -227,6 +244,7 @@ pub(super) fn Panel(
     let end = RwSignal::new(status.end_ms.unwrap_or(0));
     let update = move |target: RwSignal<i32>, ms: i32| {
         target.set(ms);
+        refinement.clear();
         state.azure_failed.set(false);
         state.note.set(String::new());
         state.cues.set(vec![]);
@@ -350,6 +368,7 @@ pub(super) fn Panel(
                     if p.stale{"Enrollment changed. Use Praat for this recording."}
                     else if saved(){"This clip has a saved assessment. Reopening it uses no Azure quota."}
                     else if !p.enabled{"Azure is unavailable. Praat can check pauses on this device."}
+                    else if p.groq && refinement.enabled{"Azure receives only this clip. Groq updates untouched Fluency and coherence and Pronunciation comments. Your edits stay in place."}
                     else if p.groq{"Azure receives only the clip. Groq uses the scores and selected words to draft feedback."}
                     else {"Azure receives only the selected clip."}
                 }}</p>
@@ -365,7 +384,7 @@ pub(super) fn Panel(
                 <div class="course-actions">
                     <Show when=azure_available>
                         <button type="button" class="primary-button" on:click=azure
-                            aria-describedby="clip-guidance" disabled=move||!saved()&&issue().is_some()>
+                            aria-describedby="clip-guidance" disabled=move||(!saved()&&issue().is_some())||!refinement.editable.get()>
                             {move||if saved(){"View saved assessment"}else{"Check with Azure"}}
                         </button>
                     </Show>
@@ -409,6 +428,7 @@ pub(super) fn Panel(
                         <Show when=move||state.retry.get()>
                             <button type="button" class="secondary-button" disabled=move||state.busy.get()||state.suggestion.with(|s|!s.is_empty()) on:click=retry>"Retry Groq feedback"</button>
                         </Show>
+                        {(!refinement.enabled).then(||view!{
                         <label>{move||if state.generated.get(){"Groq practice note · Edit before adding"}else{"Practice note"}}
                             <textarea rows="4" maxlength="1000" prop:value=move||state.suggestion.get()
                                 on:input=move|ev|state.suggestion.set(event_target_value(&ev))></textarea>
@@ -420,6 +440,7 @@ pub(super) fn Panel(
                             <button type="button" class="link-button" on:click=move |_|state.suggestion.set(String::new())>"Dismiss note"</button>
                         </div>
                         <small>{move||if state.suggestion.with(|s|s.trim().chars().count())>remaining.get() {"Wait for the draft to load or shorten the note to fit the Pronunciation field."}else{""}}</small>
+                        })}
                     </article>
                 }
             })}
