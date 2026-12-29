@@ -5,3 +5,8 @@ public_url = "/"
 
 [watch]
 ignore = ["../target"]
+
+[[hooks]]
+stage = "post_build"
+command = "node"
+command_arguments = ["stage-praat.mjs"]

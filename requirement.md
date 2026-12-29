@@ -2,7 +2,7 @@
 
 ## English Teaching Platform
 
-**Technology direction:** Full Rust  
+**Technology direction:** Rust application with optional speech tools<br>
 **Target environment:** macOS Apple Silicon (`arm64`)  
 **Document status:** Initial setup checklist  
 **Date:** 19 December 2026
@@ -149,7 +149,6 @@ docker compose version
 
 The following do not need to be installed for the initial MVP:
 
-- Node.js or npm, unless a selected Rust frontend tool later requires them.
 - React or Next.js.
 - A mobile development SDK.
 - Video-conferencing infrastructure.
@@ -158,7 +157,7 @@ The following do not need to be installed for the initial MVP:
 
 ## 7. Browser development server
 
-The current CSR frontend uses Trunk:
+Install Node.js 20+ with npm for the [Praat asset build](frontend/stage-praat.mjs). The current CSR frontend uses Trunk:
 
     cargo install trunk
     cd frontend

@@ -471,7 +471,7 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 | 21 | High | F08 Criterion-based rubrics and F15 inline writing corrections, revised drafts and reusable feedback |
 | 22 | High | F05 Versioned question bank and F14 searchable teaching resources |
 | 23 | High | F06 Four-skill exam simulator and F07 repeatable practice with controlled explanations |
-| 23A–C | 23B.1b in progress | [Speaking Transcriber](#speaking-transcriber-sequence) and editable previews on staging. Verify synthetic pause detection in a public browser demo before Listening. |
+| 23A–C | 23B.1c in progress | [Speaking Transcriber](#speaking-transcriber-sequence) and editable previews on staging. Validate optional Azure replay cues and local Praat pause checks before Listening. |
 | 24 | High | F03 Diagnostic assessment, F04 weekly plans, F23 exam countdown and F31 rule-based recommendations |
 | 25 | High | F09 Mistake notebook, F11 flashcards, F12 spaced repetition and F13 focused grammar practice |
 | 26 | Medium | F16 Skill trends and target gaps, F21 PDF and CSV reports, F22 student portfolios |
@@ -481,7 +481,7 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 
 ### Speaking Transcriber sequence
 
-Teacher-uploaded recordings and private previews are on staging. On 27 December 2026 the owner moved to Step 23B.1b before Listening after [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the [local benchmark](tools/pronunciation/README.md). Only pause markers advance to the synthetic hosting trial. The three-part Speaking simulator, formal attempt limits and teacher-controlled result release remain open.
+Teacher-uploaded recordings and private previews are on staging. On 27 December 2026 the owner moved to Step 23B.1b before Listening after [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the [local benchmark](tools/pronunciation/README.md). [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged the synthetic pause pilot on 28 December UTC. On 29 December 2026 the owner prioritized Step 23B.1c before Listening. Keep Groq for transcripts and feedback, add separately authorized Azure checks and use local Praat as a fallback. Paid features require a separate decision. The three-part Speaking simulator, formal attempt limits and teacher-controlled result release remain open.
 
 | Phase | Deliverable | Decision |
 | --- | --- | --- |
@@ -489,7 +489,7 @@ Teacher-uploaded recordings and private previews are on staging. On 27 December 
 | 23B · Speaking feedback | F27 drafts a transcript, notes by question and comments on all four criteria after authorization. Groq feedback uses text, so the teacher checks pronunciation and pace against the recording. | Delivered through [PR #52](deploy/render.md#staging-results-for-pr-52). Teachers check, edit and approve feedback. Scores remain teacher-entered. |
 | 23B.1a · Local benchmark (merged) | Compare OpenPronounce with and without the expected answer, Whisper Phoneme CTC with expected sounds and Praat for timing and pitch. | Run synthetic controls locally. Measure runtime, memory, false alarms and missed changes. Keep experimental results out of grades and student feedback. |
 | [23B.1b · Public Static Space](tools/pronunciation/PILOT.md) | Host a free Hugging Face Static Space with Praat WebAssembly and generated tones. Keep the private Docker service as a fallback. | Compare browser output with pinned synthetic controls locally. Verify the public build, download size, latency, playback and absence of audio transfers. |
-| 23B.1c · Browser integration | Evaluate the worker inside the Leptos teacher workspace alongside the existing Groq workflow. | Review licensing, device support and memory. Keep manual review available. Never redirect audio to a remote fallback without separate permission. |
+| [23B.1c · Azure Pronunciation Assessment](docs/azure-pronunciation.md) · In progress | Let teachers replay possible pronunciation issues in a 1–60 second learner clip. Offer local Praat pause checks and manual listening if Azure is unavailable. | Require separate student permission for each interval, cap usage and keep cues private. Verify F0 usage, longer speech, mobile support and redistribution terms before rollout. |
 | 23B.1d · Teacher review | Offer timestamped playback and editable observations with uncertainty indicators. | Teachers can replay, correct and dismiss each observation. Avoid treating accent variations or transcript errors as pronunciation faults. |
 | 23B.1e · Tutor evaluation | Compare observations with teacher judgments across accents, devices, noise and spontaneous answers. | Record false alarms, missed issues, review time and operating cost before a classroom decision. |
 | 23C · Scoring pilot | Compare F33 and F34 with independent raters using consented audio | Private evaluation only, no automatic final grading |

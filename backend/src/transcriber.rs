@@ -164,6 +164,7 @@ pub(super) async fn list(
     let mut tx = access(&state.database, &user, course, false, false).await?;
     let items: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',r.file_id,'student',u.display_name,'title',r.title,
+         'azure_requested',COALESCE(r.az_enrollment=e.version AND NOT r.az_granted,false),
          'part',r.part,'requested',r.permission_requested,'allowed',r.allow_transcription,
          'ai_status',CASE WHEN r.teacher_id=$2 THEN CASE WHEN r.ai_status='working'
              AND r.draft_started_at<now()-interval '4 minutes' THEN 'failed' ELSE r.ai_status END END,
@@ -172,7 +173,7 @@ pub(super) async fn list(
          JOIN enrollments e USING(course_id,student_id)
          WHERE r.course_id=$1 AND e.status='active' AND u.is_active
            AND (r.teacher_id=$2 OR (r.student_id=$2
-            AND (r.permission_requested OR r.released IS NOT NULL)))
+            AND (r.permission_requested OR r.az_enrollment=e.version OR r.released IS NOT NULL)))
          ORDER BY r.file_id DESC",
     )
     .bind(course)
@@ -193,6 +194,12 @@ pub(super) async fn detail(
     let mut tx = access(&state.database, &user, course, false, false).await?;
     let data: Value = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',r.file_id,'student',u.display_name,'title',r.title,
+         'azure_requested',COALESCE(r.az_enrollment=e.version AND NOT r.az_granted,false),
+         'pronunciation',jsonb_build_object('enabled',$4::bool,'version',r.az_version,
+           'start_ms',CASE WHEN r.az_enrollment=e.version THEN r.az_start_ms END,
+           'end_ms',CASE WHEN r.az_enrollment=e.version THEN r.az_end_ms END,
+           'allowed',COALESCE(r.az_enrollment=e.version AND r.az_granted,false),
+           'attempts',CASE WHEN r.teacher_id=$3 THEN r.az_tries END),
          'part',r.part,'questions',r.questions,'requested',r.permission_requested,'allowed',r.allow_transcription,
          'consent_version',r.consent_version,'released',r.released,'ai_mode',r.ai_mode,'speech_provider',r.speech_provider,
          'ai_status',CASE WHEN r.teacher_id=$3 THEN CASE WHEN r.ai_status='working'
@@ -205,11 +212,12 @@ pub(super) async fn detail(
          JOIN enrollments e USING(course_id,student_id)
          WHERE r.course_id=$1 AND r.file_id=$2 AND e.status='active' AND u.is_active
          AND (r.teacher_id=$3 OR (r.student_id=$3
-            AND (r.permission_requested OR r.released IS NOT NULL)))",
+            AND (r.permission_requested OR r.az_enrollment=e.version OR r.released IS NOT NULL)))",
     )
     .bind(course)
     .bind(id)
     .bind(user.id)
+    .bind(state.pronunciation.is_some())
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?
@@ -486,6 +494,7 @@ pub(super) async fn release(
     let released = json!({"answers":c.answers,"feedback":c.feedback,"criteria":c.criteria,"assisted":assisted,"report":report});
     sqlx::query(
         "UPDATE speaking_reviews SET released=$2,release_request=$3,content=NULL,
+        az_version=az_version+1,az_enrollment=NULL,az_start_ms=NULL,az_end_ms=NULL,az_granted=false,
         draft_transcript=NULL,draft_started_at=NULL,draft_generation=draft_generation+1 WHERE file_id=$1",
     )
     .bind(id)

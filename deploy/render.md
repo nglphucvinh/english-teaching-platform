@@ -100,6 +100,25 @@ Leave `MATERIALS_DIR`, `ADMIN_RECOVERY_DATABASE_URL`, `GROQ_API_KEY` and `OPENAI
 
 If startup fails, inspect **Logs** for the first error. Check the [listening port](https://render.com/docs/web-services#port-binding), Neon connection and migration permissions. Never paste full URLs containing credentials into support requests.
 
+### Optional Step 23B.1c pronunciation checks
+
+On 29 December 2026 the Render CLI showed `etp-api-staging` on the native Rust Free plan in Singapore, with automatic deploys off and the original Cargo commands above. [Render’s native runtimes](https://render.com/docs/native-runtimes) include Python 3, pip and FFmpeg on Debian 12. [Free services](https://render.com/docs/free) have no shell access. The first hosted verification therefore happens in the build and service logs.
+
+The [Debian 12 rehearsal](test-render-speech.sh) passed locally on Linux AMD64 as a non-root user. Both checks reported Python 3.11.2, Speech SDK 1.53.2 and FFmpeg 5.1.9. Removing the runtime disabled Azure while preserving the Groq selection in a stub API process. The hosted service still needs its first run with these settings.
+
+**After merge**, use these two settings on the API service. Keep the repository root and native Rust runtime. Leave the frontend build command unchanged.
+
+| API setting | Value |
+| --- | --- |
+| Build Command | `bash deploy/render-speech.sh install && cargo build --locked --release -p english-platform-backend` |
+| Start Command | `bash deploy/render-speech.sh start` |
+
+1. Set `AZURE_PRONUNCIATION_ENABLED=false` for the first rollout. Preserve the existing Groq and database settings. Deploy the backend through [migration 0030](../backend/migrations/0030_pronunciation.sql) before deploying the updated static site.
+2. Look for `Speech runtime OK` in **both** build and startup logs. The [installer](render-speech.sh) uses [hash-locked Linux wheels](render-speech-requirements.txt) and sets `SPEECH_PYTHON` and `SPEECH_FFMPEG` automatically. The [offline check](check-speech.py) extracts exactly 32,000 PCM bytes with FFmpeg and creates the real SDK recognizer and push stream. It uses no key and sends no audio. An installation failure stops the build. A failed startup check disables Azure for that process and starts the API with its other services available.
+3. Check [API health](#check-a-staging-deployment), the Groq preview and manual editing. Deploy the static site. Use synthetic audio to verify that **Check pauses with Praat** loads `/pronunciation/worker.js` and `/pronunciation/praat/dist/praat.wasm` from the site origin. Verify playback after a blocked worker download.
+4. To enable a synthetic pilot, set `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Set `SPEECH_MONTHLY_SECONDS` to the remaining test budget in whole seconds. Use `AZURE_PRONUNCIATION_ENABLED=true` and redeploy the API. Keep `SPEAKING_PROVIDER=groq`. Local and staging budgets are independent and Azure counts both. Compare [Azure Monitor readings](../docs/azure-pronunciation.md#integrated-f0-test) before and after two-role checks. Verify withdrawal, stale requests and release. Monitor memory and cold starts.
+5. To turn off external checks, set `AZURE_PRONUNCIATION_ENABLED=false` and restart via a deploy. The original build and start commands above can run the same commit without the optional runtime. Retain migration 0030 and the updated API so students can still withdraw permission.
+
 ### Teacher invitation email
 
 Resend verified `mail.ourenglishdesk.fyi` for outbound email. These records are already published in the Cloudflare zone `ourenglishdesk.fyi` with automatic TTL. Keep both CNAMEs **DNS only**. If you recreate the domain, compare the records with [Resend Domains](https://resend.com/domains) before changing DNS.
@@ -140,7 +159,7 @@ The staging bucket has public access disabled and a one-day multipart abort rule
 
 Choose **New → Static Site** with the same GitHub repository and tested commit. Leave **Root Directory** blank. Name it `etp-web-staging`, use `main`, set **Auto-Deploy** to **Off** and **Publish Directory** to `frontend/dist`. Set `SKIP_INSTALL_DEPS=true` for manual dependency installation. No API secrets belong here.
 
-Use this single line as **Build Command**. It installs the WebAssembly target and verifies the Linux Trunk download against the [CI checksum](../.github/workflows/ci.yml). Update the version and checksum together when CI changes. The same-origin flag makes the browser call `/api` instead of localhost.
+Ensure Node.js 20+ and npm are on the build PATH for the Trunk hook that stages Praat. Use this single line as **Build Command**. It installs the WebAssembly target and verifies the Linux Trunk download against the [CI checksum](../.github/workflows/ci.yml). Update the version and checksum together when CI changes. The same-origin flag makes the browser call `/api` instead of localhost.
 
 ```bash
 rustup target add wasm32-unknown-unknown && curl -fsSL --retry 3 https://github.com/trunk-rs/trunk/releases/download/v0.22.3/trunk-x86_64-unknown-linux-gnu.tar.gz -o trunk.tar.gz && echo '755255661b7742c87dcf7f966d71c5b0b36cc45ab937305f3a5d297c46f5e797  trunk.tar.gz' | sha256sum -c - && tar -xzf trunk.tar.gz trunk && cd frontend && PLATFORM_SAME_ORIGIN=1 ../trunk build --release

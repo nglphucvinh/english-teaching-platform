@@ -19,3 +19,10 @@
 .voice .voice-mode { background:var(--action-faint); border-left:4px solid var(--action); }
 .voice .voice-mode p, .voice .voice-mode .eyebrow { margin:0; line-height:1.55; }
 .voice .voice-mode select { max-width:100%; min-width:0; }
+.voice .pronunciation { background:var(--action-faint); }
+.voice .pronunciation summary { font-weight:700; cursor:pointer; color:var(--brand); }
+.voice .pronunciation fieldset { margin:0; padding:0; border:none; min-width:0; }
+.voice .pronunciation label { display:grid; gap:6px; font-weight:600; }
+.voice .pronunciation input { width:9em; padding:8px; border-radius:8px; border:1px solid var(--control-border); font:inherit; }
+.voice .pronunciation small { display:block; margin-top:10px; }
+.voice .pronunciation p:empty { display:none; }

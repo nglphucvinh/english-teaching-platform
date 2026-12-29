@@ -11,3 +11,4 @@
 /deploy/api/english-platform-backend
 /deploy/dist/
 /release.tar.gz
+/.render-speech/

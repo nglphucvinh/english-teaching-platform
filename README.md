@@ -1,6 +1,6 @@
 # English Teaching Platform
 
-Full Rust web platform for an IELTS tutor and adult students.
+Rust web platform for an IELTS tutor and adult students. Optional pronunciation tools use the Python Speech SDK and Praat WebAssembly.
 
 ## Current workspace
 
@@ -16,7 +16,9 @@ Full Rust web platform for an IELTS tutor and adult students.
 
 ## Pronunciation research
 
-[PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the [local comparison](tools/pronunciation/README.md) of OpenPronounce, Whisper Phoneme CTC and Praat. The [Step 23B.1b public Static Space pilot](tools/pronunciation/PILOT.md) uses Praat WebAssembly to detect pauses in browser-generated tones. [Try Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) in a browser without signing in. Docker remains a separate fallback. Render and the Rust application are unchanged.
+[PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the [local comparison](tools/pronunciation/README.md) of OpenPronounce, Whisper Phoneme CTC and Praat. [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged the [Step 23B.1b public Static Space pilot](tools/pronunciation/PILOT.md), which uses Praat WebAssembly to detect pauses in browser-generated tones. [Try Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) in a browser without signing in. Docker remains a separate fallback. Render and the Rust application are unchanged.
+
+[Step 23B.1c](docs/azure-pronunciation.md) is in development. Groq continues to transcribe and draft feedback. Teachers can check pauses locally with Praat or request separate student permission for optional Azure word replay cues. Azure defaults to off. See the [Render build and startup commands](deploy/render.md#optional-step-23b1c-pronunciation-checks) to prepare the SDK and verify FFmpeg.
 
 ## Staging and production deployment
 
@@ -397,7 +399,7 @@ For older [Step 23A reviews](deploy/render.md#staging-results-for-pr-51), permis
 
 ### Transcriber API and deployment
 
-Deploy all API replicas through [migration 0029](backend/migrations/0029_speaking_provider.sql) before the new frontend. This includes [teacher reviews](backend/migrations/0027_speaking_reviews.sql) and [preview jobs](backend/migrations/0028_speaking_previews.sql). Configure secrets on the backend only. For Render, select the API service and open **Environment**.
+Deploy all API replicas through [migration 0030](backend/migrations/0030_pronunciation.sql) before the new frontend. The [pronunciation endpoints and runtime](docs/azure-pronunciation.md#api-and-privacy) are independent of the [preview provider](backend/migrations/0029_speaking_provider.sql). This includes [teacher reviews](backend/migrations/0027_speaking_reviews.sql) and [preview jobs](backend/migrations/0028_speaking_previews.sql). Configure secrets on the backend only. For Render, select the API service and open **Environment**.
 
 | Backend setting | Purpose |
 | --- | --- |
@@ -706,6 +708,8 @@ Apply `0019_communication.sql` after migration 0018 on the backend before deploy
 | `PATCH /api/admin/message-reports/{id}` | Send `{"hide":true}` to hide or `{"hide":false}` to dismiss. A stale decision returns 409. |
 
 ## Run the frontend
+
+Install Node.js 20+ and npm for the [Trunk hook](frontend/stage-praat.mjs) that stages the pinned Praat runtime. The browser loads this runtime only on request.
 
 Install Trunk once if it is not already available:
 

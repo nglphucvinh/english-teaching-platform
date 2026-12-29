@@ -21,6 +21,7 @@ mod library;
 mod materials;
 mod profiles;
 mod progress;
+mod pronunciation;
 mod transcriber;
 mod transcription;
 
@@ -49,6 +50,7 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 struct AppState {
     mailer: Option<Arc<invitations::Mailer>>,
     transcriber: Option<transcription::Provider>,
+    pronunciation: Option<pronunciation::Provider>,
     database: PgPool,
     jwt_keys: Arc<JwtKeys>,
     materials: materials::Storage,
@@ -519,6 +521,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app_state = AppState {
         mailer: invitations::Mailer::from_env(development)?.map(Arc::new),
         transcriber: transcription::Provider::from_env()?,
+        pronunciation: pronunciation::Provider::from_env(),
         materials: materials::Storage::from_env()?,
         database,
         jwt_keys: Arc::new(jwt_keys),
@@ -571,6 +574,14 @@ fn router(app_state: AppState) -> Router {
         .route(
             "/api/courses/{course}/transcriber/{id}",
             get(transcriber::detail).post(transcriber::release),
+        )
+        .route(
+            "/api/courses/{course}/transcriber/{id}/pronunciation",
+            post(pronunciation::assess).put(pronunciation::request),
+        )
+        .route(
+            "/api/courses/{course}/transcriber/{id}/pronunciation/consent",
+            axum::routing::put(pronunciation::consent),
         )
         .route(
             "/api/courses/{course}/transcriber/{id}/preview",

@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). The Speaking Transcriber and private feedback previews are on staging through [PR #51](deploy/render.md#staging-results-for-pr-51) and [PR #52](deploy/render.md#staging-results-for-pr-52). [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the local benchmark. [Step 23B.1b](#step-23b1b--public-static-space-pilot) comes before Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). The Speaking Transcriber and private feedback previews are on staging through [PR #51](deploy/render.md#staging-results-for-pr-51) and [PR #52](deploy/render.md#staging-results-for-pr-52). [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the local benchmark. [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged [Step 23B.1b](#step-23b1b--public-static-space-pilot). [Step 23B.1c](#step-23b1c--azure-pronunciation-assessment) is in progress locally before Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -299,7 +299,7 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 #### Step 23B.1b — Public Static Space pilot
 
-**In progress** · [Runbook and measurements](tools/pronunciation/PILOT.md) · [Project memory](PROJECT_STATUS.md#step-23b1b-public-static-space-pilot). [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) is live at [a49c7e3](https://huggingface.co/spaces/nglphucvinh/ielts-pause-lab/commit/a49c7e3921dd99695281019eb8a3dcf687f4bdd2).
+**Merged in [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59)** · [Runbook and measurements](tools/pronunciation/PILOT.md) · [Project memory](PROJECT_STATUS.md#step-23b1b-public-static-space-pilot). [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) is live at [a49c7e3](https://huggingface.co/spaces/nglphucvinh/ielts-pause-lab/commit/a49c7e3921dd99695281019eb8a3dcf687f4bdd2).
 
 - [x] Build a browser-only Praat WebAssembly demo for a free public Hugging Face Static Space. Generate the controls locally. Provide playback and timing markers without uploads or scoring.
 - [x] Match Python on the three portable controls and ten original synthetic voice recordings. Verify silent input, retry after a failed download, mobile layouts and network activity in local Chrome.
@@ -307,11 +307,24 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Retain the authenticated read-only [Docker fallback](tools/pronunciation/PILOT.md#docker-fallback) and its original synthetic checks. No automatic rerouting of audio.
 - [x] Publish on the public Static Space using a local build, the verified runtime and upstream source and license links.
 - [x] Verify the signed-out app, Hub embed and narrow layout. Check worker loading, timing, playback, network requests, first load and reload. Record [live results](tools/pronunciation/PILOT.md#live-verification).
-- [ ] Measure memory on desktop and physical mobile browsers. Test startup and playback on real mobile devices before integration.
+- [ ] Measure memory on desktop and physical mobile browsers. Test startup and playback on real mobile devices before rollout.
+
+#### Step 23B.1c — Azure Pronunciation Assessment
+
+[Integration guide](docs/azure-pronunciation.md) · Local implementation in progress. Keep Azure off by default.
+
+- [x] [Check a synthetic spoken answer](docs/azure-pronunciation.md#local-test-result) with the standalone SDK and prosody disabled.
+- [x] Preserve Groq transcription, feedback, editable previews and teacher-controlled release. Add a separate, optional check for a 1–60 second learner interval.
+- [x] Bind student permission to recording, enrollment and interval. Recheck before dispatch and after processing. Discard late cues on withdrawal and clear permission on release.
+- [x] Add a bounded decoder, continuous unscripted worker, shared usage limit and three attempts per recording. Return temporary word cues to the teacher only.
+- [x] Verify local Praat fallback, permission, mock Azure replay cues and withdrawal in a two-account Chrome test. Keep classroom recordings away from the public Space.
+- [x] [Run the integrated worker on F0](docs/azure-pronunciation.md#integrated-f0-test) using 3.327 s and 34.713 s of synthetic speech. Verify recognition after 30 seconds and the 39 s increase in Azure Monitor against the application reservation.
+- [x] [Rehearse the Render install and startup](deploy/render.md#optional-step-23b1c-pronunciation-checks) with a non-root Debian 12 AMD64 container. Verify native SDK construction, FFmpeg output and missing-runtime fallback without consuming Azure quota.
+- [ ] Confirm both hosted runtime checks in the Render logs. Exercise cancellation and service failure recovery on staging. Keep paid prosody off.
+- [ ] Verify Praat source distribution, mobile memory and playback. Apply migration 0030 before deploying the UI. Repeat the two-role walkthrough on staging with synthetic data.
 
 **Follow-up phases**
 
-- [ ] **23B.1c** Evaluate browser-side analysis in the Leptos teacher workspace. Keep Groq drafts and manual review available on unsupported devices. Require separate permission before any remote processing.
 - [ ] **23B.1d** Let teachers replay, edit or dismiss timestamped observations. Withhold uncertain feedback.
 - [ ] **23B.1e** Validate with the tutor and record quality, time saved and costs before deciding on classroom use.
   - [ ] Assess longer, spontaneous answers with the tutor using authorized samples. Check uncertain transcripts, mixed speakers, different accents and devices. Document how often proposed replay markers help or mislead the reviewer.

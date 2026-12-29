@@ -1,5 +1,7 @@
 use super::*;
 use ielts_feedback::Released;
+#[path = "pronunciation.rs"]
+mod pronunciation;
 
 #[component]
 pub(crate) fn Shortcut(open: Callback<(i64, &'static str)>) -> impl IntoView {
@@ -27,6 +29,8 @@ struct Item {
     student: String,
     title: String,
     part: String,
+    #[serde(default)]
+    azure_requested: bool,
     requested: bool,
     allowed: bool,
     #[serde(default)]
@@ -41,6 +45,8 @@ impl Item {
     fn status(&self) -> &'static str {
         if self.returned {
             "Feedback returned"
+        } else if self.azure_requested {
+            "Azure pronunciation permission requested"
         } else if self.ai_status.as_deref() == Some("working") {
             "Preparing private preview"
         } else if self.ai_status.as_deref() == Some("ready") {
@@ -95,6 +101,8 @@ struct Detail {
     item: Item,
     questions: Vec<String>,
     generated: Option<String>,
+    #[serde(default)]
+    pronunciation: pronunciation::Permission,
     consent_version: i64,
     generation: Option<i64>,
     #[serde(default)]
@@ -213,7 +221,7 @@ pub(crate) fn Reviews(api: Api, course: i64, teacher: bool, active: bool) -> imp
 #[component]
 fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
     view! {
-        <p>{if desk.teacher{"Review recordings from class. Speaking homework stays in Assignments. Practice estimates are separate from course grades."}else{"Listen to your recordings, manage transcription permission and read feedback from your teacher."}}</p>
+        <p>{if desk.teacher{"Review recordings from class. Speaking homework stays in Assignments. Practice estimates are separate from course grades."}else{"Listen to your recordings, manage processing permissions and read feedback from your teacher."}}</p>
         {(desk.teacher&&desk.active).then(||view!{
             <button class="primary-button" disabled=move||desk.busy.get() on:click=move|_|{desk.error.set("");desk.page.set(Some(Screen::New))}>"New speaking review"</button>
         })}
@@ -376,6 +384,7 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
     let name = provider.name();
     let available = desk.provider.get_value() == Some(provider);
     let combined = detail.item.ai_mode == "request";
+    let pronunciation = detail.pronunciation;
     let pending = matches!(
         detail.item.ai_status.as_deref(),
         Some("working" | "failed" | "waiting")
@@ -408,6 +417,9 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
         <small class="eyebrow">{detail.item.label()}</small>
         <h3>{detail.item.title.clone()}</h3>
         <speaking::Playback api=desk.api course=desk.course id=id attempt=0 node=audio />
+        {(detail.released.is_none() && !desk.teacher).then(||view!{
+            <pronunciation::Student desk=desk id=id permission=pronunciation audio=audio />
+        })}
         {if let Some(result)=detail.released{
             view!{<Summary questions=detail.questions result=result audio=audio provider=provider />}.into_any()
         }else if desk.teacher&&desk.active&&pending{
@@ -729,6 +741,9 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
     };
     view! {
         {draft.notice()}
+        <div hidden=move||preview.get()>
+            <pronunciation::Panel desk=desk id=id permission=detail.pronunciation audio=audio />
+        </div>
         <fieldset class="voice-editor account-form" disabled=move||desk.busy.get()||!draft.editable() hidden=move||preview.get()>
             {assisted.then(||view!{
                 <div class="voice-card voice-mode">
