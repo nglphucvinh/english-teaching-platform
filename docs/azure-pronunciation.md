@@ -24,13 +24,24 @@ The [worker](../backend/src/azure_speech.py) summarizes final utterances from [A
 | Words assessed | Number of word occurrences with an Azure accuracy score |
 | Worth replaying | Count of occurrences explicitly flagged `Mispronunciation` or scoring below 75. An occurrence meeting both conditions counts once. |
 
-The **75** threshold is a provisional practice prompt for tutor validation. Prioritize explicit flags, then lower accuracy. Show up to twelve examples in playback order, including the lowest-scored phoneme per example when present. Listen for recognition errors before writing feedback. A result with zero candidates still shows the summary. A missing score for every word is an assessment failure.
+The **75** threshold is a provisional practice prompt for tutor validation. New checks keep every replay candidate in playback order, with the lowest-scored phoneme when available. Use **Next** and **Previous** to review 12 at a time. Listen for recognition errors before writing feedback. A result with zero candidates still shows the summary. A missing score for every word is an assessment failure.
 
-For Groq reviews with the same provider configured, **Check with Azure** also asks Groq for coaching. Step 23B.1d.1 returns separate pronunciation and pacing suggestions in that request. The follow-up sends summary measurements and up to five review words with scores, flags and available sound evidence. It excludes the recording, full transcript, exercise, timestamps and account details. Older transcription-only requests do not enable Groq coaching. OpenAI reviews still show the Azure assessment. No provider switch occurs.
+### Review recognition errors before sharing
 
-In manual reviews, edit the practice note, then choose **Add to Pronunciation** to append the text to the existing teacher comment. The normal draft save and release workflow applies. **Hide** and **Dismiss note** affect the current view. Reopening a saved assessment restores its original evidence and suggestion. Unapplied edits in the practice note are temporary.
+1. For a new clip, tick **Review words before sending examples to Groq** to wait for teacher review. Leave it unchecked for automatic coaching.
+2. Replay each uncertain word. If the student hesitated and said “some” where Azure heard “awesome”, choose **Exclude** on that occurrence. The row stays in place with a **Restore** action. Another occurrence of the same word stays eligible.
+3. Choose **Generate Groq feedback** or **Update Groq feedback** to save all pages together. Without Groq, choose **Save word choices**. Save or discard changes before switching clips or previewing feedback.
+4. Check the comments and correct the transcript separately if needed. If generation fails, the saved exclusions remain. Review any earlier draft wording before sharing.
 
-Select **Saved clips** and **View saved assessment** to reopen an exact interval without resending audio. **Retry Groq feedback** requests only the missing note. There is no per-recording check limit. Each new interval consumes the shared monthly allowance. Results from the earlier replay-only version cannot be restored.
+The summary cards keep Azure’s original measurements. Groq receives the remaining scored word count, recalculated word accuracy when available and the clip’s original fluency measurement. When older clips lack an exact score total, an exclusion leaves accuracy unavailable for coaching. Groq uses up to five remaining examples across all pages, prioritizing explicit flags and then lower accuracy.
+
+Older results may have saved just 12 candidates. **Recheck with Azure for all words** sends the same interval to Azure again and consumes the displayed quota. A successful recheck replaces the old evidence and exclusions and waits for manual Groq generation. Azure may recognize different words on a new pass.
+
+For Groq reviews with the same provider configured, **Check with Azure** asks Groq for coaching by default. Step 23B.1d.1 returns separate pronunciation and pacing suggestions in that request. The follow-up sends summary measurements and up to five review words with scores, flags and available sound evidence. It excludes the recording, full transcript, exercise, timestamps and account details. Older transcription-only requests do not enable Groq coaching. OpenAI reviews still show the Azure assessment. No provider switch occurs.
+
+In manual reviews, edit the practice note, then choose **Add to Pronunciation** to append the text to the existing teacher comment. The normal draft save and release workflow applies. **Dismiss note** affects the current view. Reopening a saved assessment restores the original evidence, saved exclusions and latest suggestion. Unapplied edits in the practice note are temporary.
+
+Select **Saved clips** and **View saved assessment** to reopen an exact interval without resending audio. **Generate Groq feedback** requests missing feedback without resending audio. There is no per-recording check limit. Each new interval consumes the shared monthly allowance. Results from the earlier replay-only version cannot be restored.
 
 ## Automatic IELTS feedback refinement
 
@@ -42,7 +53,7 @@ Select **Saved clips** and **View saved assessment** to reopen an exact interval
 | Fluency and coherence | The original advice about connecting ideas remains. The latest pacing exercise replaces the previous one. Without a fluency score the comment stays unchanged. |
 | Lexical resource and grammatical range and accuracy | Both comments stay unchanged. |
 
-A fresh check or successful **Retry Groq feedback** can update the draft. Each criterion is checked independently when the result arrives. If you typed a comment, the app keeps it and shows a suggested replacement. Choose **Replace** for that criterion or **Keep my comment**. Older edited drafts without reliable history also use this choice.
+A fresh automatic check or successful Groq generation can update the draft. Each criterion is checked independently when the result arrives. If you typed a comment, the app keeps it and shows a suggested replacement. Choose **Replace** for that criterion or **Keep my comment**. Older edited drafts without reliable history also use this choice.
 
 Choose **Undo** under an automatically updated comment to restore its previous wording, even after the draft has saved and reopened. Typing a change, accepting a replacement or undoing an update protects that criterion from later automatic changes. Reopening a saved assessment offers suggestions without changing the draft. An older saved clip can have pronunciation advice alone.
 
@@ -92,7 +103,7 @@ Confirm subscription prices, currency, tax and other service costs separately. A
 
 ## Local setup
 
-Use the [development database and API](../README.md) with synthetic recordings only. Install Node.js 20+ and npm for Trunk. The API applies [migration 0031](../backend/migrations/0031_pronunciation_direct.sql), [migration 0032](../backend/migrations/0032_pronunciation_results.sql) and [migration 0033](../backend/migrations/0033_pronunciation_fluency.sql) even when Azure is off. They retire the old per-clip permission state and check limit while retaining usage. No migration dispatches audio.
+Use the [development database and API](../README.md) with synthetic recordings only. Install Node.js 20+ and npm for Trunk. The API applies [migration 0031](../backend/migrations/0031_pronunciation_direct.sql), [migration 0032](../backend/migrations/0032_pronunciation_results.sql), [migration 0033](../backend/migrations/0033_pronunciation_fluency.sql) and [migration 0034](../backend/migrations/0034_pronunciation_review.sql) even when Azure is off. They retire the old per-clip permission state and check limit while retaining usage. No migration dispatches audio.
 
 Install Python 3.12 and FFmpeg. From the repository root, create the SDK environment once. The local benchmark directory is ignored by Git.
 
@@ -131,8 +142,9 @@ Read `pronunciation.attempts` from the teacher review. Send the selected times i
 - [Axum](../backend/src/pronunciation.rs) checks the clip length, active users, teacher ownership, enrollment, attempt count and unreleased review. It rechecks access before dispatch and before returning cues. Release clears the interval and invalidates late responses.
 - FFmpeg reads a temporary file and extracts [16 kHz mono signed 16-bit PCM](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-use-audio-input-streams) from WAV, MP3, M4A or WebM. Invalid lengths and digital silence fail before dispatch. Only that PCM goes to the [Python worker](../backend/src/azure_speech.py). It uses [continuous recognition](https://learn.microsoft.com/en-us/python/api/azure-cognitiveservices-speech/azure.cognitiveservices.speech.speechrecognizer?view=azure-python) for unscripted `en-US` with phoneme detail and prosody disabled.
 - The teacher review lists saved millisecond pairs in `pronunciation.saved`. `attempts` is a concurrency token. Set `retry_feedback: true` for a feedback-only retry on a cached interval. A cache miss on that path returns 409 without contacting Azure.
+- [Migration 0034](../backend/migrations/0034_pronunciation_review.sql) adds private exclusions and a revision for each interval. Set `defer_feedback: true` for review before coaching. Submit `"selection":{"revision":0,"excluded":[0,25]}` with the returned revision and sorted, unique, zero-based cue indices. An empty list restores all words. Changes invalidate old suggestions. A cache miss or stale revision returns 409. Only an explicit `refresh_revision` matching an older truncated result can resend a saved interval to Azure.
 - [Migration 0032](../backend/migrations/0032_pronunciation_results.sql) stores bounded evidence and optional Groq text by immutable file ID and exact interval. [Migration 0033](../backend/migrations/0033_pronunciation_fluency.sql) adds a nullable pacing suggestion. Earlier results remain readable. The API checks enrollment before reading or saving. The release transaction removes every private assessment for that recording. Raw provider responses, extra audio copies and full Azure transcripts are never saved. The student report includes only criteria in the teacher-reviewed draft. It excludes private history and unused suggestions.
-- The database reserves rounded-up seconds before sending, including failed or timed-out attempts. `SPEECH_MONTHLY_SECONDS` accepts 1–18,000, defaults to 15,000 and resets by UTC calendar month. It cannot track other apps using the resource. Use the same configuration on all replicas. One in-flight check uses a 270-second lease with a 240-second worker deadline. Saved intervals bypass the budget reservation. Busy or exhausted requests return 429. Stale reviews or attempts return 409. Retry explicitly after checking the current state.
+- The database reserves rounded-up seconds before sending, including failed or timed-out attempts. `SPEECH_MONTHLY_SECONDS` accepts 1–18,000, defaults to 15,000 and resets by UTC calendar month. It cannot track other apps using the resource. Use the same configuration on all replicas. One in-flight check uses a 270-second lease with a 240-second worker deadline. Reopening saved intervals and updating feedback bypass the budget reservation. Busy or exhausted requests return 429. Stale reviews or attempts return 409. Retry explicitly after checking the current state.
 
 ## Verification
 

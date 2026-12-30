@@ -69,7 +69,7 @@ async function open(token) {
 try {
   const t=await open(teacher);
   await t.locator(".pronunciation summary").click();
-  const end=t.locator(".pronunciation input").last();
+  const end=t.getByLabel("End (seconds)");
   const guidance = t.locator("#clip-guidance");
   const azure = button(t, "Check with Azure");
   const praat = button(t, "Check pauses with Praat");
@@ -105,17 +105,20 @@ try {
     await reviewed.check();
   }
   const saved=t.waitForResponse(r=>r.url().includes("/drafts/transcriber/") && r.request().method()==="PUT" && r.ok());
+  if (manual) await t.getByLabel("Review words before sending examples to Groq").check();
   await azure.click();
   if(mode==="edit") {
     await pronunciation.fill(teacherText);
     resume();
   }
-  await t.getByRole("button",{name:/comfortable · 0\.10/}).waitFor();
+  await t.getByRole("button",{name:/^comfortable · 0\.10/}).waitFor();
   assert.equal(await praat.count(), 0);
   await t.getByText("82.5/100").waitFor();
   await t.getByText("76/100").waitFor();
   await t.getByText(/Lowest sound score/).waitFor();
   if(manual) {
+    assert.equal(await t.locator(".speech-results textarea").inputValue(),"");
+    await button(t,"Generate Groq feedback").click();
     await t.getByText(/Groq practice note/).waitFor();
     const note=t.locator(".speech-results textarea");
     assert.match(await note.inputValue(),/Replay comfortable/);
@@ -162,6 +165,37 @@ try {
     assert.equal(await fluency.inputValue(),originalFlow);
     await fluency.fill("My own fluency comment.");
     assert.equal(await button(t,"Undo Fluency and coherence update").count(),0);
+  }
+  if (mode==="edit") {
+    const list=t.locator(".replay-list");
+    const action=name=>list.getByRole("button",{name});
+    await t.getByText("Words 1–12 of 26").waitFor();
+    await action(/^Exclude comfortable/).click();
+    await action(/^Restore comfortable/).click();
+    await action(/^Exclude comfortable/).click();
+    await action("Next").click();
+    await t.getByText("Words 13–24 of 26").waitFor();
+    await action("Next").click();
+    await t.getByText("Words 25–26 of 26").waitFor();
+    assert.equal(await list.locator(".speech-word").count(),2);
+    assert.ok(await action("Next").isDisabled());
+    await action(/^Exclude awesome/).click();
+    assert.ok(await button(t,"Preview feedback").isDisabled());
+    await t.getByText("24 included · 2 excluded").waitFor();
+    await t.setViewportSize({width:375,height:812});
+    assert.ok(await list.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await t.setViewportSize({width:1280,height:900});
+    await button(t,"Update Groq feedback").click();
+    await t.getByText(/Word choices saved/).waitFor();
+    await t.getByText("Practise saying a short sentence clearly.").waitFor();
+    assert.equal(await pronunciation.inputValue(),updated);
+    await button(t,"View saved assessment").click();
+    await action(/^Restore comfortable/).waitFor();
+    await action("Next").click();
+    await action("Next").click();
+    await action(/^Restore awesome/).waitFor();
+    await action("Previous").click();
+    await t.getByText("Words 13–24 of 26").waitFor();
   }
   await end.fill("178.875");
   await t.locator(".pronunciation select").selectOption("[0,180000]");
