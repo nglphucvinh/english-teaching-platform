@@ -2,12 +2,12 @@
 
 ## English Teaching Platform
 
-**Last updated:** 29 December 2026<br>
+**Last updated:** 30 December 2026<br>
 **Workflow reference:** [Platform flowcharts](docs/flows/README.md)<br>
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Rust application with optional speech tools<br>
-**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice and the [Speaking Transcriber through Step 23B.1d.1](deploy/render.md#staging-results-for-pr-74) are on Render staging. The [PR #74 API](deploy/render.md#staging-results-for-pr-74) disabled Azure at startup. [Step 23B.1d.2](deploy/render.md#speech-runtime-reliability) is in progress locally before tutor validation and Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) remains a separate public demo. Physical mobile and Step 18 launch checks remain open. Production remains disabled.
+**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice and the [Speaking Transcriber through Step 23B.1d.2](deploy/render.md#staging-results-for-pr-75) are on Render staging. The owner confirmed Azure pronunciation and automatic Groq feedback. Verify Praat fallback before Step 23B.1e tutor validation and Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) remains a separate public demo. Physical mobile and Step 18 launch checks remain open. Production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -499,6 +499,8 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
+[PR #75](https://github.com/nglphucvinh/english-teaching-platform/pull/75) merged Step 23B.1d.2 into `main` at `7c0690e` on 29 December 2026. Both [Render staging services](deploy/render.md#staging-results-for-pr-75) are live on this commit. The [main CI run](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/52545991986) passed Rust, frontend and Linux AMD64 and ARM64 package checks. Sourcery skipped the PR because its monthly allowance was exhausted.
+
 [PR #74](https://github.com/nglphucvinh/english-teaching-platform/pull/74) merged Step 23B.1d.1 at `c0a91a4` on 29 December 2026. Render confirmed both API and frontend live on that commit. The frontend deployment finished at 14:29:47 UTC. Step 23B.1d.2 started from `c0a91a4` on `codex/step-23b-1d-2-speech-runtime`.
 
 [PR #73](https://github.com/nglphucvinh/english-teaching-platform/pull/73) merged Step 23B.1d into `main` at `5ecf640` on 29 December 2026, following the initial Azure integration in [PR #72](https://github.com/nglphucvinh/english-teaching-platform/pull/72). The owner confirmed [deployment and transcriber access on Render staging](deploy/render.md#staging-results-for-pr-73).
@@ -529,7 +531,7 @@ cargo fmt --all
 
 ## 12. Next Recommended Work
 
-1. Deploy Step 23B.1d.2, verify both startup and build checks, then test Step 23B.1d.1 on the deployed frontend before Step 23B.1e. Compare [pronunciation suggestions](docs/azure-pronunciation.md#detailed-assessment) with tutor judgments, tracking missed issues, false alarms, time saved and cost. Verify live three-minute processing, saved-clip usage, failure recovery and mobile playback on staging. Keep the [remaining simulator work](#remaining-step-23-work) open.
+1. Check teacher edits and undo after [automatic feedback refinement](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) and exercise local Praat fallback on staging before Step 23B.1e tutor validation. Compare [pronunciation suggestions](docs/azure-pronunciation.md#detailed-assessment) with tutor judgments, tracking missed issues, false alarms, time saved and cost. Verify live three-minute processing, saved-clip usage, failure recovery and mobile playback on staging. Keep the [remaining simulator work](#remaining-step-23-work) open.
 2. Repeat the [Speaking preview walkthrough](deploy/render.md#verify-speaking-previews-with-two-roles) and Reading and Writing checks on staging with synthetic data. Confirm the selected provider and validate output with the tutor before classroom use.
 3. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
 4. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
@@ -689,9 +691,9 @@ The owner approved this step before tutor validation because the PR #73 workflow
 - Use the existing Groq call and [migration 0033](backend/migrations/0033_pronunciation_fluency.sql) for separate pronunciation and pacing suggestions. Keep the initial coherence advice. Without a fluency measurement leave that criterion alone.
 - The open teacher editor merges fresh results and successful feedback retries into untouched Groq comments through normal autosave. Protect individual teacher edits, including changes made during processing. Older edited previews without tracking and saved clips offer suggestions only. Manual reviews retain the existing practice note.
 - Undo restores one previous comment per criterion and protects it from later automatic changes. Teacher review is required again before release. Keep history private, leave all bands unchanged and never automatically share results.
-- Three local Chrome scenarios passed with synthetic audio and simulated Azure and Groq services. They covered manual reviews, untouched AI comments, typing while a check is pending, saved-clip reuse and undo after reload. The local release test confirmed that the returned report excludes the unused suggestion and undo history. Live provider behavior is still unverified for this step.
-- After the PR #74 frontend deploy, the public WebAssembly bundle contained the new refinement message. The direct API and web proxy returned HTTP 200 with healthy database status. The API startup timeout still blocks new Azure checks.
-- Once Azure is available, verify [refinement](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) with live synthetic speech before Step 23B.1e. Listening and the remaining Step 23 work stay open.
+- Three local Chrome scenarios passed with synthetic audio and simulated Azure and Groq services. They covered manual reviews, untouched AI comments, typing while a check is pending, saved-clip reuse and undo after reload. The local release test confirmed that the returned report excludes the unused suggestion and undo history.
+- After the PR #74 frontend deploy, the public WebAssembly bundle contained the new refinement message. The direct API and web proxy returned HTTP 200 with healthy database status. The startup timeout blocked new Azure checks until PR #75.
+- On 30 December 2026 the owner confirmed that Groq [automatically updated IELTS Speaking feedback](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) after Azure pronunciation assessment on Render staging. Listening and the remaining Step 23 work stay open.
 
 ### Step 23B.1d.2 Speech runtime reliability
 
@@ -699,4 +701,5 @@ The owner approved this fix after the [PR #74 startup incident](deploy/render.md
 
 - Allow each offline FFmpeg check 15 seconds and one retry on timeout. Limit the complete probe to 70 seconds plus two seconds for termination. Report missing or broken dependencies separately. Keep build failure strict and preserve Groq and the local Praat option on startup failure. Leave teacher requests, credentials, quotas and feedback logic unchanged.
 - Local non-root Debian 12 AMD64 tests passed with the real SDK and FFmpeg. A stalled first version check recovered. Two decode timeouts, broken FFmpeg and missing Python each started the stub API with Azure disabled. Explicit disablement was preserved. Five offline worker tests passed. No provider calls or student recordings were used.
-- Pending [Render verification](deploy/render.md#speech-runtime-reliability) includes the API build and startup, migration 0033, a live synthetic assessment, automatic feedback and local Praat fallback. No Render setting changes are required.
+- [PR #75 staging verification](deploy/render.md#staging-results-for-pr-75) passed the offline build and startup checks on 29 December and a further startup on 30 December. Both health endpoints returned HTTP 200. The owner confirmed live Azure pronunciation works. The PR #74 incident is resolved.
+- Keep migration 0033 verification, the full three-minute test, per-criterion edits and undo, saved-clip usage, student release, local Praat fallback and mobile checks open.

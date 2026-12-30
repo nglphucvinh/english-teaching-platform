@@ -4,7 +4,7 @@
 
 **Document status:** Product roadmap agreed, Steps 18 and 23 in progress<br>
 **Version:** 0.2<br>
-**Updated:** 27 December 2026<br>
+**Updated:** 30 December 2026<br>
 **Planning references:** [Roadmap](#14-ielts-learning-roadmap) · [Acceptance checklist](checklist.md#ielts-learning-roadmap) · [Project memory](PROJECT_STATUS.md#roadmap-decisions)
 
 ## Confirmed Product Direction
@@ -471,7 +471,7 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 | 21 | High | F08 Criterion-based rubrics and F15 inline writing corrections, revised drafts and reusable feedback |
 | 22 | High | F05 Versioned question bank and F14 searchable teaching resources |
 | 23 | High | F06 Four-skill exam simulator and F07 repeatable practice with controlled explanations |
-| 23A–C | 23B.1d.2 in progress | Make [Speaking Transcriber](#speaking-transcriber-sequence) startup reliable and verify automatic feedback on staging. Step 23B.1e tutor validation follows before Listening. |
+| 23A–C | 23B.1d.2 deployed | Verify the [Speaking Transcriber](#speaking-transcriber-sequence) Praat fallback on staging. Step 23B.1e tutor validation follows before Listening. |
 | 24 | High | F03 Diagnostic assessment, F04 weekly plans, F23 exam countdown and F31 rule-based recommendations |
 | 25 | High | F09 Mistake notebook, F11 flashcards, F12 spaced repetition and F13 focused grammar practice |
 | 26 | Medium | F16 Skill trends and target gaps, F21 PDF and CSV reports, F22 student portfolios |
@@ -481,7 +481,7 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 
 ### Speaking Transcriber sequence
 
-Teacher-uploaded recordings and private previews are on staging. On 27 December 2026 the owner moved to Step 23B.1b before Listening after [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the [local benchmark](tools/pronunciation/README.md). [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged the synthetic pause pilot on 28 December UTC. On 29 December 2026 the owner deployed [Step 23B.1d to Render staging](deploy/render.md#staging-results-for-pr-73) and confirmed the transcriber works. A [startup timeout on the PR #74 API](deploy/render.md#staging-results-for-pr-74) prompted Step 23B.1d.2. New teacher uploads and direct Azure checks use the platform agreement. Groq drafts feedback and local Praat provides fallback pause timing. Paid features require a separate decision. The three-part Speaking simulator, formal attempt limits and teacher-controlled result release remain open.
+Teacher-uploaded recordings and private previews are on staging. On 27 December 2026 the owner moved to Step 23B.1b before Listening after [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the [local benchmark](tools/pronunciation/README.md). [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged the synthetic pause pilot on 28 December UTC. On 29 December 2026 the owner deployed [Step 23B.1d to Render staging](deploy/render.md#staging-results-for-pr-73) and confirmed the transcriber works. A [startup timeout on the PR #74 API](deploy/render.md#staging-results-for-pr-74) prompted [Step 23B.1d.2](deploy/render.md#staging-results-for-pr-75). The owner confirmed Azure pronunciation and automatic Groq feedback after the fix. New teacher uploads and direct Azure checks use the platform agreement. Groq drafts feedback and local Praat provides fallback pause timing. Paid features require a separate decision. The three-part Speaking simulator, formal attempt limits and teacher-controlled result release remain open.
 
 | Phase | Deliverable | Decision |
 | --- | --- | --- |
@@ -492,7 +492,7 @@ Teacher-uploaded recordings and private previews are on staging. On 27 December 
 | [23B.1c · Azure Pronunciation Assessment](docs/azure-pronunciation.md) · Initial integration merged | Let teachers replay possible pronunciation issues in a learner clip of 1–180 seconds. Offer local Praat pause checks and manual listening if Azure is unavailable. | Use the platform agreement for teacher uploads and pronunciation checks. Send only the teacher-selected clip, cap usage and keep cues private. Verify F0 usage, longer speech, mobile support and redistribution terms before rollout. |
 | [23B.1d · Detailed pronunciation assessment and AI-assisted feedback](docs/azure-pronunciation.md#detailed-assessment) · Deployed to staging | Show clip accuracy, fluency, words assessed, review count and timestamped word and sound evidence. Groq drafts editable practice advice. | Reuse private results by interval until release. The shared monthly budget replaces the three-check cap. Teachers decide what to add to Pronunciation and assign all IELTS bands. |
 | [23B.1d.1 · Automatic IELTS feedback refinement after pronunciation assessment](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) · [API and frontend deployed](deploy/render.md#staging-results-for-pr-74) | Refine untouched Groq Pronunciation and Fluency and Coherence comments after a new check. Retain the original coherence advice and skip fluency when evidence is missing. | Protect teacher edits, offer replacements and allow undo per criterion. Leave vocabulary, grammar, scores and release under teacher control. |
-| [23B.1d.2 · Speech runtime reliability](deploy/render.md#speech-runtime-reliability) · In progress | Retry slow offline FFmpeg checks once and identify missing dependencies in the logs. | Bound startup time. Keep Groq and local Praat available on failure. Verify Azure and automatic refinement on staging before tutor evaluation. |
+| [23B.1d.2 · Speech runtime reliability](deploy/render.md#speech-runtime-reliability) · [Deployed in PR #75](deploy/render.md#staging-results-for-pr-75) | Retry slow offline FFmpeg checks once and identify missing dependencies in the logs. | Bound startup time. Keep Groq and local Praat available on failure. Verify Praat fallback on staging before tutor evaluation. |
 | 23B.1e · Tutor evaluation | Compare observations with teacher judgments across accents, devices, noise and spontaneous answers. | Record false alarms, missed issues, review time and operating cost before a classroom decision. |
 | 23C · Scoring pilot | Compare F33 and F34 with independent raters using consented audio | Private evaluation only, no automatic final grading |
 
