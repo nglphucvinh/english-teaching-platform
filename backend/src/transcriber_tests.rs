@@ -1,4 +1,5 @@
 use super::*;
+use axum::response::IntoResponse;
 
 impl Class {
     fn reviews(&self) -> String {
@@ -733,29 +734,46 @@ async fn pronunciation_checks_three_minutes_directly_and_keeps_recording_private
     assert!(!student.to_string().contains("comfortable"));
 }
 
+#[derive(Clone, Copy)]
+enum Coach {
+    Success,
+    Incomplete,
+    Transient,
+    RateLimited,
+    Partial,
+    Denied,
+}
+
 async fn mock_coach(
     counter: Arc<AtomicUsize>,
-    fail_first: bool,
+    scenario: Coach,
 ) -> (Provider, tokio::task::JoinHandle<()>) {
     let app=Router::new()
         .route("/v1/audio/transcriptions",post(||async {Json(json!({"text":"A little. I wear jeans."}))}))
         .route("/v1/chat/completions",post(move |Json(body):Json<Value>| async move {
         let schema=&body["response_format"]["json_schema"];
         if schema["name"]=="speaking_preview" {
-            return Json(json!({"choices":[{"finish_reason":"stop","message":{"content":suggestions().to_string()}}]}));
+            return Json(json!({"choices":[{"finish_reason":"stop","message":{"content":suggestions().to_string()}}]})).into_response();
         }
         assert_eq!(schema["schema"]["required"],json!(["feedback","fluency"]));
         let input=body["messages"][1]["content"].as_str().unwrap();
         let coaching: Value = serde_json::from_str(input).unwrap();
         match coaching["words_assessed"].as_u64().unwrap() {
-            112 => assert!(input.contains("comfortable") && input.contains("82.5")),
+            112 => {
+                assert!(input.contains("comfortable") && input.contains("82.5"));
+                if coaching["review_words"].as_array().unwrap().len()>1 {
+                    assert_eq!(coaching["review_words"].as_array().unwrap().len(),26);
+                    assert!(input.contains("awesome"));
+                }
+            },
             111 => {
                 assert_eq!(coaching["accuracy"], 82.7);
                 assert_eq!(coaching["review_words"], json!([]));
             },
             110 => {
                 assert_eq!(coaching["accuracy"], 82.9);
-                assert_eq!(coaching["review_words"].as_array().unwrap().len(), 5);
+                assert_eq!(coaching["review_words"].as_array().unwrap().len(), 24);
+                assert!(input.contains("family"));
                 assert!(!input.contains("comfortable") && !input.contains("awesome"));
             },
             _ => panic!("Unexpected word count"),
@@ -763,12 +781,24 @@ async fn mock_coach(
         for forbidden in ["start_ms","name.wav","student_id","questions","transcript","audio"] {
             assert!(!input.contains(forbidden));
         }
-        if counter.fetch_add(1,Ordering::SeqCst)==0 && fail_first {
-            return Json(json!({"choices":[{"finish_reason":"length"}]}));
+        let call=counter.fetch_add(1,Ordering::SeqCst);
+        match scenario {
+            Coach::Incomplete if call==0 => return Json(json!({"choices":[{"finish_reason":"length"}]})).into_response(),
+            Coach::Transient if call==0 => return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            Coach::Denied => return (axum::http::StatusCode::UNAUTHORIZED,"sensitive diagnostic").into_response(),
+            Coach::RateLimited => return (axum::http::StatusCode::TOO_MANY_REQUESTS,[("retry-after","0")],"sensitive diagnostic").into_response(),
+            _=>{}
         }
         let feedback = if input.contains("comfortable") {"Replay comfortable, then say it in a short sentence."} else {"Practise saying a short sentence clearly."};
-        let message=json!({"feedback":feedback,"fluency":"Practise pausing between phrases."});
-        Json(json!({"choices":[{"finish_reason":"stop","message":{"content":message.to_string()}}]}))
+        let mut message=json!({"feedback":feedback,"fluency":"Practise pausing between phrases."});
+        if matches!(scenario,Coach::Partial) {
+            if call<2 {
+                message["feedback"]=json!("Band 7.");
+            } else {
+                message["fluency"]=json!("New pacing advice.");
+            }
+        }
+        Json(json!({"choices":[{"finish_reason":"stop","message":{"content":message.to_string()}}]})).into_response()
     }));
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let provider = Provider::local_for(
@@ -784,7 +814,7 @@ async fn mock_coach(
 #[sqlx::test]
 async fn pronunciation_four_clips_and_feedback_retry_reuse_saved_evidence(pool: PgPool) {
     let calls = Arc::new(AtomicUsize::new(0));
-    let (provider, server) = mock_coach(calls.clone(), true).await;
+    let (provider, server) = mock_coach(calls.clone(), Coach::Incomplete).await;
     let gate = Arc::new(tokio::sync::Notify::new());
     let client = Client::with_pronunciation(
         &pool,
@@ -838,7 +868,7 @@ async fn pronunciation_four_clips_and_feedback_retry_reuse_saved_evidence(pool: 
 #[sqlx::test]
 async fn pronunciation_review_filters_feedback_persists_and_restores(pool: PgPool) {
     let calls = Arc::new(AtomicUsize::new(0));
-    let (provider, server) = mock_coach(calls.clone(), true).await;
+    let (provider, server) = mock_coach(calls.clone(), Coach::Incomplete).await;
     let gate = Arc::new(tokio::sync::Notify::new());
     let client = Client::with_pronunciation(
         &pool,
@@ -901,6 +931,122 @@ async fn pronunciation_review_filters_feedback_persists_and_restores(pool: PgPoo
 }
 
 #[sqlx::test]
+async fn pronunciation_retries_transient_failure_once(pool: PgPool) {
+    check_coach(pool, Coach::Transient).await;
+}
+#[sqlx::test]
+async fn pronunciation_reports_persistent_rate_limit(pool: PgPool) {
+    check_coach(pool, Coach::RateLimited).await;
+}
+#[sqlx::test]
+async fn pronunciation_does_not_retry_credentials(pool: PgPool) {
+    check_coach(pool, Coach::Denied).await;
+}
+#[sqlx::test]
+async fn pronunciation_retries_only_missing_feedback(pool: PgPool) {
+    check_coach(pool, Coach::Partial).await;
+}
+
+async fn check_coach(pool: PgPool, scenario: Coach) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (provider, server) = mock_coach(calls.clone(), scenario).await;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let client = Client::with_pronunciation(
+        &pool,
+        Some(provider),
+        crate::materials::Storage::new(Arc::new(object_store::memory::InMemory::new())),
+        None,
+        Some(crate::pronunciation::Provider::fake(1, gate.clone())),
+    );
+    let c = class_with_client(&pool, client).await;
+    let (review, _, _) = c.make_with_provider(false, "manual", "Groq").await;
+    let path = format!("{review}/pronunciation");
+    gate.notify_one();
+    let run = json!({"attempts":0,"start_ms":0,"end_ms":1000});
+    use tracing::instrument::WithSubscriber;
+    let output = tempfile::NamedTempFile::new().unwrap();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_env_filter("english_platform_backend::pronunciation::coaching=info")
+        .with_writer(output.reopen().unwrap())
+        .finish();
+    let data = c
+        .client
+        .call("POST", &path, &c.teacher, run, 200)
+        .with_subscriber(subscriber)
+        .await;
+    let logs = std::fs::read_to_string(output.path()).unwrap();
+    assert!(logs.contains("groq_pronunciation failed") && logs.contains("elapsed_ms="));
+    for private in [
+        "comfortable",
+        "Practise pausing",
+        "Band 7",
+        "sensitive diagnostic",
+        "name.wav",
+        "82.5",
+        "teacher@example.com",
+    ] {
+        assert!(!logs.contains(private));
+    }
+    let count = if matches!(scenario, Coach::Denied) {
+        1
+    } else {
+        2
+    };
+    assert_eq!(calls.load(Ordering::SeqCst), count);
+    assert!(!data.to_string().contains("sensitive diagnostic"));
+    let issue = &data["feedback_issue"];
+    if matches!(scenario, Coach::Transient) {
+        assert!(issue.is_null());
+        assert!(logs.contains("http_status=503") && logs.contains("retrying=true"));
+        assert!(logs.contains("groq_pronunciation succeeded") && logs.contains("attempt=2"));
+        assert!(data["suggestion"].is_string());
+    } else {
+        assert_eq!(issue["attempts"], count);
+        assert!(logs.contains(issue["reference"].as_str().unwrap()));
+        assert!(logs.contains(issue["code"].as_str().unwrap()));
+        assert_eq!(issue["reference"].as_str().unwrap().len(), 12);
+        assert_eq!(
+            issue["code"],
+            match scenario {
+                Coach::Denied => "authorization",
+                Coach::RateLimited => "rate_limit",
+                Coach::Partial => "invalid_pronunciation",
+                _ => unreachable!(),
+            }
+        );
+        assert!(data["suggestion"].is_null());
+    }
+    if matches!(scenario, Coach::Partial) {
+        assert_eq!(
+            data["fluency_suggestion"],
+            "Practise pausing between phrases."
+        );
+        let mut reopen = json!({"attempts":1,"start_ms":0,"end_ms":1000});
+        let cached = c
+            .client
+            .call("POST", &path, &c.teacher, reopen.clone(), 200)
+            .await;
+        assert_eq!(cached["fluency_suggestion"], data["fluency_suggestion"]);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        reopen["selection"] = json!({"revision":0,"excluded":[]});
+        let completed = c.client.call("POST", &path, &c.teacher, reopen, 200).await;
+        assert_eq!(completed["fluency_suggestion"], data["fluency_suggestion"]);
+        assert!(completed["suggestion"].is_string());
+        assert!(completed["feedback_issue"].is_null());
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+    }
+    server.abort();
+    assert_eq!(
+        sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
+}
+
+#[sqlx::test]
 async fn pronunciation_only_explicit_legacy_refresh_spends_more_quota(pool: PgPool) {
     let (c, gate) = pronunciation_class(&pool, 2).await;
     let (review, _, _) = c.audio_review(false).await;
@@ -939,7 +1085,7 @@ async fn pronunciation_only_explicit_legacy_refresh_spends_more_quota(pool: PgPo
 #[sqlx::test]
 async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
     use ielts_feedback::refinement::Refinement;
-    let (provider, server) = mock_coach(Arc::new(AtomicUsize::new(0)), false).await;
+    let (provider, server) = mock_coach(Arc::new(AtomicUsize::new(0)), Coach::Success).await;
     let gate = Arc::new(tokio::sync::Notify::new());
     let client = Client::with_pronunciation(
         &pool,
@@ -1075,9 +1221,20 @@ async fn pronunciation_browser_protects_pending_edits(pool: PgPool) {
     run_classroom(pool, "edit").await;
 }
 
+#[sqlx::test]
+#[ignore = "requires trunk build, Chrome and the pilot's Playwright installation"]
+async fn pronunciation_browser_keeps_partial_feedback(pool: PgPool) {
+    run_classroom(pool, "partial").await;
+}
+
 async fn run_classroom(pool: PgPool, mode: &str) {
     // One 180-second clip fits. The next check must offer the local fallback.
-    let (provider, coach) = mock_coach(Arc::new(AtomicUsize::new(0)), false).await;
+    let scenario = if mode == "partial" {
+        Coach::Partial
+    } else {
+        Coach::Success
+    };
+    let (provider, coach) = mock_coach(Arc::new(AtomicUsize::new(0)), scenario).await;
     let gate = Arc::new(tokio::sync::Notify::new());
     let client = Client::with_pronunciation(
         &pool,

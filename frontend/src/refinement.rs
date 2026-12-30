@@ -18,13 +18,18 @@ impl Controls {
         self.alternatives.set(Default::default());
     }
 
-    pub fn receive(self, pronunciation: &str, flow: Option<&str>, automatic: bool) -> String {
+    pub fn receive(
+        self,
+        pronunciation: Option<&str>,
+        flow: Option<&str>,
+        automatic: bool,
+    ) -> String {
         if !self.enabled || !self.editable.get_untracked() {
             return String::new();
         }
         let mut history = self.history.get_untracked();
         let mut comments = self.criteria.get_untracked();
-        let mut alternatives: [Option<String>; 4] = Default::default();
+        let mut alternatives = self.alternatives.get_untracked();
         let mut updated = Vec::new();
         for i in TARGETS {
             let next = if i == FLUENCY {
@@ -35,8 +40,12 @@ impl Controls {
                     .as_ref()
                     .map_or_else(|| pace.to_owned(), |h| h.with_coherence(pace))
             } else {
-                pronunciation.to_owned()
+                let Some(note) = pronunciation else {
+                    continue;
+                };
+                note.to_owned()
             };
+            alternatives[i] = None;
             if next.is_empty() || next == comments[i] || next.chars().count() > 2000 {
                 continue;
             }

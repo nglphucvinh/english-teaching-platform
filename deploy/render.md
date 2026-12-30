@@ -113,7 +113,7 @@ Use these two settings on the API service. Keep the repository root and native R
 | Build Command | `bash deploy/render-speech.sh install && cargo build --locked --release -p english-platform-backend` |
 | Start Command | `bash deploy/render-speech.sh start` |
 
-1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. For Step 23B.1d.1, deploy the backend through [migration 0033](../backend/migrations/0033_pronunciation_fluency.sql) before deploying the updated static site.
+1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. For Step 23B.1d.3, deploy the backend through [migration 0034](../backend/migrations/0034_pronunciation_review.sql) before deploying the updated static site.
 2. Look for `Speech runtime OK` in **both** build and startup logs. The [installer](render-speech.sh) uses [hash-locked Linux wheels](render-speech-requirements.txt) and sets `SPEECH_PYTHON` and `SPEECH_FFMPEG` automatically. The [offline check](check-speech.py) extracts exactly 32,000 PCM bytes with FFmpeg and creates the real SDK recognizer and push stream. It uses no key and sends no audio. An installation failure stops the build. A failed startup check disables Azure for that process and starts the API with its other services available.
 3. Check [API health](#check-a-staging-deployment), the Groq preview and manual editing. Deploy the static site. Use synthetic audio with Azure disabled or over budget to verify that **Check pauses with Praat** loads `/pronunciation/worker.js` and `/pronunciation/praat/dist/praat.wasm` from the site origin. Verify playback after a blocked worker download.
 4. Keep `SPEAKING_PROVIDER=groq`. Load the synthetic recording, select 1–180 seconds and verify that **Check with Azure** sends one check directly. Check accuracy, fluency and the Groq practice note. Reopen the same interval and verify no further Azure usage. Try a fourth distinct clip within budget. Confirm that a failed or quota-limited check offers Praat again. Local and staging budgets are independent and Azure counts both. Compare [Azure Monitor readings](../docs/azure-pronunciation.md#integrated-f0-test) before and after two-role checks. Verify private visibility, stale requests and release. Monitor memory and cold starts.
@@ -121,9 +121,31 @@ Use these two settings on the API service. Keep the repository root and native R
 
 For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verify [both automatic updates](../docs/azure-pronunciation.md#automatic-ielts-feedback-refinement), undo one and edit the other. Save, reload and check a different interval. Both teacher choices should remain in place with optional replacements. Confirm that opening the saved interval does not change the draft or Azure usage. Return feedback and check the student copy for reviewed comments only.
 
+### Verify pronunciation word review
+
+1. Use a private Groq preview with synthetic speech. Select **Review words before sending examples to Groq** and run **Check with Azure**. Verify that the initial comments stay in place until the teacher requests coaching.
+2. For a result with more than 12 candidates, replay the last page. Exclude words on different pages and restore one. Check the totals and choose **Generate Groq feedback**. Review the suggested comments and protected teacher edits.
+3. Reopen the same interval, confirm the choices persisted, change one and choose **Update Groq feedback**. Compare Azure usage before and after. Only the original check should consume Azure seconds. Return feedback and confirm the student sees the reviewed comments without the private evidence or exclusions.
+4. If an older truncated result is available, check the quota notice. **Recheck with Azure for all words** sends audio again, replaces the old result on success and waits for review. Keep this separate from the saved-clip usage comparison.
+
+### Diagnose Groq pronunciation feedback
+
+Search **etp-api-staging → Logs** for `groq_pronunciation` or the teacher’s 12-character reference. The same reference appears in the browser console on a final failure. The static site runs the interface in the browser, so the Render frontend build log will not contain those warnings. A successful HTTP response can still carry a [feedback issue](../docs/azure-pronunciation.md#if-groq-feedback-is-missing) when word choices were saved.
+
+With `RUST_LOG` unset, the API enables these diagnostics by default. If the service sets an explicit filter, include `english_platform_backend::pronunciation::coaching=info` alongside the existing directives. Each attempt records the reference, attempt number and elapsed milliseconds. Failures add the category, retry decision and provider HTTP status when applicable. Keep student data, provider responses, credentials and request bodies out of support reports.
+
+| Log code | What to check |
+| --- | --- |
+| `busy`, `in_progress` | A local slot or the clip is busy. Reopen the saved assessment before trying again. |
+| `timeout`, `network`, `provider_unavailable`, `rate_limit` | Look for a second attempt with the same reference. Check provider availability or usage limits if failures persist. |
+| `authorization`, `request_rejected`, `too_large` | Check provider credentials and request limits. The app never silently drops included examples to fit a request. |
+| `incomplete`, `invalid_response`, `invalid_pronunciation`, `invalid_fluency`, `invalid_both` | The response stopped early, could not be parsed or failed the feedback checks. Check which comment was saved before retrying. |
+
+The API allows 30 seconds per Groq call and at most one automatic retry for transport failures, HTTP 408, 429, 500, 502–504, malformed replies or invalid comments. A provider retry delay over five seconds or an unreadable delay leaves the retry to the teacher. Before a second call, the API rechecks access, the selected revision and the active generation claim. Repeated failures leave the teacher’s existing draft available for review.
+
 ### Speech runtime reliability
 
-Step 23B.1d.2 changes only the offline checks. Keep the existing build and start commands, provider settings and Azure credentials. This fix requires only an API deployment. Both [staging services](#staging-results-for-pr-75) now run PR #75.
+Step 23B.1d.2 changes only the offline checks. Keep the existing build and start commands, provider settings and Azure credentials. This fix requires only an API deployment. The [PR #75 deployment](#staging-results-for-pr-75) restored Azure on staging.
 
 1. Find `Speech runtime OK` **after** `Running 'bash deploy/render-speech.sh start'`. The earlier build message and a healthy `/api/health` response alone cannot confirm the speech runtime.
 2. Each FFmpeg check (version and synthetic clip decode) has 15 seconds per attempt. A timeout allows one immediate retry of that operation. A retry followed by `Speech runtime OK` needs no intervention. The entire check has a 70-second deadline and two seconds for termination. The API starts after the check, so a slow check can delay port detection.
@@ -204,6 +226,15 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 ### Optional speaking provider
 
 After deploying the API through migration 0029, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
+
+### Staging results for PR 78
+
+[PR #78](https://github.com/nglphucvinh/english-teaching-platform/pull/78) merged Step 23B.1d.3 into `main` at [`18fdbd3`](https://github.com/nglphucvinh/english-teaching-platform/commit/18fdbd37961fb8f80fed4409f18925e9d4897d58) on 30 December 2026. [Main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/52704958727) passed. Render reported the [API](https://dashboard.render.com/web/srv-dckv5c29lscs73alta20/deploys/dep-dcqbgdrrjlhs73fqr0m0) live at 07:55:18 UTC and the [static site](https://dashboard.render.com/static/srv-dckvcq2fngtc739hep90/deploys/dep-dcqbiin40ujc73afei00) live at 07:59:15 UTC on that commit.
+
+- **Speech runtime** — Build and startup logged `Speech runtime OK` at 07:52:48 and 07:55:16 UTC. Both offline checks produced 32,000 PCM bytes with Python 3.11.2, Speech SDK 1.53.2 and FFmpeg 5.1.9.
+- **Public site** — After the frontend deploy, the [homepage](https://etp-web-staging.onrender.com/) and a fresh index served `english-platform-frontend-547c3e5dd23e63fd_bg.wasm`. It contained the review-first option, **Update Groq feedback** and the older-clip recheck action. The previous 12-example limit message was absent.
+- **Health** — The [direct API](https://etp-api-staging.onrender.com/api/health) and [web proxy](https://etp-web-staging.onrender.com/api/health) both returned HTTP 200 with healthy application and database status.
+- **Open checks** — Independently confirm migration history through 0034. Run the [teacher and student checks](#verify-pronunciation-word-review) with synthetic speech and verify Praat fallback before tutor validation.
 
 ### Staging results for PR 75
 
