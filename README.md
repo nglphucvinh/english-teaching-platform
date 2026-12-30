@@ -18,13 +18,13 @@ Rust web platform for an IELTS tutor and adult students. Optional pronunciation 
 
 [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the [local comparison](tools/pronunciation/README.md) of OpenPronounce, Whisper Phoneme CTC and Praat. [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged the [Step 23B.1b public Static Space pilot](tools/pronunciation/PILOT.md), which uses Praat WebAssembly to detect pauses in browser-generated tones. [Try Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) in a browser without signing in. Docker remains a separate fallback for the pilot.
 
-[Step 23B.1d.2 is on Render staging](deploy/render.md#staging-results-for-pr-75). After the [startup fix](deploy/render.md#speech-runtime-reliability), the owner confirmed that Groq [automatically updates IELTS Speaking feedback](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) after an Azure assessment. Groq also transcribes recordings and drafts initial feedback. Azure is the primary pronunciation check when configured. Teachers load the recording, select 1–180 seconds of learner speech and choose **Check with Azure** to send that clip directly. Teachers can replay lower-scoring words, edit Groq practice notes and reopen saved assessments without additional Azure usage. Local Praat pause checks are the fallback. See the [Render build and startup commands](deploy/render.md#optional-step-23b1c-pronunciation-checks) to prepare the SDK and verify FFmpeg.
+[Step 23B.1d.3 is on Render staging](deploy/render.md#staging-results-for-pr-78). Teachers can [review every flagged word](docs/azure-pronunciation.md#review-recognition-errors-before-sharing) and exclude recognition errors from Groq feedback. Automatic coaching remains the default. Teachers can also review the words first. Azure checks only the selected clip, and Praat provides local pause timing when Azure is unavailable. See the [Render build and startup commands](deploy/render.md#optional-step-23b1c-pronunciation-checks).
 
 ## Staging and production deployment
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #73 deployment record](deploy/render.md#staging-results-for-pr-73) for the latest staging confirmation and remaining checks. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #78 deployment record](deploy/render.md#staging-results-for-pr-78) for the latest staging confirmation and remaining checks. Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -383,7 +383,7 @@ Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignmen
 
 ## Speaking Transcriber
 
-**[Step 23B.1d.2 is on staging](deploy/render.md#staging-results-for-pr-75).** As a teacher, open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. You can also open **Courses → your course → Speaking**. New teacher uploads support private previews when a provider is configured. Manual review remains available.
+**[Step 23B.1d.3 is on staging](deploy/render.md#staging-results-for-pr-78).** As a teacher, open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. You can also open **Courses → your course → Speaking**. New teacher uploads support private previews when a provider is configured. Manual review remains available.
 
 1. Choose **New speaking review**, an enrolled student, a title and Part 1, 2, 3 or Full mock. Enter up to 30 questions or cues, one per line. Upload the recording and check the selected student. The student and exercise are fixed on save.
 2. With Groq configured, **Groq · Private preview** is selected by default. New reviews rely on the platform agreement for audio processing. Choose **Save private preview**. Processing starts immediately. You can leave and reopen the review.
@@ -391,7 +391,11 @@ Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignmen
 4. Optionally enter all four scores in the [Speaking rubric](#how-practice-estimates-work) and approve a practice estimate. For a short sample, give feedback alone. Choose separately whether to share the transcript. The teacher sets all scores.
 5. Wait for **Last saved** and confirm you checked the generated draft against the recording. Edits or a reload require a fresh check. **Preview feedback** shows the student copy. **Return feedback** is final, clears private drafts and leaves course grades unchanged. The student can replay the recording and read the reviewed feedback under **Speaking**.
 
-For an optional [pronunciation assessment](docs/azure-pronunciation.md#detailed-assessment), open a private review, choose **Load recording** and expand **Pronunciation · Private listening checks**. Select 1–180 seconds and choose **Check with Azure**. In manual reviews, choose **Add to Pronunciation** to append the practice note. In the [Step 23B.1d.1 workflow](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement), review automatically updated Groq comments under **IELTS Speaking feedback**. Teacher edits are preserved and each automatic update can be undone. Use **View saved assessment** to reopen the same clip without another Azure charge.
+For a [pronunciation assessment](docs/azure-pronunciation.md#detailed-assessment), choose **Load recording** and expand **Pronunciation · Private listening checks**. Select 1–180 seconds of learner speech. To check recognition before coaching, tick **Review words before sending examples to Groq** before choosing **Check with Azure**. Otherwise, eligible Groq reviews update untouched comments automatically.
+
+Use **Next** and **Previous** to replay 12 words per page. Choose **Exclude** on a misheard occurrence or **Restore** to undo that choice. **Generate Groq feedback** or **Update Groq feedback** saves the choices across all pages. Without Groq, use **Save word choices**. Check the [updated comments](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) under **IELTS Speaking feedback**. In manual reviews, edit the practice note and choose **Add to Pronunciation**.
+
+**View saved assessment** and feedback updates use no additional Azure quota. If an [older assessment](docs/azure-pronunciation.md#review-recognition-errors-before-sharing) only saved 12 examples, **Recheck with Azure for all words** uses the displayed quota and replaces that assessment and its exclusions on success.
 
 Older pending requests still wait for the student's response. Changing the workflow does not automatically send old recordings.
 
@@ -401,7 +405,7 @@ For older [Step 23A reviews](deploy/render.md#staging-results-for-pr-51), permis
 
 ### Transcriber API and deployment
 
-Deploy all API replicas through [migration 0033](backend/migrations/0033_pronunciation_fluency.sql) before the Step 23B.1d.1 frontend. The [pronunciation endpoints and runtime](docs/azure-pronunciation.md#api-and-privacy) are independent of the [preview provider](backend/migrations/0029_speaking_provider.sql). This includes [teacher reviews](backend/migrations/0027_speaking_reviews.sql) and [preview jobs](backend/migrations/0028_speaking_previews.sql). Configure secrets on the backend only. For Render, select the API service and open **Environment**.
+Deploy all API replicas through [migration 0034](backend/migrations/0034_pronunciation_review.sql) before the Step 23B.1d.3 frontend. The [pronunciation endpoints and runtime](docs/azure-pronunciation.md#api-and-privacy) are independent of the [preview provider](backend/migrations/0029_speaking_provider.sql). This includes [teacher reviews](backend/migrations/0027_speaking_reviews.sql) and [preview jobs](backend/migrations/0028_speaking_previews.sql). Configure secrets on the backend only. For Render, select the API service and open **Environment**.
 
 | Backend setting | Purpose |
 | --- | --- |
@@ -424,7 +428,7 @@ All routes require bearer authentication under `/api/courses/{course}`.
 | --- | --- |
 | `POST /assignment-files?speaking=true` | Stage a teacher recording using the private upload headers and a unique retry key. |
 | `POST /transcriber` | Save `file_id`, `student_id`, `title`, `part` (string 1, 2, 3 or mock) and `questions`. Echo the advertised `speech_provider` (`Groq` or `OpenAI`). Use `ai_mode` of `private` or `manual`. Reuse the file ID for retries. |
-| `POST /transcriber/{id}/pronunciation` | Check a learner clip with `start_ms`, `end_ms` and the current `attempts` count. The clip must span 1,000–180,000 ms. |
+| `POST /transcriber/{id}/pronunciation` | Check a learner clip with `start_ms`, `end_ms` and the current `attempts` count. The clip must span 1,000–180,000 ms. See [saved word choices and feedback requests](docs/azure-pronunciation.md#api-and-privacy). |
 | `GET /transcriber` and `GET /transcriber/{id}` | List or open accessible reviews. Students see their own requests and returned results only. |
 | `PUT /transcriber/{id}/consent` | Send `allow`, `speech_provider` and the consent `version`. Combined permission requires `feedback: true`. |
 | `POST /transcriber/{id}/preview` | Send the current `generation` and `retry` (true to retry, false to continue manually). |

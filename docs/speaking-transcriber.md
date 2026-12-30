@@ -1,6 +1,6 @@
 # Speaking transcriber for teachers
 
-**Step 23B.1d.2 · [Deployed to Render staging](../deploy/render.md#staging-results-for-pr-75) · 29 December 2026.** Teachers can review a recording against an IELTS exercise, edit feedback and optionally share a teacher-scored practice estimate. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**Step 23B.1d.3 · [Deployed to Render staging](../deploy/render.md#staging-results-for-pr-78) · 30 December 2026.** Teachers can review a recording against an IELTS exercise, edit feedback and optionally share a teacher-scored practice estimate. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Current teacher workflow
 
@@ -10,6 +10,8 @@ Sign in as a teacher and use either route.
 - **Courses → your course → Speaking** — Open the transcriber directly in the course.
 
 Choose **Open review** to continue an existing review. For a new recording, choose **New speaking review**, select one learner, upload the audio and enter the exercise. **Save private preview** starts processing immediately under the existing platform agreement. Teachers can also choose manual review.
+
+For optional pronunciation coaching, choose **Load recording** and open **Pronunciation · Private listening checks**. Select the learner’s answer. Tick **Review words before sending examples to Groq** if you want to listen first, then choose **Check with Azure**. The [word review guide](azure-pronunciation.md#review-recognition-errors-before-sharing) covers paging, exclusions, saved clips and older results.
 
 The backend prefers Groq when configured and supports explicit OpenAI selection. Previews stay tied to the named provider. Older [Step 23A](../deploy/render.md#staging-results-for-pr-51) transcription permissions do not cover feedback. [Speaking homework](../README.md#speaking-homework) remains separate.
 
@@ -53,6 +55,7 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | [23B.1d · Detailed pronunciation assessment and AI-assisted feedback](azure-pronunciation.md#detailed-assessment) | Review clip scores, timed examples, sound evidence and a Groq practice note. | [Deployed in PR #73](../deploy/render.md#staging-results-for-pr-73). Reuse saved intervals without a three-check cap. |
 | [23B.1d.1 · Automatic IELTS feedback refinement](azure-pronunciation.md#automatic-ielts-feedback-refinement) | Update untouched Groq pronunciation and pacing advice after checking a clip. Offer replacements for teacher edits and per-comment undo. | [PR #74 API and frontend deployed](../deploy/render.md#staging-results-for-pr-74). The owner confirmed automatic Groq feedback on staging after PR #75. |
 | [23B.1d.2 · Speech runtime reliability](../deploy/render.md#speech-runtime-reliability) | Allow one retry when an offline FFmpeg check times out. | [PR #75 deployed](../deploy/render.md#staging-results-for-pr-75). The owner confirmed Azure pronunciation works. |
+| [23B.1d.3 · Teacher review of pronunciation examples](azure-pronunciation.md#review-recognition-errors-before-sharing) | Review every page and exclude or restore misheard words before updating Groq feedback. | [PR #78 deployed](../deploy/render.md#staging-results-for-pr-78). Saved exclusions apply to one occurrence in one clip. |
 | [23B.1e · Tutor validation](../BRD.md#speaking-transcriber-sequence) | Compare suggestions with tutor judgments. | Evaluate false alarms, missed issues, cost and teacher time. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 
@@ -66,7 +69,7 @@ The synthetic comparison located both extended pauses. OpenPronounce missed the 
 
 In a private review, open **Pronunciation · Private listening checks** and play a learner-only selection. [Azure](azure-pronunciation.md) can suggest words to replay. Select 1–180 seconds and choose **Check with Azure** to send the clip directly. **Check pauses with Praat** analyzes the selected audio in the teacher’s browser. In manual reviews, check the [detailed results](azure-pronunciation.md#detailed-assessment), edit the suggested note and use **Add to Pronunciation** to save it in the existing draft. The teacher controls all scores and release. Classroom audio never goes to the public Space.
 
-In Step 23B.1d.1, new checks [refine eligible comments automatically](azure-pronunciation.md#automatic-ielts-feedback-refinement). Review changes under **IELTS Speaking feedback**. Manual reviews still use **Add to Pronunciation**.
+Groq [refines eligible comments automatically](azure-pronunciation.md#automatic-ielts-feedback-refinement) unless you choose to review the words first. If Azure heard “awesome” during a hesitation, choose **Exclude** on that row. Choose **Generate Groq feedback** for the first request or **Update Groq feedback** for revised advice. Check **IELTS Speaking feedback** and correct the transcript separately if needed.
 
 ## Implementation and remaining safeguards
 

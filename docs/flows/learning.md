@@ -142,29 +142,34 @@ flowchart TD
 
 ## 12 · Reviewing a recording from class
 
-[Step 23B on staging](../../deploy/render.md#staging-results-for-pr-52) keeps [Speaking Transcriber](../../README.md#speaking-transcriber) drafts private. New reviews use the provider named in the permission request. Earlier transcription-only permissions remain limited to the original provider and purpose.
+The [Speaking Transcriber](../../README.md#speaking-transcriber) keeps teacher drafts private. New teacher uploads use the platform agreement. Older pending requests still require student approval for the named provider and purpose. Withdrawal or a switch to manual work discards pending responses. [PR #78 on staging](../../deploy/render.md#staging-results-for-pr-78) adds [word review](../azure-pronunciation.md#review-recognition-errors-before-sharing) before or after Groq coaching.
 
 ```mermaid
 flowchart TD
-    A["Select student and exercise, check recording and confirm storage permission"] --> B{"How should the review start?"}
-    B -->|AI with prior permission| C["Confirm authorization and save private preview"]
-    B -->|Ask first| D["Share the recording and questions with the selected student"]
-    B -->|Manual or no key| M["Teacher transcribes and writes feedback"]
-    D --> E{"Student allows transcription and feedback?"}
-    E -->|Waiting| W["Wait or continue manually"]
-    W -->|Continue manually| M
-    E -->|Yes| F["Provider transcribes answers and drafts notes, four comments and a practice goal"]
-    C --> F
-    F -->|Failed or withdrawn| R{"Retry permitted and requested?"}
-    R -->|Yes| F
-    R -->|Continue manually| M
-    F -->|Ready| G["Listen for pace and pronunciation, edit and confirm the draft was checked"]
+    A["Choose the student, exercise and recording"] --> B{"How should the review start?"}
+    B -->|Private AI preview| C["Transcribe answers and draft feedback"]
+    B -->|Manual| M["Teacher writes the transcript and feedback"]
+    C -->|Failed| R{"Retry the preview?"}
+    R -->|Yes| C
+    R -->|No| M
+    C -->|Ready| D{"Check pronunciation?"}
+    M --> D
+    D -->|Skip| G
+    D -->|New clip| E["Select learner speech and choose whether to review before Groq coaching"]
+    E --> F["Check with Azure"]
+    F -->|Unavailable or failed| P["Check pauses locally with Praat or listen manually"]
+    P --> G
+    F -->|Ready| H["Replay words across pages and exclude or restore individual occurrences"]
+    D -->|Saved clip| H
+    H -->|Groq| N["Generate or update feedback if needed"]
+    H -->|Without Groq| O["Save any changes to word choices"]
+    N --> G["Check the transcript and feedback against the recording"]
+    O --> G
     G --> I{"Enough evidence for all four scores?"}
-    M --> I
     I -->|Yes| J["Teacher enters scores and approves estimate"]
     J --> K["Choose whether to share corrected transcripts"]
     I -->|No| K
     K --> L["Preview and return feedback to the selected student"]
 ```
 
-**Check** Withdrawal or a switch to manual work discards pending responses. Returning feedback clears drafts and leaves course points unchanged.
+**Check** Groq coaching runs automatically for eligible clips unless the teacher chooses to review the words first. Reopening a saved clip and updating feedback use no Azure seconds. An explicit recheck of an older truncated assessment consumes quota. Returning feedback clears private drafts, word choices and saved assessments. Course points stay unchanged.

@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · Reading and Writing practice shipped in [PR #50](deploy/render.md#staging-results-for-pr-50). The Speaking Transcriber and private feedback previews are on staging through [PR #51](deploy/render.md#staging-results-for-pr-51) and [PR #52](deploy/render.md#staging-results-for-pr-52). [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the local benchmark. [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged [Step 23B.1b](#step-23b1b--public-static-space-pilot). [PR #72](https://github.com/nglphucvinh/english-teaching-platform/pull/72) merged the initial pronunciation checks. [Step 23B.1d](#step-23b1d--detailed-pronunciation-assessment-and-ai-assisted-feedback) is on Render staging. [PR #75](deploy/render.md#staging-results-for-pr-75) restored Azure pronunciation on staging. The owner confirmed automatic Groq feedback after Azure assessment. Verify Praat fallback before tutor validation and Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50) and the [Speaking Transcriber through Step 23B.1d.3](deploy/render.md#staging-results-for-pr-78) are on Render staging. Next, [verify pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -331,8 +331,8 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Show clip accuracy, fluency when available, assessed words and the count of review candidates. Distinguish Azure flags from low scores and provide timestamped playback with phoneme evidence when available.
 - [x] Remove the per-recording cap. Keep the shared monthly budget and one Azure dispatch at a time. Reuse private results for the same recording and exact interval. Clear results at release.
 - [x] Use Groq for optional practice suggestions from the measurements. Keep evidence available if Groq fails. Allow a text-only retry without another Azure call.
-- [x] Let the teacher hide examples, edit or dismiss a note and append it to Pronunciation. Keep existing comments, teacher scores and explicit release.
-- [ ] Verify staging migration history through 0032 and check the live Azure result and Groq note with a three-minute synthetic clip.
+- [x] Let the teacher edit or dismiss a note and append it to Pronunciation. [PR #78](deploy/render.md#staging-results-for-pr-78) replaced temporary hiding with saved exclusions. Keep existing comments, teacher scores and explicit release.
+- [ ] Check the live Azure result and Groq note on staging with a three-minute synthetic clip.
 - [ ] Compare Azure usage before and after reopening the saved interval. Check mobile layout and latency on staging.
 
 #### Step 23B.1d.1 — Automatic IELTS feedback refinement after pronunciation assessment
@@ -348,7 +348,7 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Verify the [PR #74 API deployment](deploy/render.md#staging-results-for-pr-74) and both health endpoints. The startup timeout was resolved in PR #75.
 - [x] Confirm the frontend and API both served `c0a91a4` after PR #74. Verify the refinement message in the public WebAssembly bundle and recheck both health endpoints.
 - [x] Confirm that Groq automatically updates IELTS Speaking feedback after an Azure pronunciation assessment. The owner verified this on [Render staging after PR #75](deploy/render.md#staging-results-for-pr-75).
-- [ ] Confirm migration 0033 independently. Use synthetic speech to check each criterion, teacher edits, undo and saved clips. Confirm the released student view contains only reviewed comments.
+- [ ] Use synthetic speech on staging to check each criterion, teacher edits, undo and saved clips. Confirm the released student view contains only reviewed comments.
 
 #### Step 23B.1d.2 — Speech runtime reliability
 
@@ -360,6 +360,19 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Deploy the fix and confirm `Speech runtime OK` during build, startup and a subsequent startup. Verify both services run `7c0690e` and both health endpoints return HTTP 200.
 - [x] Confirm live Azure pronunciation works on staging. The owner verified it after deployment.
 - [ ] Verify local Praat fallback on staging before tutor validation.
+
+#### Step 23B.1d.3 — Teacher review of pronunciation examples
+
+[Teacher workflow](docs/azure-pronunciation.md#review-recognition-errors-before-sharing) · [Staging results](deploy/render.md#staging-results-for-pr-78) · [Project memory](PROJECT_STATUS.md#step-23b1d3-teacher-review-of-pronunciation-examples)
+
+- [x] Merge [PR #78](https://github.com/nglphucvinh/english-teaching-platform/pull/78) at `18fdbd3` on 30 December 2026. Confirm [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/52704958727) passed.
+- [x] Keep every replay candidate in playback order. Show 12 per page, preserve selections across pages and support **Exclude** and **Restore** per occurrence.
+- [x] Keep automatic Groq feedback as the default. Offer review before generation and filter excluded occurrences before selecting up to five examples. Preserve teacher edits and original Azure measurements.
+- [x] Save exclusions privately per interval with [migration 0034](backend/migrations/0034_pronunciation_review.sql). Reject stale choices, clear outdated suggestions and keep feedback retries independent of Azure. Show quota use before rechecking an older truncated result.
+- [x] Verify locally with simulated providers, including 26 candidates over three pages, a 375 px viewport, repeated words, failed coaching, reopening and teacher edits.
+- [x] Confirm both Render services live at `18fdbd3`, both offline speech checks, both health endpoints and the new controls in the deployed WebAssembly bundle.
+- [ ] Independently confirm that migrations 0030–0034 succeeded on Neon staging. The last independent check covered [0029](deploy/render.md#staging-results-for-pr-52).
+- [ ] Run the [staging word review checks](deploy/render.md#verify-pronunciation-word-review) with synthetic audio. Check saved choices, Groq regeneration, Azure usage, teacher edits and student visibility.
 
 **Follow-up phases**
 

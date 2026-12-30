@@ -1,12 +1,12 @@
 # Azure Pronunciation Assessment for the Speaking Transcriber
 
-**Step 23B.1d.2 · [Deployed to Render staging](../deploy/render.md#staging-results-for-pr-75) · 29 December 2026.** After the [startup fix](../deploy/render.md#speech-runtime-reliability), the owner confirmed that Groq automatically updates [IELTS Speaking feedback](#automatic-ielts-feedback-refinement) after an Azure pronunciation assessment. Azure is the primary pronunciation check when configured. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
+**Step 23B.1d.3 · [Deployed to Render staging](../deploy/render.md#staging-results-for-pr-78) · 30 December 2026.** Teachers can [review every replay candidate](#review-recognition-errors-before-sharing) before or after Groq drafts coaching. Azure provides the pronunciation assessment. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
 
 ## Teacher workflow
 
 1. [Open the transcriber](speaking-transcriber.md#current-teacher-workflow) and choose an existing private review or **New speaking review**. For a new AI draft, choose **Save private preview**. Groq transcribes and drafts feedback. OpenAI stays selectable. Azure never runs automatically.
 2. Choose **Load recording** and expand **Pronunciation · Private listening checks**. Select 1–180 seconds (up to 3 minutes) using the time fields or playback position. Listen first to exclude other speakers. The panel explains when the recording or selection is missing.
-3. Choose **Check with Azure**. The platform agreement covers processing. This action sends only the selected audio, with no student request or confirmation dialog. The private recording and questions stay hidden from the learner until release. Click a suggested word to replay it in context. Listen before writing any comment.
+3. To delay Groq coaching, tick **Review words before sending examples to Groq**. Choose **Check with Azure**. The platform agreement covers processing. This action sends only the selected audio, with no student request or confirmation dialog. The private recording and questions stay hidden from the learner until release. Click a suggested word to replay it in context. Listen before writing any comment.
 4. When Azure is unavailable, a check fails or the quota is exhausted, the fallback appears. Choose **Check pauses with Praat** or listen manually. Praat runs in a browser worker using the same [pause detector](../tools/pronunciation/static/src/analysis.js) as Pause Lab. It loads about 25 MB on first use, decodes recordings up to 20 minutes locally and marks internal quiet intervals of at least 0.25 seconds. Unsupported codecs, silence or worker failures leave playback and editing available. No classroom recording goes to Hugging Face or Docker.
 
 For “What kind of clothes do you usually wear?”, the question belongs in the existing exercise and feedback workflow. Send Azure only the selected learner audio. A spontaneous answer has many valid wordings. Use **unscripted** assessment with an empty reference. Never use the exercise questions, a model answer or an unverified Whisper transcript as a script. Reserve scripted mode for a separate read-aloud exercise with an exact passage.
@@ -24,7 +24,7 @@ The [worker](../backend/src/azure_speech.py) summarizes final utterances from [A
 | Words assessed | Number of word occurrences with an Azure accuracy score |
 | Worth replaying | Count of occurrences explicitly flagged `Mispronunciation` or scoring below 75. An occurrence meeting both conditions counts once. |
 
-The **75** threshold is a provisional practice prompt for tutor validation. New checks keep every replay candidate in playback order, with the lowest-scored phoneme when available. Use **Next** and **Previous** to review 12 at a time. Listen for recognition errors before writing feedback. A result with zero candidates still shows the summary. A missing score for every word is an assessment failure.
+The **75** threshold is a provisional practice prompt for tutor validation. New checks keep every replay candidate in playback order, with the lowest-scored phoneme when available. Use **Next** and **Previous** to review 12 at a time. For 26 candidates the pages show 1–12, 13–24 and 25–26. The included and excluded counts cover all pages. Listen for recognition errors before writing feedback. A result with zero candidates still shows the summary. A missing score for every word is an assessment failure.
 
 ### Review recognition errors before sharing
 
@@ -45,7 +45,7 @@ Select **Saved clips** and **View saved assessment** to reopen an exact interval
 
 ## Automatic IELTS feedback refinement
 
-**Step 23B.1d.1 · Deployed in PR #74. Automatic refinement requires a successful Azure check.** Open a private Groq preview, load the recording, select the learner’s answer and choose **Check with Azure**. Keep the editor open until the check finishes. Review the status message and scroll to **IELTS Speaking feedback**.
+**Automatic refinement requires a successful Azure check.** Leave the review-first option unchecked for the [automatic workflow introduced in PR #74](../deploy/render.md#staging-results-for-pr-74). Open a private Groq preview, load the recording, select the learner’s answer and choose **Check with Azure**. Keep the editor open until the check finishes. Review the status message and scroll to **IELTS Speaking feedback**.
 
 | Criterion | What changes in an untouched Groq draft |
 | --- | --- |
@@ -137,7 +137,7 @@ Read `pronunciation.attempts` from the teacher review. Send the selected times i
 
 | Action | Method and path | JSON body | Success |
 | --- | --- | --- | --- |
-| Teacher checks the clip | `POST /api/courses/{course}/transcriber/{id}/pronunciation` | `{"start_ms":1200,"end_ms":181200,"attempts":0}` | HTTP 200 with `cached`, `evidence` and optional `suggestion` and `fluency_suggestion` |
+| Teacher checks the clip | `POST /api/courses/{course}/transcriber/{id}/pronunciation` | `{"start_ms":1200,"end_ms":181200,"attempts":0}` | HTTP 200 with `cached`, `evidence`, `revision`, `excluded` and optional `suggestion` and `fluency_suggestion` |
 
 - [Axum](../backend/src/pronunciation.rs) checks the clip length, active users, teacher ownership, enrollment, attempt count and unreleased review. It rechecks access before dispatch and before returning cues. Release clears the interval and invalidates late responses.
 - FFmpeg reads a temporary file and extracts [16 kHz mono signed 16-bit PCM](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-use-audio-input-streams) from WAV, MP3, M4A or WebM. Invalid lengths and digital silence fail before dispatch. Only that PCM goes to the [Python worker](../backend/src/azure_speech.py). It uses [continuous recognition](https://learn.microsoft.com/en-us/python/api/azure-cognitiveservices-speech/azure.cognitiveservices.speech.speechrecognizer?view=azure-python) for unscripted `en-US` with phoneme detail and prosody disabled.
