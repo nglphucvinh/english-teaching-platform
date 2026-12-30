@@ -1000,19 +1000,33 @@ async fn check_coach(pool: PgPool, scenario: Coach) {
     gate.notify_one();
     let run = json!({"attempts":0,"start_ms":0,"end_ms":1000});
     use tracing::instrument::WithSubscriber;
-    let output = tempfile::NamedTempFile::new().unwrap();
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_env_filter("english_platform_backend::pronunciation::coaching=info")
-        .with_writer(output.reopen().unwrap())
-        .finish();
+    let (output, subscriber) =
+        crate::diagnostics::capture("english_platform_backend::pronunciation::coaching=info");
     let data = c
         .client
         .call("POST", &path, &c.teacher, run, 200)
         .with_subscriber(subscriber)
         .await;
     let logs = std::fs::read_to_string(output.path()).unwrap();
-    assert!(logs.contains("groq_pronunciation failed") && logs.contains("elapsed_ms="));
+    let expected: &[&str] = match scenario {
+        Coach::Denied => &["ERROR"],
+        Coach::RateLimited => &["WARN", "WARN"],
+        Coach::Partial => &["WARN", "ERROR"],
+        Coach::Transient | Coach::CorrectFluency => &["WARN", "INFO"],
+        _ => unreachable!(),
+    };
+    let events = logs
+        .lines()
+        .filter(|line| line.contains("groq_pronunciation"))
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), expected.len(), "{logs}");
+    for (i, (line, level)) in events.iter().zip(expected).enumerate() {
+        assert!(line.contains(level) && line.contains("elapsed_ms="));
+        assert!(line.contains(&format!("attempt={}", i + 1)));
+        if *level != "INFO" {
+            assert!(line.contains(&format!("retrying={}", i + 1 < expected.len())));
+        }
+    }
     for private in [
         "comfortable",
         "Practise pausing",

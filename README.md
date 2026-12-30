@@ -50,6 +50,8 @@ Start the backend from the repository root after PostgreSQL is ready. For local 
 APP_ENV=development cargo run -p english-platform-backend
 ```
 
+The [backend logging guide](deploy/render.md#backend-log-levels) covers provider calls, retries and failures. Set `RUST_LOG=english_platform_backend=info` to include all application modules. Filter for `ERROR` to find terminal failures. Rate limits and busy operations stay at `WARN`.
+
 Keep this terminal open while using the frontend. Use `GET /api/live` for a process-only check (204, no database query). Use `GET /api/health` to verify PostgreSQL (200 or 503). On staging, keep the default Render TCP check and avoid external keep-alive requests. See [idle behavior](deploy/render.md#check-idle-usage).
 
 ## Authentication

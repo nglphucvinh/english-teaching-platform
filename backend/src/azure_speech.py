@@ -82,6 +82,20 @@ def create_recognizer(sdk, key, region):
     return recognizer, stream, assessment
 
 
+class AssessmentCancelled(RuntimeError):
+    """Only the exit code crosses the process boundary. See pronunciation.rs."""
+
+    def __init__(self, code, sdk):
+        super().__init__("Assessment unavailable")
+        if code == sdk.CancellationErrorCode.AuthenticationFailure:
+            self.exit_code = 40
+        elif code in (sdk.CancellationErrorCode.TooManyRequests, sdk.CancellationErrorCode.Forbidden):
+            # The Speech SDK uses Forbidden for exhausted subscription quota.
+            self.exit_code = 41
+        else:
+            self.exit_code = 1
+
+
 def recognize(pcm, sdk):
     if not 32000 <= len(pcm) <= MAX_SECONDS * 32000 or len(pcm) % 32 or not any(pcm):
         raise ValueError("Invalid clip")
@@ -90,6 +104,7 @@ def recognize(pcm, sdk):
     )
     stopped = threading.Event()
     failed = threading.Event()
+    cancellation = None
     rows = []
 
     def on_result(event):
@@ -100,7 +115,10 @@ def recognize(pcm, sdk):
             failed.set()
 
     def on_cancel(event):
-        if event.reason != sdk.CancellationReason.EndOfStream:
+        nonlocal cancellation
+        details = event.cancellation_details
+        if details.reason != sdk.CancellationReason.EndOfStream:
+            cancellation = AssessmentCancelled(details.code, sdk)
             failed.set()
         stopped.set()
 
@@ -113,7 +131,10 @@ def recognize(pcm, sdk):
             stream.write(pcm)
         finally:
             stream.close()
-        if not stopped.wait(MAX_SECONDS + 45) or failed.is_set():
+        finished = stopped.wait(MAX_SECONDS + 45)
+        if cancellation is not None:
+            raise cancellation
+        if not finished or failed.is_set():
             raise RuntimeError("Assessment unavailable")
     finally:
         recognizer.stop_continuous_recognition()
@@ -125,6 +146,8 @@ if __name__ == "__main__":
         import azure.cognitiveservices.speech as sdk
 
         print(json.dumps(recognize(sys.stdin.buffer.read(MAX_SECONDS * 32000 + 1), sdk)))
+    except AssessmentCancelled as error:
+        sys.exit(error.exit_code)
     except Exception:
         # Never forward raw diagnostics, credentials, transcripts or provider JSON.
         sys.exit(1)

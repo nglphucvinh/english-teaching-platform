@@ -105,6 +105,7 @@ pub(super) async fn create(
         };
     }
     if (new.permission_requested || mode == "private") && state.transcriber.is_none() {
+        tracing::warn!(code = "not_configured", "speaking preview unavailable");
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
     if !matches!(provider, "Groq" | "OpenAI")
@@ -304,6 +305,7 @@ pub(super) async fn preview_action(
     let mut tx = access(&state.database, &user, course, true, false).await?;
     locked(&mut tx, course, id).await?;
     if action.retry && state.transcriber.is_none() {
+        tracing::warn!(code = "not_configured", "speaking preview unavailable");
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
     let generation = sqlx::query_scalar(

@@ -21,13 +21,9 @@ impl Failure {
         match self {
             Self::Busy => "busy",
             Self::InProgress => "in_progress",
-            Self::Timeout | Self::Http(408, _) => "timeout",
+            Self::Timeout => "timeout",
             Self::Network => "network",
-            Self::Http(429, _) => "rate_limit",
-            Self::Http(401 | 403, _) => "authorization",
-            Self::Http(413, _) => "too_large",
-            Self::Http(500..=599, _) => "provider_unavailable",
-            Self::Http(..) => "request_rejected",
+            Self::Http(status, _) => diagnostics::http_code(status),
             Self::Incomplete => "incomplete",
             Self::InvalidResponse => "invalid_response",
             Self::InvalidFields(fields) => match (fields.pronunciation, fields.fluency) {
@@ -64,7 +60,7 @@ impl Failure {
         if let Self::InvalidFields(fields) = self {
             issue["reasons"] = json!(fields);
         }
-        tracing::warn!(%reference, code, attempt, http_status, retrying,
+        diagnostics::provider_failure!(code, retrying, %reference, attempt, http_status,
             pronunciation_reason = issue["reasons"]["pronunciation"].as_str(),
             fluency_reason = issue["reasons"]["fluency"].as_str(),
             elapsed_ms = started.elapsed().as_millis() as u64, "groq_pronunciation failed");
@@ -496,6 +492,31 @@ mod tests {
         a.merge_notes(r#"{"feedback":"Repeat 3 times.","fluency":"Pause briefly."}"#)
             .unwrap();
         assert_eq!(a.feedback_rejections, Rejections::default());
+    }
+
+    #[test]
+    fn pronunciation_logs_capacity_and_final_invalid_replies_at_distinct_levels() {
+        let (output, subscriber) = crate::diagnostics::capture("english_platform_backend=info");
+        tracing::dispatcher::with_default(&subscriber, || {
+            for failure in [
+                Failure::Busy,
+                Failure::InProgress,
+                Failure::Http(429, Some(60)),
+            ] {
+                failure.report("example", 0, Instant::now(), false);
+            }
+            for failure in [
+                Failure::InvalidResponse,
+                Failure::Timeout,
+                Failure::Http(503, None),
+            ] {
+                failure.report("example", 2, Instant::now(), false);
+            }
+        });
+        let logs = std::fs::read_to_string(output.path()).unwrap();
+        assert_eq!(logs.lines().filter(|l| l.contains("WARN")).count(), 3);
+        assert_eq!(logs.lines().filter(|l| l.contains("ERROR")).count(), 3);
+        assert!(logs.lines().take(3).all(|l| l.contains("WARN")));
     }
 
     #[test]

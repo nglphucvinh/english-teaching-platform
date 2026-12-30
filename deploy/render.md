@@ -128,11 +128,25 @@ For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verif
 3. Reopen the same interval, confirm the choices persisted, change one and choose **Update Groq feedback**. Compare Azure usage before and after. Only the original check should consume Azure seconds. Return feedback and confirm the student sees the reviewed comments without the private evidence or exclusions.
 4. If an older truncated result is available, check the quota notice. **Recheck with Azure for all words** sends audio again, replaces the old result on success and waits for review. Keep this separate from the saved-clip usage comparison.
 
+### Backend log levels
+
+[PR #80](https://github.com/nglphucvinh/english-teaching-platform/pull/80) adds this policy to the API. It awaits deployment. In **etp-api-staging → Environment**, use `RUST_LOG=english_platform_backend=info` to see all application outcomes. An unset filter also enables these events by default. If you already use a filter specific to pronunciation coaching, add `english_platform_backend=info` to see the other modules. Preserve any unrelated directives. A more specific directive can override the application level.
+
+| Level | When it appears | Operator response |
+| --- | --- | --- |
+| `INFO` | A provider call succeeds, including recovery on retry. | Check the operation and elapsed time. A successful provider call alone does not confirm a database write. |
+| `WARN` | An automatic retry is planned, work is busy or already underway, or a provider limits usage. Rate limits stay warnings even on the last attempt. | Look for the retry outcome. Check capacity and quota if warnings recur. |
+| `ERROR` | A call fails with no retry left, credentials are rejected, or an unexpected database, worker, token or storage failure occurs. | Check the operation, provider, category and HTTP status when available. Investigate configuration or service health. |
+
+The API records failures where their cause is known. A failed Groq comment may accompany HTTP 200 because word choices were saved. A provider rate limit may surface as HTTP 502 to the client and still produce only a warning. The HTTP middleware avoids duplicate 5xx alerts. Database lock and pool timeouts handled by the shared query helper and scheduled retries of material deletion remain warnings.
+
+Search for `groq_pronunciation` for the coaching attempts below. Other provider calls use `operation` values `transcription`, `speaking_preview`, `pronunciation` (Azure) or `teacher_invitation`. Azure reports authentication failure as `authorization` and SDK throttling or depleted subscription quota as `rate_limit`. These diagnostics add no provider calls. Keep request data, access tokens, provider bodies and learner content out of support reports.
+
 ### Diagnose Groq pronunciation feedback
 
 Search **etp-api-staging → Logs** for `groq_pronunciation` or the teacher’s 12-character reference. The same reference appears in the browser console on a final failure. The static site runs the interface in the browser, so the Render frontend build log will not contain those warnings. A successful HTTP response can still carry a [feedback issue](../docs/azure-pronunciation.md#if-groq-feedback-is-missing) when word choices were saved.
 
-With `RUST_LOG` unset, the API enables these diagnostics by default. If the service sets an explicit filter, include `english_platform_backend::pronunciation::coaching=info` alongside the existing directives. Each attempt records the reference, attempt number and elapsed milliseconds. Failures add the category, retry decision and provider HTTP status when applicable. Keep student data, provider responses, credentials and request bodies out of support reports.
+The [backend log levels](#backend-log-levels) apply to the API. The browser continues to issue a console warning on a final coaching failure. Each attempt records the reference, attempt number and elapsed milliseconds. Failures add the category, retry decision and provider HTTP status when applicable. For a rejected fluency comment, look for `WARN` with `retrying=true` followed by `INFO` on recovery or `ERROR` if validation fails again. Both attempts share a reference. An authorization failure produces an immediate `ERROR`.
 
 | Log code | What to check |
 | --- | --- |

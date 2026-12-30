@@ -10,16 +10,19 @@ pub(super) fn database_error(error: sqlx::Error) -> StatusCode {
     {
         return StatusCode::CONFLICT;
     }
+    // SQLSTATE is safe for correlation. The error text may contain row values.
+    let sqlstate = error.as_database_error().and_then(|e| e.code());
     // PostgreSQL lock timeout (55P03) or query cancellation/timeout (57014).
     if matches!(error, sqlx::Error::PoolTimedOut)
-        || error
-            .as_database_error()
-            .is_some_and(|e| matches!(e.code().as_deref(), Some("55P03" | "57014")))
+        || matches!(sqlstate.as_deref(), Some("55P03" | "57014"))
     {
-        tracing::warn!(%error, "database operation timed out or was cancelled");
+        tracing::warn!(
+            sqlstate = sqlstate.as_deref(),
+            "database operation timed out or was cancelled"
+        );
         return StatusCode::SERVICE_UNAVAILABLE;
     }
-    tracing::error!(%error, "database operation failed");
+    tracing::error!(sqlstate = sqlstate.as_deref(), "database operation failed");
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
@@ -162,8 +165,14 @@ pub(super) async fn reset_admin_password(
 pub(super) async fn password_digest(password: String) -> Result<String, StatusCode> {
     tokio::task::spawn_blocking(move || hash_password(&password))
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(|_| {
+            tracing::error!("password hashing task failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?
+        .map_err(|_| {
+            tracing::error!("password hashing failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })
 }
 
 async fn ensure_profile(conn: &mut PgConnection, id: i64, role: &str) -> Result<(), StatusCode> {

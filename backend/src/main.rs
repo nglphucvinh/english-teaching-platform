@@ -12,6 +12,7 @@ mod course_tests;
 mod courses;
 mod curricula;
 mod dashboard;
+mod diagnostics;
 mod drafts;
 mod enrollments;
 mod feedback;
@@ -185,8 +186,8 @@ async fn health(State(state): State<AppState>) -> Result<Json<HealthResponse>, S
     sqlx::query_scalar::<_, i32>("SELECT 1")
         .fetch_one(&state.database)
         .await
-        .map_err(|error| {
-            tracing::error!(%error, "database health check failed");
+        .map_err(|_| {
+            tracing::error!("database health check failed");
             StatusCode::SERVICE_UNAVAILABLE
         })?;
 
@@ -242,8 +243,8 @@ async fn login(
     .bind(email)
     .fetch_optional(&state.database)
     .await
-    .map_err(|error| {
-        tracing::error!(%error, "user lookup failed");
+    .map_err(|_| {
+        tracing::error!("user lookup failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })?
     .ok_or(StatusCode::UNAUTHORIZED)?;
@@ -256,8 +257,8 @@ async fn login(
         .password_hash
         .as_deref()
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    verify_password(&payload.password, password_hash).map_err(|error| {
-        tracing::warn!(%error, "password verification failed");
+    verify_password(&payload.password, password_hash).map_err(|_| {
+        tracing::warn!("password verification failed");
         StatusCode::UNAUTHORIZED
     })?;
 
@@ -326,8 +327,8 @@ async fn list_student_courses(
     .bind(user.id)
     .fetch_all(&state.database)
     .await
-    .map_err(|error| {
-        tracing::error!(%error, "failed to list student courses");
+    .map_err(|_| {
+        tracing::error!("failed to list student courses");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
@@ -414,7 +415,10 @@ async fn authenticate_token(
     .bind(user_id)
     .fetch_optional(&state.database)
     .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|_| {
+        tracing::error!("session lookup failed");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?
     .ok_or(StatusCode::UNAUTHORIZED)?;
 
     if !user.is_active || user.session_version != token_data.claims.session_version {
@@ -460,7 +464,10 @@ fn verify_password(
 fn create_token(user: &AuthenticatedUser, key: &EncodingKey) -> Result<String, StatusCode> {
     let expiration = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|_| {
+            tracing::error!("token clock invalid");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?
         .as_secs()
         .saturating_add(24 * 60 * 60) as usize;
     let claims = Claims {
@@ -471,8 +478,8 @@ fn create_token(user: &AuthenticatedUser, key: &EncodingKey) -> Result<String, S
         exp: expiration,
     };
 
-    encode(&Header::default(), &claims, key).map_err(|error| {
-        tracing::error!(%error, "token creation failed");
+    encode(&Header::default(), &claims, key).map_err(|_| {
+        tracing::error!("token creation failed");
         StatusCode::INTERNAL_SERVER_ERROR
     })
 }
@@ -480,16 +487,14 @@ fn create_token(user: &AuthenticatedUser, key: &EncodingKey) -> Result<String, S
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
-    // Render may start with RUST_LOG unset. Keep general request logging off
-    // while enabling the pronunciation worker's privacy-safe diagnostics.
+    // Enable application outcomes by default. Respect explicit operator filters.
     let mut filter = tracing_subscriber::EnvFilter::from_default_env();
     if std::env::var("RUST_LOG")
         .unwrap_or_default()
         .trim()
         .is_empty()
     {
-        filter =
-            filter.add_directive("english_platform_backend::pronunciation::coaching=info".parse()?);
+        filter = filter.add_directive("english_platform_backend=info".parse()?);
     }
     tracing_subscriber::fmt().with_env_filter(filter).init();
 
@@ -519,10 +524,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Release idle sockets before a serverless database suspends.
         .idle_timeout(std::time::Duration::from_secs(90))
         .connect(&database_url)
-        .await?;
+        .await
+        .inspect_err(|_| tracing::error!("database connection failed"))?;
 
     // Migrations are embedded into the backend binary and applied on startup.
-    sqlx::migrate!("./migrations").run(&database).await?;
+    sqlx::migrate!("./migrations")
+        .run(&database)
+        .await
+        .inspect_err(|_| tracing::error!("database migration failed"))?;
 
     tracing::info!("database connected and migrations applied");
 
@@ -784,7 +793,11 @@ fn router(app_state: AppState) -> Router {
                 response
             },
         ))
-        .layer(TraceLayer::new_for_http())
+        // Provider limits can be mapped to 502/503. Only the operation knows
+        // whether to warn or alert. Avoid a duplicate generic 5xx error.
+        .layer(TraceLayer::new_for_http().on_failure(()).make_span_with(
+            |request: &Request<Body>| tracing::debug_span!("request", method = %request.method()),
+        ))
 }
 
 fn server_secret() -> std::io::Result<String> {
@@ -819,6 +832,7 @@ fn random_hex_token() -> std::io::Result<String> {
     let mut bytes = [0_u8; 32];
     getrandom::SysRng
         .try_fill_bytes(&mut bytes)
+        .inspect_err(|_| tracing::error!("random token generation failed"))
         .map_err(std::io::Error::other)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }

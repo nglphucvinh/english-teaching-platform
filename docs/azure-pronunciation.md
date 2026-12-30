@@ -53,6 +53,8 @@ A retry uses the saved assessment and can consume another Groq request. It uses 
 
 When a comment fails validation, the next request tells Groq which field to correct and how. If the other comment passed, Groq is asked to leave it empty and the saved comment is kept. This works on the automatic retry and when a teacher retries after reopening the clip. The request never quotes the rejected text.
 
+In [API logs](../deploy/render.md#backend-log-levels), an automatic retry starts with `WARN`. Recovery produces `INFO`. A second validation failure or rejected credentials produce `ERROR`. Rate limits, exhausted Azure quota and busy slots stay at `WARN`. A manual retry starts a new reference. The browser still shows a warning with the reference on a final coaching failure.
+
 ## Automatic IELTS feedback refinement
 
 **Automatic refinement requires a successful Azure check.** Leave the review-first option unchecked for the [automatic workflow introduced in PR #74](../deploy/render.md#staging-results-for-pr-74). Open a private Groq preview, load the recording, select the learner’s answer and choose **Check with Azure**. Keep the editor open until the check finishes. Review the status message and scroll to **IELTS Speaking feedback**.

@@ -88,27 +88,20 @@ impl Mailer {
             <p><a href="{link}" style="display:inline-block;background:#0f766e;color:white;padding:12px 18px;border-radius:8px;text-decoration:none">Set your password</a></p>
             <p>{help}</p></div>"#
         );
-        let result = self
+        let request = self
             .client
             .post(&self.endpoint)
             .bearer_auth(&self.key)
             .json(&serde_json::json!({
                 "from": self.from, "to": [email],
                 "subject": "Set your teacher account password", "text": text, "html": html,
-            }))
-            .send()
-            .await;
-        match result {
-            Ok(response) if response.status().is_success() => true,
-            Ok(response) => {
-                tracing::warn!(status = %response.status(), "teacher invitation rejected");
-                false
-            }
-            Err(_) => {
-                tracing::warn!("could not send teacher invitation");
-                false
-            }
+            }));
+        let call = diagnostics::ProviderCall::new("teacher_invitation", "Resend");
+        if call.send(request).await.is_err() {
+            return false;
         }
+        call.success();
+        true
     }
 }
 
@@ -129,10 +122,10 @@ pub(super) async fn resend(
     Json(input): Json<Resend>,
 ) -> Result<Json<bool>, StatusCode> {
     require_role(&actor, "admin")?;
-    let mailer = state
-        .mailer
-        .as_ref()
-        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let mailer = state.mailer.as_ref().ok_or_else(|| {
+        tracing::warn!(code = "not_configured", "teacher invitation unavailable");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
     let token = random_hex_token().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut tx = state.database.begin().await.map_err(database_error)?;
     lock_session(&mut tx, &actor).await?;

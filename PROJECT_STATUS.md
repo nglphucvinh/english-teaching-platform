@@ -499,7 +499,7 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
-[PR #79](https://github.com/nglphucvinh/english-teaching-platform/pull/79) merged at `ded78b0` on 30 December 2026. Both [Render services](deploy/render.md#staging-results-for-pr-79) are live on that commit. The owner configured `RUST_LOG`. The [validation update](#groq-feedback-validation) on `codex/groq-feedback-validation` requires migration 0035 and awaits deployment.
+[PR #79](https://github.com/nglphucvinh/english-teaching-platform/pull/79) merged at `ded78b0` on 30 December 2026. Both [Render services](deploy/render.md#staging-results-for-pr-79) are live on that commit. The owner configured `RUST_LOG`. [PR #80](https://github.com/nglphucvinh/english-teaching-platform/pull/80) on `codex/groq-feedback-validation` adds [feedback validation](#groq-feedback-validation) and [backend logging](#backend-logging-policy). It requires migration 0035 and awaits deployment.
 
 [PR #78](https://github.com/nglphucvinh/english-teaching-platform/pull/78) merged Step 23B.1d.3 at `18fdbd3` on 30 December 2026. [Main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/52704958727) passed. The owner reported deployment and Render confirmed both [staging services](deploy/render.md#staging-results-for-pr-78) live on that commit. The public frontend contains the [word review controls](#step-23b1d3-teacher-review-of-pronunciation-examples).
 
@@ -730,4 +730,11 @@ The owner reported a failed first generation after excluding a word. A manual re
 
 - The previous check rejected every digit and internal line break. Both could reject useful advice. Neither is a confirmed cause of the staging incident. Allow supported exercise quantities such as “3 times” and “30 seconds”, normalize ordinary whitespace and keep blocking scores, band references and unsupported numerals.
 - Store fixed per-field reasons with the private assessment using [migration 0035](backend/migrations/0035_pronunciation_feedback_rejections.sql). Correct only missing comments on automatic or manual retry, including after reopening. Never log rejected text or resend it. Reset reasons on success, changes to exclusions or a fresh assessment. Release removes private results.
-- Local simulated tests cover a corrected fluency comment, preserved pronunciation, a manual retry after reopening, browser and API diagnostics and unchanged Azure usage. Live provider validation remains open. Deploy the API first, then the frontend. Keep the existing logging filter.
+- Local simulated tests cover a corrected fluency comment, preserved pronunciation, a manual retry after reopening, browser and API diagnostics and unchanged Azure usage. Live provider validation remains open. Deploy the API first, then the frontend. Check the [logging filter](deploy/render.md#backend-log-levels) after deployment.
+
+### Backend logging policy
+
+- The owner requested consistent severity across the backend in PR #80. Successful provider calls use `INFO`. Planned retries, busy operations and rate limits use `WARN`, including a final rate limit. Failed validation after retry, rejected credentials and other terminal failures use `ERROR`. Keep the browser warning and teacher reference unchanged.
+- Classify failures at the operation that knows the cause. Avoid generic duplicate HTTP errors. A 200 response can contain an unsuccessful Groq comment, and a 502 can reflect provider throttling. Keep diagnostic fields independent of private user content and provider payloads.
+- Groq and OpenAI preview and transcription, Azure pronunciation and Resend invitations share this policy. Azure passes fixed cancellation codes to Rust. Logging adds no retries, quota use or migration beyond 0035. For all modules use `RUST_LOG=english_platform_backend=info`. A coaching-only directive covers just Groq pronunciation.
+- Local checks passed with 128 workspace tests, four browser scenarios and seven Azure worker tests. Tests use simulated providers and verify retry severity, redaction, and one error per failed health check. Verify the deployed API separately.

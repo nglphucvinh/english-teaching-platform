@@ -97,6 +97,7 @@ impl Storage {
         .map_err(storage_error)?
         .map_err(storage_error)?;
         if data.len() != size as usize {
+            tracing::error!("recording length does not match storage metadata");
             return Err(StatusCode::SERVICE_UNAVAILABLE);
         }
         Ok(data.to_vec())
@@ -141,8 +142,8 @@ impl Storage {
         if result.is_err() {
             match timeout(deadline, upload.abort()).await {
                 Ok(Ok(())) => (),
-                Ok(Err(error)) => tracing::warn!(%key,%error,"multipart abort failed"),
-                Err(_) => tracing::warn!(%key,"multipart abort timed out"),
+                Ok(Err(_)) => tracing::error!("multipart abort failed"),
+                Err(_) => tracing::error!("multipart abort timed out"),
             }
         }
         result
@@ -184,7 +185,7 @@ impl Storage {
                     result,
                     Ok(Ok(())) | Ok(Err(object_store::Error::NotFound { .. }))
                 ) {
-                    tracing::warn!(%key,"could not abort upload, check bucket lifecycle expiry");
+                    tracing::error!("could not abort upload, check bucket lifecycle expiry");
                 }
             }
         }
@@ -201,8 +202,8 @@ impl Storage {
                     .await
                     .map_err(database_error)?;
             }
-            Ok(Err(error)) => tracing::warn!(%key,%error,"will retry material deletion"),
-            Err(_) => tracing::warn!(%key,"material deletion timed out, will retry"),
+            Ok(Err(_)) => tracing::warn!(retrying = true, "material deletion failed"),
+            Err(_) => tracing::warn!(retrying = true, "material deletion timed out"),
         }
         Ok(true)
     }
@@ -285,8 +286,17 @@ pub(super) async fn reserve(
     Ok(key)
 }
 
-fn storage_error(error: impl std::fmt::Display) -> StatusCode {
-    tracing::error!(%error, "material storage operation failed");
+fn upload_busy(_: tokio::sync::TryAcquireError) -> StatusCode {
+    tracing::warn!(code = "busy", "upload capacity reached");
+    StatusCode::SERVICE_UNAVAILABLE
+}
+
+fn storage_error<E>(_: E) -> StatusCode {
+    // Store errors can include object paths and signed URLs.
+    tracing::error!(
+        kind = std::any::type_name::<E>(),
+        "material storage operation failed"
+    );
     StatusCode::SERVICE_UNAVAILABLE
 }
 
@@ -480,7 +490,7 @@ pub(super) async fn incoming(
         .slots
         .clone()
         .try_acquire_owned()
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        .map_err(upload_busy)?;
     let (file, size, digest) = tokio::time::timeout(
         std::time::Duration::from_secs(900),
         receive(body, mime, homework, limit),
