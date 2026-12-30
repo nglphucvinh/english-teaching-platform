@@ -367,12 +367,17 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 - [x] Merge [PR #78](https://github.com/nglphucvinh/english-teaching-platform/pull/78) at `18fdbd3` on 30 December 2026. Confirm [main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/52704958727) passed.
 - [x] Keep every replay candidate in playback order. Show 12 per page, preserve selections across pages and support **Exclude** and **Restore** per occurrence.
-- [x] Keep automatic Groq feedback as the default. Offer review before generation and filter excluded occurrences before selecting up to five examples. Preserve teacher edits and original Azure measurements.
+- [x] Keep automatic Groq feedback as the default. Offer review before generation and apply exclusions before selecting examples. Preserve teacher edits and original Azure measurements.
 - [x] Save exclusions privately per interval with [migration 0034](backend/migrations/0034_pronunciation_review.sql). Reject stale choices, clear outdated suggestions and keep feedback retries independent of Azure. Show quota use before rechecking an older truncated result.
 - [x] Verify locally with simulated providers, including 26 candidates over three pages, a 375 px viewport, repeated words, failed coaching, reopening and teacher edits.
 - [x] Confirm both Render services live at `18fdbd3`, both offline speech checks, both health endpoints and the new controls in the deployed WebAssembly bundle.
 - [ ] Independently confirm that migrations 0030–0034 succeeded on Neon staging. The last independent check covered [0029](deploy/render.md#staging-results-for-pr-52).
 - [ ] Run the [staging word review checks](deploy/render.md#verify-pronunciation-word-review) with synthetic audio. Check saved choices, Groq regeneration, Azure usage, teacher edits and student visibility.
+
+#### Groq pronunciation feedback reliability
+
+- [ ] Merge and deploy full review-word coverage, recurring pattern guidance, one bounded retry, independent validation and [diagnostic references](deploy/render.md#diagnose-groq-pronunciation-feedback).
+- [ ] Verify a synthetic exclusion across pages, preservation of the valid criterion during a retry and matching references in the browser and API logs. Confirm the retry uses no Azure seconds.
 
 **Follow-up phases**
 

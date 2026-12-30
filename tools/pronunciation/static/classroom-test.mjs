@@ -68,7 +68,16 @@ async function open(token) {
 }
 try {
   const t=await open(teacher);
-  await t.locator(".pronunciation summary").click();
+  const diagnostics=[];
+  t.on("console", msg=>{
+    if (msg.type()==="warning" && msg.text().includes("groq_pronunciation")) diagnostics.push(msg.text());
+  });
+  // In a background browser the app deliberately pauses preview polling.
+  const panel=t.locator(".pronunciation summary");
+  const checkStatus=button(t,"Check status");
+  await panel.or(checkStatus).first().waitFor();
+  if (await checkStatus.isVisible()) await checkStatus.click();
+  await panel.click();
   const end=t.getByLabel("End (seconds)");
   const guidance = t.locator("#clip-guidance");
   const azure = button(t, "Check with Azure");
@@ -116,6 +125,18 @@ try {
   await t.getByText("82.5/100").waitFor();
   await t.getByText("76/100").waitFor();
   await t.getByText(/Lowest sound score/).waitFor();
+  await t.getByText(/Groq reviews all included examples/).waitFor();
+  if(mode==="partial") {
+    assert.equal(await pronunciation.inputValue(),initial);
+    assert.equal(await fluency.inputValue(),"Connect the two ideas. Practise pausing between phrases.");
+    const status=await t.getByText(/The pronunciation comment did not pass/).textContent();
+    assert.match(status,/One automatic retry was made/);
+    const reference=status.match(/Reference ([a-f0-9]{12})/)[1];
+    assert.deepEqual(diagnostics,["groq_pronunciation reference="+reference+" code=invalid_pronunciation attempts=2"]);
+    await button(t,"Retry pronunciation feedback").click();
+    await t.getByText(/Word choices saved/).waitFor();
+    assert.equal(await button(t,"Retry pronunciation feedback").count(),0);
+  }
   if(manual) {
     assert.equal(await t.locator(".speech-results textarea").inputValue(),"");
     await button(t,"Generate Groq feedback").click();

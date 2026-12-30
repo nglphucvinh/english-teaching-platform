@@ -480,7 +480,18 @@ fn create_token(user: &AuthenticatedUser, key: &EncodingKey) -> Result<String, S
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
-    tracing_subscriber::fmt::init();
+    // Render may start with RUST_LOG unset. Keep general request logging off
+    // while enabling the pronunciation worker's privacy-safe diagnostics.
+    let mut filter = tracing_subscriber::EnvFilter::from_default_env();
+    if std::env::var("RUST_LOG")
+        .unwrap_or_default()
+        .trim()
+        .is_empty()
+    {
+        filter =
+            filter.add_directive("english_platform_backend::pronunciation::coaching=info".parse()?);
+    }
+    tracing_subscriber::fmt().with_env_filter(filter).init();
 
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args

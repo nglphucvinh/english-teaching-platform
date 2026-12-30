@@ -682,7 +682,7 @@ On 29 December 2026 the owner chose [Azure Pronunciation Assessment](docs/azure-
 
 - Show the [assessment summary](docs/azure-pronunciation.md#detailed-assessment) even if Azure flags no words. Display word and sound scores as listening prompts. The app’s below-75 threshold is provisional. There is no conversion to an IELTS band.
 - Save bounded results per immutable recording and exact interval until feedback release. Opening a saved result uses no additional Azure quota. Preserve teacher-only access, active enrollment, monthly reservations and local Praat fallback.
-- On eligible Groq reviews, draft a practice note from aggregate scores and up to five candidate words with sound evidence. No extra recording upload. Teachers can edit, dismiss or append the note to their existing Pronunciation comment. Only the normal teacher-reviewed report reaches the student.
+- The initial Groq workflow used aggregate scores and up to five candidate words with sound evidence. No extra recording upload. Teachers can edit, dismiss or append the note to their existing Pronunciation comment. Only the normal teacher-reviewed report reaches the student.
 - Local checks used simulated Azure and Groq responses, disposable PostgreSQL and Chrome. A fourth interval worked, and reopening an earlier result or retrying only a failed note consumed no extra Azure seconds.
 - Verify live providers on synthetic speech and run Step 23B.1e tutor validation. Keep private scoring evaluation in Step 23C. Preserve all four [open simulator and assessment tasks](#remaining-step-23-work).
 
@@ -712,6 +712,14 @@ The owner approved this fix after the [PR #74 startup incident](deploy/render.md
 
 - Keep every new candidate in playback order. Page through 12 at a time. **Exclude** and **Restore** affect one occurrence, so a genuine repetition can still inform coaching. Correct the transcript separately.
 - Preserve automatic coaching by default. **Review words before sending examples to Groq** delays Groq coaching until the teacher requests it. Azure still checks the selected audio immediately. **Generate Groq feedback** or **Update Groq feedback** saves all pages together. Without Groq, use **Save word choices**. Keep teacher edits and the existing undo and release safeguards.
-- Filter before ranking up to five examples by explicit flag and then lower accuracy. Adjust the word count and mean accuracy for Groq. If an older result lacks an exact total, omit the adjusted accuracy after exclusions. Keep the original fluency measurement, summary cards and teacher-entered bands unchanged.
+- PR #78 filtered exclusions before ranking up to five examples by explicit flag and then lower accuracy. Adjust the word count and mean accuracy for Groq. If an older result lacks an exact total, omit the adjusted accuracy after exclusions. Keep the original fluency measurement, summary cards and teacher-entered bands unchanged.
 - [Migration 0034](backend/migrations/0034_pronunciation_review.sql) stores exclusions and a revision per private interval. Reopening, updating and retrying feedback use no Azure seconds. Rechecking a truncated older clip consumes Azure quota. On success it replaces the evidence and exclusions and waits for teacher review. Release deletes private assessments.
 - The local workspace tests, six offline worker checks and three Chrome scenarios passed. Simulated providers covered all three pages of a 26-word review, exclusions, reload, teacher edits and a narrow viewport. Render passed the offline speech checks and both health checks. Keep the [live workflow and migration checks](checklist.md#step-23b1d3--teacher-review-of-pronunciation-examples), Praat fallback and physical mobile validation open.
+
+### Groq pronunciation feedback reliability follow-up
+
+The owner reported a failed first generation after excluding a word. A manual retry updated both comments without additional Azure use. The original failure had no diagnostic record, so its cause is unknown. The owner requested analysis of every included example and actionable failure logging.
+
+- Send all included replay occurrences and ask Groq to identify supported patterns and cite two or three representative words when available. Preserve the original clip, per-occurrence exclusions and protection for teacher edits.
+- Retry transient failures once and validate each criterion separately. Keep each valid suggestion on subsequent retries. Correlate the teacher message, browser console and [Render API diagnostics](deploy/render.md#diagnose-groq-pronunciation-feedback) with a random reference. Keep words, scores, recordings, student identifiers and raw provider output out of logs.
+- This follow-up requires an API and frontend deployment. The last verified staging build is [PR #78](deploy/render.md#staging-results-for-pr-78). No additional migration is needed.

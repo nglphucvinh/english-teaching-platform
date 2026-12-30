@@ -128,6 +128,21 @@ For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verif
 3. Reopen the same interval, confirm the choices persisted, change one and choose **Update Groq feedback**. Compare Azure usage before and after. Only the original check should consume Azure seconds. Return feedback and confirm the student sees the reviewed comments without the private evidence or exclusions.
 4. If an older truncated result is available, check the quota notice. **Recheck with Azure for all words** sends audio again, replaces the old result on success and waits for review. Keep this separate from the saved-clip usage comparison.
 
+### Diagnose Groq pronunciation feedback
+
+Search **etp-api-staging → Logs** for `groq_pronunciation` or the teacher’s 12-character reference. The same reference appears in the browser console on a final failure. The static site runs the interface in the browser, so the Render frontend build log will not contain those warnings. A successful HTTP response can still carry a [feedback issue](../docs/azure-pronunciation.md#if-groq-feedback-is-missing) when word choices were saved.
+
+With `RUST_LOG` unset, the API enables these diagnostics by default. If the service sets an explicit filter, include `english_platform_backend::pronunciation::coaching=info` alongside the existing directives. Each attempt records the reference, attempt number and elapsed milliseconds. Failures add the category, retry decision and provider HTTP status when applicable. Keep student data, provider responses, credentials and request bodies out of support reports.
+
+| Log code | What to check |
+| --- | --- |
+| `busy`, `in_progress` | A local slot or the clip is busy. Reopen the saved assessment before trying again. |
+| `timeout`, `network`, `provider_unavailable`, `rate_limit` | Look for a second attempt with the same reference. Check provider availability or usage limits if failures persist. |
+| `authorization`, `request_rejected`, `too_large` | Check provider credentials and request limits. The app never silently drops included examples to fit a request. |
+| `incomplete`, `invalid_response`, `invalid_pronunciation`, `invalid_fluency`, `invalid_both` | The response stopped early, could not be parsed or failed the feedback checks. Check which comment was saved before retrying. |
+
+The API allows 30 seconds per Groq call and at most one automatic retry for transport failures, HTTP 408, 429, 500, 502–504, malformed replies or invalid comments. A provider retry delay over five seconds or an unreadable delay leaves the retry to the teacher. Before a second call, the API rechecks access, the selected revision and the active generation claim. Repeated failures leave the teacher’s existing draft available for review.
+
 ### Speech runtime reliability
 
 Step 23B.1d.2 changes only the offline checks. Keep the existing build and start commands, provider settings and Azure credentials. This fix requires only an API deployment. The [PR #75 deployment](#staging-results-for-pr-75) restored Azure on staging.

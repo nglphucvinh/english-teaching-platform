@@ -395,7 +395,7 @@ For a [pronunciation assessment](docs/azure-pronunciation.md#detailed-assessment
 
 Use **Next** and **Previous** to replay 12 words per page. Choose **Exclude** on a misheard occurrence or **Restore** to undo that choice. **Generate Groq feedback** or **Update Groq feedback** saves the choices across all pages. Without Groq, use **Save word choices**. Check the [updated comments](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) under **IELTS Speaking feedback**. In manual reviews, edit the practice note and choose **Add to Pronunciation**.
 
-**View saved assessment** and feedback updates use no additional Azure quota. If an [older assessment](docs/azure-pronunciation.md#review-recognition-errors-before-sharing) only saved 12 examples, **Recheck with Azure for all words** uses the displayed quota and replaces that assessment and its exclusions on success.
+Groq considers every included replay example and can highlight recurring patterns. If one comment fails, [retry the missing feedback](docs/azure-pronunciation.md#if-groq-feedback-is-missing) and keep the valid suggestion. **View saved assessment** and feedback updates use no additional Azure quota. If an [older assessment](docs/azure-pronunciation.md#review-recognition-errors-before-sharing) only saved 12 examples, **Recheck with Azure for all words** uses the displayed quota and replaces that assessment and its exclusions on success.
 
 Older pending requests still wait for the student's response. Changing the workflow does not automatically send old recordings.
 

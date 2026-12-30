@@ -41,6 +41,59 @@ struct Findings {
     evidence: Evidence,
     suggestion: Option<String>,
     fluency_suggestion: Option<String>,
+    feedback_issue: Option<FeedbackIssue>,
+}
+
+#[derive(Deserialize)]
+struct FeedbackIssue {
+    code: String,
+    attempts: u8,
+    reference: String,
+}
+
+impl FeedbackIssue {
+    fn message(&self) -> String {
+        // Browser console and Render API logs share only a one-use reference
+        // and fixed diagnostic fields, never the recording or provider output.
+        leptos::logging::warn!(
+            "groq_pronunciation reference={} code={} attempts={}",
+            self.reference,
+            self.code,
+            self.attempts
+        );
+        let reason = match self.code.as_str() {
+            "busy" => "The feedback service is busy. Try again shortly.",
+            "in_progress" => {
+                "Feedback is already being prepared or the selection changed. Reopen the saved assessment."
+            }
+            "timeout" => "Groq timed out. Try again shortly.",
+            "network" => "The server could not reach Groq. Try again shortly.",
+            "authorization" => {
+                "Groq denied access. Ask the administrator to check the API credentials."
+            }
+            "rate_limit" => "Groq reached a usage limit. Wait before trying again.",
+            "too_large" => {
+                "Groq could not accept this many examples. Exclude some words or use a shorter clip."
+            }
+            "provider_unavailable" => "Groq is temporarily unavailable. Try again later.",
+            "request_rejected" => {
+                "Groq rejected the request. Ask the administrator to check the service settings."
+            }
+            "incomplete" => "Groq stopped before completing the feedback.",
+            "invalid_pronunciation" => {
+                "The pronunciation comment did not pass the feedback checks."
+            }
+            "invalid_fluency" => "The fluency comment did not pass the feedback checks.",
+            "invalid_both" => "Neither Groq comment passed the feedback checks.",
+            _ => "The server could not read the Groq response.",
+        };
+        let retried = if self.attempts == 2 {
+            " One automatic retry was made."
+        } else {
+            ""
+        };
+        format!(" {reason}{retried} Reference {}.", self.reference)
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -89,6 +142,23 @@ enum Action {
     Refresh,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Retry {
+    Pronunciation,
+    Fluency,
+    Both,
+}
+
+impl Retry {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Pronunciation => "Retry pronunciation feedback",
+            Self::Fluency => "Retry fluency feedback",
+            Self::Both => "Retry Groq feedback",
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct PanelState {
     status: RwSignal<CheckStatus>,
@@ -108,6 +178,7 @@ struct PanelState {
     page: RwSignal<usize>,
     edited_note: RwSignal<bool>,
     generated: RwSignal<bool>,
+    retry: RwSignal<Option<Retry>>,
 }
 
 impl PanelState {
@@ -142,6 +213,7 @@ impl PanelState {
         let defer = refresh || (action == Action::Check && self.defer.get_untracked());
         if update {
             if current.groq
+                && (self.pending.get_untracked() || !self.generated.get_untracked())
                 && self.edited_note.get_untracked()
                 && !window()
                     .confirm_with_message("Replace your unsaved practice note with new feedback?")
@@ -151,7 +223,9 @@ impl PanelState {
             }
             self.updating.set(true);
             self.busy.set(true);
-            self.refinement.clear();
+            if self.pending.get_untracked() {
+                self.refinement.clear();
+            }
             self.note
                 .set("Saving word choices and updating feedback…".into());
         } else {
@@ -167,6 +241,7 @@ impl PanelState {
                 "Checking pronunciation… Keep this review open."
             });
         }
+        let selection_changed = self.pending.get_untracked();
         let revision = self.revision.get_value();
         let selection =
             update.then(|| json!({"revision":revision,"excluded":self.excluded.get_untracked()}));
@@ -185,6 +260,9 @@ impl PanelState {
             if self.busy.is_disposed() {
                 return;
             }
+            if response.is_err() {
+                leptos::logging::warn!("pronunciation assessment request failed");
+            }
             let updated = api.send::<Detail>(Request::get(&url), None).await;
             if self.busy.is_disposed() {
                 return;
@@ -192,6 +270,7 @@ impl PanelState {
             self.azure_failed
                 .set(!update && (response.is_err() || updated.is_err()));
             let Ok(detail) = updated else {
+                leptos::logging::warn!("pronunciation review refresh failed");
                 self.finish(Err(
                     "Could not refresh this review. Reopen it or check pauses locally.",
                 ));
@@ -213,25 +292,44 @@ impl PanelState {
                     self.original.set_value(data.excluded.clone());
                     self.excluded.set(data.excluded);
                     self.pending.set(false);
-                    let preserve_note = update && !groq;
+                    let note = data.suggestion.as_deref();
+                    let flow = data.fluency_suggestion.as_deref().filter(|_|data.evidence.fluency.is_some());
+                    let retry = if update && !selection_changed { self.retry.get_untracked() } else { None };
+                    let preserve_note = update && (!groq || retry == Some(Retry::Fluency));
                     if !preserve_note {
                         self.edited_note.set(false);
-                        self.suggestion.set(data.suggestion.clone().unwrap_or_default());
+                        self.suggestion.set(note.unwrap_or_default().to_owned());
                     }
-                    self.generated.set(data.suggestion.is_some());
-                    let feedback = if groq && let Some(note) = data.suggestion.as_deref() {
-                        let flow = data
-                            .fluency_suggestion
-                            .as_deref()
-                            .filter(|_| data.evidence.fluency.is_some());
-                        self.refinement.receive(note, flow, !data.cached || update)
-                    } else if groq && (defer || (data.cached && !update)) {
-                        " Review the words, then generate Groq feedback.".to_owned()
-                    } else if groq {
-                        " Groq feedback is unavailable. Check your existing comments before sharing or try again.".to_owned()
-                    } else {
-                        String::new()
+                    self.generated.set(note.is_some());
+                    let partial = match (note.is_some(), flow.is_some(), data.evidence.fluency.is_some()) {
+                        (true, false, true) => Some((Retry::Fluency, " Pronunciation feedback is saved. Check the existing fluency comment before sharing.")),
+                        (false, true, _) => Some((Retry::Pronunciation, " Fluency feedback is saved. Check the existing pronunciation comment before sharing.")),
+                        _ => None,
                     };
+                    self.retry.set(partial.map(|(kind,_)| kind)
+                        .or_else(|| data.feedback_issue.as_ref().map(|_| Retry::Both)));
+                    let mut feedback = String::new();
+                    if groq {
+                        if note.is_some() || flow.is_some() {
+                            feedback = self.refinement.receive(
+                                note.filter(|_| retry != Some(Retry::Fluency)),
+                                flow.filter(|_| retry != Some(Retry::Pronunciation)),
+                                !data.cached || update,
+                            );
+                        }
+                        if let Some((_,message)) = partial {
+                            feedback.push_str(message);
+                        }
+                        if let Some(issue) = &data.feedback_issue {
+                            feedback.push_str(&issue.message());
+                        } else if note.is_none() && flow.is_none() {
+                            feedback.push_str(if defer || (data.cached && !update) {
+                                " Review the words, then generate Groq feedback."
+                            } else {
+                                " Groq feedback is unavailable. Check your existing comments before sharing or try again."
+                            });
+                        }
+                    }
                     self.evidence.set(Some(data.evidence));
                     let message = if update {
                         self.refinement.invalidate.run(());
@@ -308,6 +406,7 @@ pub(super) fn Panel(
         page: RwSignal::new(0),
         edited_note: RwSignal::new(false),
         generated: RwSignal::new(false),
+        retry: RwSignal::new(None),
     };
     let start = RwSignal::new(status.start_ms.unwrap_or(0));
     let end = RwSignal::new(status.end_ms.unwrap_or(0));
@@ -520,16 +619,17 @@ pub(super) fn Panel(
                                     pending.set(false);
                                 }>"Discard changes"</button>
                             </Show>
-                            <Show when=move||pending.get()||(groq && !state.generated.get())>
+                            <Show when=move||pending.get()||(groq && (!state.generated.get() || state.retry.get().is_some()))>
                                 <button type="button" class="primary-button" disabled=locked
                                     on:click=move |_|submit(Action::Update)>
                                     {move||if state.busy.get(){"Saving…"}else if !groq{"Save word choices"}
+                                        else if !pending.get() && let Some(retry)=state.retry.get(){retry.label()}
                                         else if state.generated.get(){"Update Groq feedback"}else{"Generate Groq feedback"}}
                                 </button>
                             </Show>
                         </div>
                         <p role="status">{move||state.updating.get().then(||state.note.get())}</p>
-                        {groq.then(||view!{<small>"Groq uses up to five included examples. Updating feedback keeps teacher edits and uses no Azure quota."</small>})}
+                        {groq.then(||view!{<small>"Groq reviews all included examples across every page for recurring patterns. Updating feedback keeps teacher edits and uses no Azure quota."</small>})}
                         {(!refinement.enabled).then(||view!{
                         <label>{move||if state.generated.get(){"Groq practice note · Edit before adding"}else{"Practice note"}}
                             <textarea rows="4" maxlength="1000" prop:value=move||state.suggestion.get()
