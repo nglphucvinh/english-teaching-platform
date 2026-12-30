@@ -49,6 +49,14 @@ struct FeedbackIssue {
     code: String,
     attempts: u8,
     reference: String,
+    #[serde(default)]
+    reasons: FeedbackReasons,
+}
+
+#[derive(Default, Deserialize)]
+struct FeedbackReasons {
+    pronunciation: Option<String>,
+    fluency: Option<String>,
 }
 
 impl FeedbackIssue {
@@ -56,10 +64,12 @@ impl FeedbackIssue {
         // Browser console and Render API logs share only a one-use reference
         // and fixed diagnostic fields, never the recording or provider output.
         leptos::logging::warn!(
-            "groq_pronunciation reference={} code={} attempts={}",
+            "groq_pronunciation reference={} code={} attempts={} pronunciation_reason={} fluency_reason={}",
             self.reference,
             self.code,
-            self.attempts
+            self.attempts,
+            self.reasons.pronunciation.as_deref().unwrap_or("none"),
+            self.reasons.fluency.as_deref().unwrap_or("none")
         );
         let reason = match self.code.as_str() {
             "busy" => "The feedback service is busy. Try again shortly.",

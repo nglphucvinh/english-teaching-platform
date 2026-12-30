@@ -113,7 +113,7 @@ Use these two settings on the API service. Keep the repository root and native R
 | Build Command | `bash deploy/render-speech.sh install && cargo build --locked --release -p english-platform-backend` |
 | Start Command | `bash deploy/render-speech.sh start` |
 
-1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. For Step 23B.1d.3, deploy the backend through [migration 0034](../backend/migrations/0034_pronunciation_review.sql) before deploying the updated static site.
+1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. For the feedback validation update, deploy the API first. Verify [migration 0035](../backend/migrations/0035_pronunciation_feedback_rejections.sql) and both health endpoints, then deploy the static site for browser diagnostics. No new environment settings are required.
 2. Look for `Speech runtime OK` in **both** build and startup logs. The [installer](render-speech.sh) uses [hash-locked Linux wheels](render-speech-requirements.txt) and sets `SPEECH_PYTHON` and `SPEECH_FFMPEG` automatically. The [offline check](check-speech.py) extracts exactly 32,000 PCM bytes with FFmpeg and creates the real SDK recognizer and push stream. It uses no key and sends no audio. An installation failure stops the build. A failed startup check disables Azure for that process and starts the API with its other services available.
 3. Check [API health](#check-a-staging-deployment), the Groq preview and manual editing. Deploy the static site. Use synthetic audio with Azure disabled or over budget to verify that **Check pauses with Praat** loads `/pronunciation/worker.js` and `/pronunciation/praat/dist/praat.wasm` from the site origin. Verify playback after a blocked worker download.
 4. Keep `SPEAKING_PROVIDER=groq`. Load the synthetic recording, select 1–180 seconds and verify that **Check with Azure** sends one check directly. Check accuracy, fluency and the Groq practice note. Reopen the same interval and verify no further Azure usage. Try a fourth distinct clip within budget. Confirm that a failed or quota-limited check offers Praat again. Local and staging budgets are independent and Azure counts both. Compare [Azure Monitor readings](../docs/azure-pronunciation.md#integrated-f0-test) before and after two-role checks. Verify private visibility, stale requests and release. Monitor memory and cold starts.
@@ -142,6 +142,19 @@ With `RUST_LOG` unset, the API enables these diagnostics by default. If the serv
 | `incomplete`, `invalid_response`, `invalid_pronunciation`, `invalid_fluency`, `invalid_both` | The response stopped early, could not be parsed or failed the feedback checks. Check which comment was saved before retrying. |
 
 The API allows 30 seconds per Groq call and at most one automatic retry for transport failures, HTTP 408, 429, 500, 502–504, malformed replies or invalid comments. A provider retry delay over five seconds or an unreadable delay leaves the retry to the teacher. Before a second call, the API rechecks access, the selected revision and the active generation claim. Repeated failures leave the teacher’s existing draft available for review.
+
+#### Validation reasons after migration 0035
+
+For an invalid comment, look for `fluency_reason` or `pronunciation_reason` on the failed API attempt. Both can appear together. A final failure also includes these fields in the browser warning, with `none` for an unaffected field. For example, a warning with `code="invalid_fluency" fluency_reason="numeric_content" attempt=1 retrying=true` means Groq will receive a request to rewrite the pacing advice without numbers. Check the next line with the same reference for the outcome. A manual retry starts a new reference.
+
+| Reason | What the API found |
+| --- | --- |
+| `missing_field`, `wrong_type`, `empty_field` | The required comment was absent, was a non-string value or contained no text. |
+| `control_character`, `too_long` | The comment contained a forbidden control character or exceeded 1,000 characters after whitespace cleanup. |
+| `band_reference`, `score_reference` | The comment mentioned a band or used scoring language such as a percentage. |
+| `numeric_content` | A numeral appeared outside a supported exercise quantity. A score written as `85/100` also triggers this check. |
+
+Verify with a synthetic review that a retry keeps the accepted comment and uses no additional Azure seconds. If validation fails, compare the reference and reason in the console and API log. Never paste the learner's words or the provider reply into logs to diagnose a failure.
 
 ### Speech runtime reliability
 
@@ -226,6 +239,12 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 ### Optional speaking provider
 
 After deploying the API through migration 0029, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
+
+### Staging results for PR 79
+
+[PR #79](https://github.com/nglphucvinh/english-teaching-platform/pull/79) merged into `main` at [`ded78b0`](https://github.com/nglphucvinh/english-teaching-platform/commit/ded78b0715de2638726fdfd5bf5e7220f1454cca) on 30 December 2026. Render reported the [API](https://dashboard.render.com/web/srv-dckv5c29lscs73alta20/deploys/dep-dcqc47qjnfac73f1al80) live at 08:37:34 UTC and the [static site](https://dashboard.render.com/static/srv-dckvcq2fngtc739hep90/deploys/dep-dcqc7ipksfps738na4l0) live at 08:44:02 UTC. Both the API and the web proxy returned HTTP 200 on `/api/health` with a healthy database.
+
+The owner set `RUST_LOG` and confirmed that [API diagnostics](#diagnose-groq-pronunciation-feedback) captured two `invalid_fluency` attempts at 08:48 UTC under one reference. **Retry fluency feedback** succeeded on its first attempt at 08:49 UTC. PR #79 identified the rejected field only. The specific validation rule remains unknown. The changes in migration 0035 and the new per-field diagnostics await deployment.
 
 ### Staging results for PR 78
 

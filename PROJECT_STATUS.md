@@ -7,7 +7,7 @@
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Rust application with optional speech tools<br>
-**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice and the [Speaking Transcriber through Step 23B.1d.3](deploy/render.md#staging-results-for-pr-78) are on Render staging. Verify [word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) remains a separate public demo. Physical mobile and Step 18 launch checks remain open. Production remains disabled.
+**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice and the [Speaking Transcriber through PR #79](deploy/render.md#staging-results-for-pr-79) are on Render staging. Deploy the [Groq validation update](#groq-feedback-validation) next. Verify [word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) remains a separate public demo. Physical mobile and Step 18 launch checks remain open. Production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -499,6 +499,8 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
+[PR #79](https://github.com/nglphucvinh/english-teaching-platform/pull/79) merged at `ded78b0` on 30 December 2026. Both [Render services](deploy/render.md#staging-results-for-pr-79) are live on that commit. The owner configured `RUST_LOG`. The [validation update](#groq-feedback-validation) on `codex/groq-feedback-validation` requires migration 0035 and awaits deployment.
+
 [PR #78](https://github.com/nglphucvinh/english-teaching-platform/pull/78) merged Step 23B.1d.3 at `18fdbd3` on 30 December 2026. [Main CI](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/52704958727) passed. The owner reported deployment and Render confirmed both [staging services](deploy/render.md#staging-results-for-pr-78) live on that commit. The public frontend contains the [word review controls](#step-23b1d3-teacher-review-of-pronunciation-examples).
 
 [PR #75](https://github.com/nglphucvinh/english-teaching-platform/pull/75) merged Step 23B.1d.2 into `main` at `7c0690e` on 29 December 2026. Both [Render staging services](deploy/render.md#staging-results-for-pr-75) ran that commit after deployment. The [main CI run](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/52545991986) passed Rust, frontend and Linux AMD64 and ARM64 package checks. Sourcery skipped the PR because its monthly allowance was exhausted.
@@ -533,7 +535,7 @@ cargo fmt --all
 
 ## 12. Next Recommended Work
 
-1. Run the [PR #78 word review checks](deploy/render.md#verify-pronunciation-word-review). Check teacher edits and undo after [automatic feedback refinement](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) and exercise local Praat fallback on staging before Step 23B.1e tutor validation. Compare [pronunciation suggestions](docs/azure-pronunciation.md#detailed-assessment) with tutor judgments, tracking missed issues, false alarms, time saved and cost. Verify live three-minute processing, saved-clip usage, failure recovery and mobile playback on staging. Keep the [remaining simulator work](#remaining-step-23-work) open.
+1. Deploy the validation update to the API and frontend, confirm migration 0035 and check [field-specific diagnostics](deploy/render.md#validation-reasons-after-migration-0035). Run the [staging word review checks](deploy/render.md#verify-pronunciation-word-review). Check teacher edits and undo after [automatic feedback refinement](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) and exercise local Praat fallback on staging before Step 23B.1e tutor validation. Compare [pronunciation suggestions](docs/azure-pronunciation.md#detailed-assessment) with tutor judgments, tracking missed issues, false alarms, time saved and cost. Verify live three-minute processing, saved-clip usage, failure recovery and mobile playback on staging. Keep the [remaining simulator work](#remaining-step-23-work) open.
 2. Repeat the [Speaking preview walkthrough](deploy/render.md#verify-speaking-previews-with-two-roles) and Reading and Writing checks on staging with synthetic data. Confirm the selected provider and validate output with the tutor before classroom use.
 3. Continue [Step 18 staging validation](deploy/render.md#5-validate-staging-and-control-costs) with course quotas, slow uploads and overdue cleanup across an API restart. Record cold starts, memory and temporary disk use.
 4. Test physical microphones and permission denial. Compare Render bandwidth and Neon compute over representative periods. Review MFA, R2 token scope and spending alerts.
@@ -722,4 +724,10 @@ The owner reported a failed first generation after excluding a word. A manual re
 
 - Send all included replay occurrences and ask Groq to identify supported patterns and cite two or three representative words when available. Preserve the original clip, per-occurrence exclusions and protection for teacher edits.
 - Retry transient failures once and validate each criterion separately. Keep each valid suggestion on subsequent retries. Correlate the teacher message, browser console and [Render API diagnostics](deploy/render.md#diagnose-groq-pronunciation-feedback) with a random reference. Keep words, scores, recordings, student identifiers and raw provider output out of logs.
-- This follow-up requires an API and frontend deployment. The last verified staging build is [PR #78](deploy/render.md#staging-results-for-pr-78). No additional migration is needed.
+- [PR #79 deployed](deploy/render.md#staging-results-for-pr-79) without a migration. In a subsequent incident both attempts under one reference failed with `invalid_fluency`. A manual retry succeeded under a new reference. This confirms rejection of the generated fluency comment. PR #79 cannot identify which rule failed.
+
+### Groq feedback validation
+
+- The previous check rejected every digit and internal line break. Both could reject useful advice. Neither is a confirmed cause of the staging incident. Allow supported exercise quantities such as “3 times” and “30 seconds”, normalize ordinary whitespace and keep blocking scores, band references and unsupported numerals.
+- Store fixed per-field reasons with the private assessment using [migration 0035](backend/migrations/0035_pronunciation_feedback_rejections.sql). Correct only missing comments on automatic or manual retry, including after reopening. Never log rejected text or resend it. Reset reasons on success, changes to exclusions or a fresh assessment. Release removes private results.
+- Local simulated tests cover a corrected fluency comment, preserved pronunciation, a manual retry after reopening, browser and API diagnostics and unchanged Azure usage. Live provider validation remains open. Deploy the API first, then the frontend. Keep the existing logging filter.

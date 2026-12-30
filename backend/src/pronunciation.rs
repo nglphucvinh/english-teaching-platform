@@ -1,6 +1,7 @@
 //! Teacher-initiated Azure checks. Private results expire on release.
 use super::*;
 mod coaching;
+mod validation;
 use accounts::database_error;
 use courses::access;
 use serde_json::{Value, json};
@@ -263,6 +264,9 @@ struct Assessment {
     excluded: Vec<i32>,
     suggestion: Option<String>,
     fluency_suggestion: Option<String>,
+    #[sqlx(json)]
+    #[serde(skip)]
+    feedback_rejections: validation::Rejections,
 }
 
 #[derive(FromRow)]
@@ -402,7 +406,7 @@ pub(super) async fn assess(
     let mut tx = access(&state.database, &user, course, true, false).await?;
     let clip = review.authorized(&mut tx, Some(input.attempts)).await?;
     let saved: Option<Assessment> = sqlx::query_as(
-        "SELECT evidence,revision,excluded,suggestion,fluency_suggestion FROM pronunciation_results
+        "SELECT evidence,revision,excluded,suggestion,fluency_suggestion,feedback_rejections FROM pronunciation_results
          WHERE file_id=$1 AND start_ms=$2 AND end_ms=$3",
     )
     .bind(id)
@@ -438,7 +442,7 @@ pub(super) async fn assess(
                 // Commit before calling Groq. Failed coaching must never restore stale notes.
                 sqlx::query(
                     "UPDATE pronunciation_results SET excluded=$4,revision=revision+1,
-                    suggestion=NULL,fluency_suggestion=NULL,generating_until=NULL
+                    suggestion=NULL,fluency_suggestion=NULL,generating_until=NULL,feedback_rejections='{}'
                     WHERE file_id=$1 AND start_ms=$2 AND end_ms=$3",
                 )
                 .bind(id)
@@ -452,6 +456,7 @@ pub(super) async fn assess(
                 result.excluded.clone_from(indices);
                 result.suggestion = None;
                 result.fluency_suggestion = None;
+                result.feedback_rejections = Default::default();
             }
         }
         tx.commit().await.map_err(database_error)?;
@@ -513,7 +518,7 @@ pub(super) async fn assess(
             "INSERT INTO pronunciation_results(file_id,start_ms,end_ms,evidence) VALUES ($1,$2,$3,$4)
              ON CONFLICT (file_id,start_ms,end_ms) DO UPDATE SET evidence=excluded.evidence,
                 revision=pronunciation_results.revision+1, excluded='{}',
-                suggestion=NULL,fluency_suggestion=NULL,generating_until=NULL
+                suggestion=NULL,fluency_suggestion=NULL,generating_until=NULL,feedback_rejections='{}'
              WHERE pronunciation_results.revision=$5 RETURNING revision",
         )
         .bind(id)
@@ -523,7 +528,7 @@ pub(super) async fn assess(
         .bind(input.refresh_revision)
         .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(CONFLICT)?;
         tx.commit().await.map_err(database_error)?;
-        Ok(Assessment { evidence, revision, excluded: vec![], suggestion: None, fluency_suggestion: None })
+        Ok(Assessment { evidence, revision, excluded: vec![], suggestion: None, fluency_suggestion: None, feedback_rejections: Default::default() })
     }
     .await;
     sqlx::query("UPDATE pronunciation_budget SET busy_until=NULL WHERE lease=$1")
@@ -562,6 +567,7 @@ mod tests {
             revision: 1,
             suggestion: None,
             fluency_suggestion: None,
+            feedback_rejections: Default::default(),
         };
         // The old rounded mean cannot yield an exact adjusted score.
         let input = result.coaching_input();

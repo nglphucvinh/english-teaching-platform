@@ -18,13 +18,13 @@ Rust web platform for an IELTS tutor and adult students. Optional pronunciation 
 
 [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the [local comparison](tools/pronunciation/README.md) of OpenPronounce, Whisper Phoneme CTC and Praat. [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged the [Step 23B.1b public Static Space pilot](tools/pronunciation/PILOT.md), which uses Praat WebAssembly to detect pauses in browser-generated tones. [Try Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) in a browser without signing in. Docker remains a separate fallback for the pilot.
 
-[Step 23B.1d.3 is on Render staging](deploy/render.md#staging-results-for-pr-78). Teachers can [review every flagged word](docs/azure-pronunciation.md#review-recognition-errors-before-sharing) and exclude recognition errors from Groq feedback. Automatic coaching remains the default. Teachers can also review the words first. Azure checks only the selected clip, and Praat provides local pause timing when Azure is unavailable. See the [Render build and startup commands](deploy/render.md#optional-step-23b1c-pronunciation-checks).
+[PR #79 is on Render staging](deploy/render.md#staging-results-for-pr-79). Teachers can [review every flagged word](docs/azure-pronunciation.md#review-recognition-errors-before-sharing) and exclude recognition errors from Groq feedback. Automatic coaching remains the default. Teachers can also review the words first. Azure checks only the selected clip, and Praat provides local pause timing when Azure is unavailable. See the [Render build and startup commands](deploy/render.md#optional-step-23b1c-pronunciation-checks).
 
 ## Staging and production deployment
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #78 deployment record](deploy/render.md#staging-results-for-pr-78) for the latest staging confirmation and remaining checks. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #79 deployment record](deploy/render.md#staging-results-for-pr-79) for the latest staging confirmation and remaining checks. Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -383,7 +383,7 @@ Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignmen
 
 ## Speaking Transcriber
 
-**[Step 23B.1d.3 is on staging](deploy/render.md#staging-results-for-pr-78).** As a teacher, open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. You can also open **Courses → your course → Speaking**. New teacher uploads support private previews when a provider is configured. Manual review remains available.
+**[Groq feedback reliability is on staging](deploy/render.md#staging-results-for-pr-79).** As a teacher, open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. You can also open **Courses → your course → Speaking**. New teacher uploads support private previews when a provider is configured. Manual review remains available.
 
 1. Choose **New speaking review**, an enrolled student, a title and Part 1, 2, 3 or Full mock. Enter up to 30 questions or cues, one per line. Upload the recording and check the selected student. The student and exercise are fixed on save.
 2. With Groq configured, **Groq · Private preview** is selected by default. New reviews rely on the platform agreement for audio processing. Choose **Save private preview**. Processing starts immediately. You can leave and reopen the review.
@@ -405,7 +405,7 @@ For older [Step 23A reviews](deploy/render.md#staging-results-for-pr-51), permis
 
 ### Transcriber API and deployment
 
-Deploy all API replicas through [migration 0034](backend/migrations/0034_pronunciation_review.sql) before the Step 23B.1d.3 frontend. The [pronunciation endpoints and runtime](docs/azure-pronunciation.md#api-and-privacy) are independent of the [preview provider](backend/migrations/0029_speaking_provider.sql). This includes [teacher reviews](backend/migrations/0027_speaking_reviews.sql) and [preview jobs](backend/migrations/0028_speaking_previews.sql). Configure secrets on the backend only. For Render, select the API service and open **Environment**.
+For the pending validation update, deploy all API replicas through [migration 0035](backend/migrations/0035_pronunciation_feedback_rejections.sql), then deploy the frontend for [browser diagnostics](deploy/render.md#validation-reasons-after-migration-0035). Exercise quantities such as “3 times” are allowed. A failed comment gets specific correction instructions on retry. The [pronunciation endpoints and runtime](docs/azure-pronunciation.md#api-and-privacy) are independent of the [preview provider](backend/migrations/0029_speaking_provider.sql). This includes [teacher reviews](backend/migrations/0027_speaking_reviews.sql) and [preview jobs](backend/migrations/0028_speaking_previews.sql). Configure secrets on the backend only. For Render, select the API service and open **Environment**.
 
 | Backend setting | Purpose |
 | --- | --- |
