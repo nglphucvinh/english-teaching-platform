@@ -1,6 +1,6 @@
 # Azure Pronunciation Assessment for the Speaking Transcriber
 
-**Step 23B.1d.1 · [Deployed to Render staging](../deploy/render.md#staging-results-for-pr-74) · 29 December 2026.** The [PR #74 API startup](../deploy/render.md#staging-results-for-pr-74) disabled Azure for that process. [Step 23B.1d.2](../deploy/render.md#speech-runtime-reliability) addresses the timeout. Azure is the primary pronunciation check when configured. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
+**Step 23B.1d.2 · [Deployed to Render staging](../deploy/render.md#staging-results-for-pr-75) · 29 December 2026.** After the [startup fix](../deploy/render.md#speech-runtime-reliability), the owner confirmed that Groq automatically updates [IELTS Speaking feedback](#automatic-ielts-feedback-refinement) after an Azure pronunciation assessment. Azure is the primary pronunciation check when configured. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
 
 ## Teacher workflow
 

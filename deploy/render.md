@@ -102,7 +102,7 @@ If startup fails, inspect **Logs** for the first error. Check the [listening por
 
 ### Optional Step 23B.1c pronunciation checks
 
-On 29 December 2026 the Render CLI showed `etp-api-staging` on the native Rust Free plan in Singapore, with automatic deploys off. The [PR #74 deployment](#staging-results-for-pr-74) used the speech startup wrapper. [Render’s native runtimes](https://render.com/docs/native-runtimes) include Python 3, pip and FFmpeg on Debian 12. [Free services](https://render.com/docs/free) have no shell access. Use the build and service logs to check the hosted runtime.
+On 29 December 2026 the Render CLI showed `etp-api-staging` on the native Rust Free plan in Singapore, with automatic deploys off. The [PR #75 deployment](#staging-results-for-pr-75) passed the speech checks during build and startup. [Render’s native runtimes](https://render.com/docs/native-runtimes) include Python 3, pip and FFmpeg on Debian 12. [Free services](https://render.com/docs/free) have no shell access. Use the build and service logs to check the hosted runtime.
 
 The [Debian 12 rehearsal](test-render-speech.sh) passed locally on Linux AMD64 as a non-root user. Both checks reported Python 3.11.2, Speech SDK 1.53.2 and FFmpeg 5.1.9. Removing the runtime disabled Azure while preserving the Groq selection in a stub API process. The [PR #73 deployment record](#staging-results-for-pr-73) covers the teacher workflow. Use the [startup troubleshooting guide](#speech-runtime-reliability) if the API is live but Azure is unavailable.
 
@@ -123,7 +123,7 @@ For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verif
 
 ### Speech runtime reliability
 
-Step 23B.1d.2 changes only the offline checks. Keep the existing build and start commands, provider settings and Azure credentials. For staging, deploy only the API for this fix. The [PR #74 frontend](#staging-results-for-pr-74) already includes automatic refinement.
+Step 23B.1d.2 changes only the offline checks. Keep the existing build and start commands, provider settings and Azure credentials. This fix requires only an API deployment. Both [staging services](#staging-results-for-pr-75) now run PR #75.
 
 1. Find `Speech runtime OK` **after** `Running 'bash deploy/render-speech.sh start'`. The earlier build message and a healthy `/api/health` response alone cannot confirm the speech runtime.
 2. Each FFmpeg check (version and synthetic clip decode) has 15 seconds per attempt. A timeout allows one immediate retry of that operation. A retry followed by `Speech runtime OK` needs no intervention. The entire check has a 70-second deadline and two seconds for termination. The API starts after the check, so a slow check can delay port detection.
@@ -205,14 +205,22 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 
 After deploying the API through migration 0029, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
 
+### Staging results for PR 75
+
+[PR #75](https://github.com/nglphucvinh/english-teaching-platform/pull/75) merged Step 23B.1d.2 at [`7c0690e`](https://github.com/nglphucvinh/english-teaching-platform/commit/7c0690e77484b84499b1f5d0744758024962aff6) on 29 December 2026. Render confirmed the [API deployment](https://dashboard.render.com/web/srv-dckv5c29lscs73alta20/deploys/dep-dcpsip3tqb8s73bqud2g) went live at 14:55:56 UTC and the frontend at 15:01:27 UTC on the same commit. The owner confirmed that **Check with Azure** works and that Groq automatically updates the IELTS Speaking feedback after the assessment.
+
+- **Build and startup** — Both logged `Speech runtime OK` on 29 December at 14:53:49 and 14:55:51 UTC respectively. Python 3.11.2, Speech SDK 1.53.2 and FFmpeg 5.1.9 produced the expected 32,000 PCM bytes offline. Neither check required a retry.
+- **Follow-up** — The speech check passed again on 30 December at 01:07:40 UTC. The [API](https://etp-api-staging.onrender.com/api/health) and [web proxy](https://etp-web-staging.onrender.com/api/health) both returned HTTP 200 with healthy database status.
+- **Remaining verification** — Confirm migration 0033 independently. Use synthetic speech to check [both criteria and undo](../docs/azure-pronunciation.md#automatic-ielts-feedback-refinement), saved-clip reuse, teacher edits and release. Verify the local Praat fallback separately.
+
 ### Staging results for PR 74
 
-[PR #74](https://github.com/nglphucvinh/english-teaching-platform/pull/74) merged at `c0a91a4` on 29 December 2026. The [API deployment](https://dashboard.render.com/web/srv-dckv5c29lscs73alta20/deploys/dep-dcps2op42hec7396osd0) went live at 14:21:54 UTC. The frontend went live at 14:29:47 UTC. The Render CLI confirmed that both services run `c0a91a4`.
+[PR #74](https://github.com/nglphucvinh/english-teaching-platform/pull/74) merged at `c0a91a4` on 29 December 2026. The [API deployment](https://dashboard.render.com/web/srv-dckv5c29lscs73alta20/deploys/dep-dcps2op42hec7396osd0) went live at 14:21:54 UTC. The frontend went live at 14:29:47 UTC. At that point both services ran `c0a91a4`.
 
 - At 14:19:40 UTC the build passed the offline check with Python 3.11.2, Speech SDK 1.53.2 and FFmpeg 5.1.9. At 14:21:51 UTC `/usr/bin/ffmpeg -version` exceeded the old five-second startup limit. The wrapper disabled Azure for that API process. The logs do not establish why FFmpeg was slow.
 - After the frontend deployment, the [staging site](https://etp-web-staging.onrender.com) served `english-platform-frontend-bbadbffb247796e3_bg.wasm`. The bundle contained the new Groq feedback refinement message for Fluency and coherence and Pronunciation. The direct and proxied health endpoints both returned HTTP 200 with healthy database status.
-- The latest API startup log still showed Azure disabled for that process. No Azure request was involved in the startup error.
-- Follow [Step 23B.1d.2](#speech-runtime-reliability) before verifying automatic feedback with synthetic speech. Independent verification of migration 0033 remains open.
+- The PR #74 API startup log showed Azure disabled for that process. No Azure request was involved in the startup error.
+- [PR #75](#staging-results-for-pr-75) resolved this startup incident.
 
 ### Staging results for PR 73
 
@@ -220,7 +228,7 @@ After deploying the API through migration 0029, open **etp-api-staging → Envir
 
 - **Teacher access** — Open **Grading → Speaking transcriber**, select a course and choose **Open transcriber**. Alternatively, open **Speaking** inside the course.
 - **Release scope** — [Migration 0031](../backend/migrations/0031_pronunciation_direct.sql) supports direct checks of 1–180 seconds. [Migration 0032](../backend/migrations/0032_pronunciation_results.sql) removes the per-recording cap and stores private interval results until feedback release. The monthly budget remains in effect.
-- **Outstanding checks** — Verify the hosted runtime logs and migration history, then follow the [pronunciation checks](#optional-step-23b1c-pronunciation-checks) with synthetic speech. Record the live three-minute result, Groq note, usage before and after reopening the same interval, and mobile playback. The earlier [F0 measurements](../docs/azure-pronunciation.md#integrated-f0-test) came from the local worker.
+- **Follow-up** — Hosted runtime checks passed with [PR #75](#staging-results-for-pr-75). Verify migration history and follow the [pronunciation checks](#optional-step-23b1c-pronunciation-checks) with synthetic speech. Record the live three-minute result, Groq note, usage before and after reopening the same interval, and mobile playback. The earlier [F0 measurements](../docs/azure-pronunciation.md#integrated-f0-test) came from the local worker.
 
 ### Staging results for PR 52
 
