@@ -16,7 +16,7 @@ def score(value):
 
 
 def markers(results, length_ms):
-    """Summarize all scored words. Keep only the most useful replay evidence."""
+    """Summarize all scored words. Keep all review occurrences in playback order."""
     candidates = []
     total = count = weighted_flow = flow_words = 0
     for row in results:
@@ -52,13 +52,13 @@ def markers(results, length_ms):
             flow_words += count - previous
     if not count:
         raise ValueError("No word evidence")
-    candidates.sort(key=lambda item: (not item["flagged"], item["accuracy"]))
     return {
         "accuracy": round(total / count, 1),
+        "accuracy_sum": total,
         "fluency": round(weighted_flow / flow_words, 1) if flow_words == count else None,
         "words": count,
         "attention": len(candidates),
-        "cues": sorted(candidates[:12], key=lambda item: item["start_ms"]),
+        "cues": sorted(candidates, key=lambda item: item["start_ms"]),
     }
 
 

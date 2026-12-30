@@ -648,6 +648,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
     let history = RwSignal::new(None::<ielts_feedback::refinement::Refinement>);
     let alternatives = RwSignal::new(<[Option<String>; 4]>::default());
     let checking = RwSignal::new(false);
+    let pending_words = RwSignal::new(false);
     let reviewed = RwSignal::new(false);
     let answers = RwSignal::new(vec![Answer::default(); count]);
     let message = RwSignal::new(String::new());
@@ -685,6 +686,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
     let ready = move || {
         draft.ready()
             && !checking.get()
+            && !pending_words.get()
             && !desk.busy.get()
             && editor.ready()
             && (!assisted || reviewed.get())
@@ -759,7 +761,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
     view! {
         {draft.notice()}
         <div hidden=move||preview.get()>
-            <pronunciation::Panel desk=desk id=id status=detail.pronunciation audio=audio remaining=remaining append=append refinement=refinement checking=checking />
+            <pronunciation::Panel desk=desk id=id status=detail.pronunciation audio=audio remaining=remaining append=append refinement=refinement checking=checking pending=pending_words />
         </div>
         <fieldset class="voice-editor account-form" disabled=move||desk.busy.get()||!draft.editable() hidden=move||preview.get()>
             {assisted.then(||view!{
@@ -819,6 +821,9 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
                 disabled=move||answers.with(|a|a.iter().all(|v|v.transcript.trim().is_empty()))
                 on:change=move|e|share.set(event_target_checked(&e)) />"I reviewed the transcripts and want to share them."</label>
             <small>"Only the selected student will receive this recording, the exercise, timestamps and feedback. Sharing transcripts and estimates is optional."</small>
+            <Show when=move||pending_words.get()>
+                <small>"Save or discard your word choices in Pronunciation before previewing feedback."</small>
+            </Show>
             <button type="button" class="primary-button" disabled=move||!ready() on:click=move|_|preview.set(true)>"Preview feedback"</button>
         </fieldset>
         <Show when=move||preview.get()>

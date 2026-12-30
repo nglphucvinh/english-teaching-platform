@@ -78,7 +78,13 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(result["cues"], [])
         self.assertEqual(result["accuracy"], 95)
         self.assertIsNone(result["fluency"])
-        self.assertEqual(len(markers([{"Words": [word()] * 15}], 1000)["cues"]), 12)
+
+    def test_retains_every_candidate_in_playback_order(self):
+        words = [word(ms=i * 250, accuracy=40 + i) for i in reversed(range(26))]
+        result = markers([{"Words": words}], 7000)
+        self.assertEqual(result["accuracy_sum"], sum(range(40, 66)))
+        self.assertEqual(result["attention"], 26)
+        self.assertEqual([c["start_ms"] for c in result["cues"]], list(range(0, 6500, 250)))
 
     def test_lower_scores_sounds_and_weighted_fluency(self):
         low = word(ms=50, error="None", accuracy=73)

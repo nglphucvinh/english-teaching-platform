@@ -746,14 +746,28 @@ async fn mock_coach(
         }
         assert_eq!(schema["schema"]["required"],json!(["feedback","fluency"]));
         let input=body["messages"][1]["content"].as_str().unwrap();
-        assert!(input.contains("comfortable") && input.contains("82.5"));
+        let coaching: Value = serde_json::from_str(input).unwrap();
+        match coaching["words_assessed"].as_u64().unwrap() {
+            112 => assert!(input.contains("comfortable") && input.contains("82.5")),
+            111 => {
+                assert_eq!(coaching["accuracy"], 82.7);
+                assert_eq!(coaching["review_words"], json!([]));
+            },
+            110 => {
+                assert_eq!(coaching["accuracy"], 82.9);
+                assert_eq!(coaching["review_words"].as_array().unwrap().len(), 5);
+                assert!(!input.contains("comfortable") && !input.contains("awesome"));
+            },
+            _ => panic!("Unexpected word count"),
+        }
         for forbidden in ["start_ms","name.wav","student_id","questions","transcript","audio"] {
             assert!(!input.contains(forbidden));
         }
         if counter.fetch_add(1,Ordering::SeqCst)==0 && fail_first {
             return Json(json!({"choices":[{"finish_reason":"length"}]}));
         }
-        let message=json!({"feedback":"Replay comfortable, then say it in a short sentence.","fluency":"Practise pausing between phrases."});
+        let feedback = if input.contains("comfortable") {"Replay comfortable, then say it in a short sentence."} else {"Practise saying a short sentence clearly."};
+        let message=json!({"feedback":feedback,"fluency":"Practise pausing between phrases."});
         Json(json!({"choices":[{"finish_reason":"stop","message":{"content":message.to_string()}}]}))
     }));
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -819,6 +833,107 @@ async fn pronunciation_four_clips_and_feedback_retry_reuse_saved_evidence(pool: 
         4
     );
     server.abort();
+}
+
+#[sqlx::test]
+async fn pronunciation_review_filters_feedback_persists_and_restores(pool: PgPool) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (provider, server) = mock_coach(calls.clone(), true).await;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let client = Client::with_pronunciation(
+        &pool,
+        Some(provider),
+        crate::materials::Storage::new(Arc::new(object_store::memory::InMemory::new())),
+        None,
+        Some(crate::pronunciation::Provider::fake(1, gate.clone())),
+    );
+    let c = class_with_client(&pool, client).await;
+    let (review, _, _) = c.make_with_provider(false, "manual", "Groq").await;
+    let path = format!("{review}/pronunciation");
+    gate.notify_one();
+    let run = json!({"attempts":0,"start_ms":0,"end_ms":1000,"defer_feedback":true});
+    let first = c.client.call("POST", &path, &c.teacher, run, 200).await;
+    assert!(first["suggestion"].is_null());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let open = json!({"attempts":1,"start_ms":0,"end_ms":1000});
+    let mut change = open.clone();
+    for invalid in [json!([-1]), json!([1]), json!([0, 0])] {
+        change["selection"] = json!({"revision":0,"excluded":invalid});
+        c.client
+            .call("POST", &path, &c.teacher, change.clone(), 422)
+            .await;
+    }
+    change["selection"] = json!({"revision":0,"excluded":[0]});
+    c.client
+        .call("POST", &path, &c.student, change.clone(), 403)
+        .await;
+    let failed = c
+        .client
+        .call("POST", &path, &c.teacher, change.clone(), 200)
+        .await;
+    assert!(failed["suggestion"].is_null());
+    assert_eq!(failed["excluded"], json!([0]));
+    c.client
+        .call("POST", &path, &c.teacher, change.clone(), 409)
+        .await;
+    change["selection"]["revision"] = json!(1);
+    let updated = c
+        .client
+        .call("POST", &path, &c.teacher, change.clone(), 200)
+        .await;
+    assert_eq!(
+        updated["suggestion"],
+        "Practise saying a short sentence clearly."
+    );
+    let reopened = c.client.call("POST", &path, &c.teacher, open, 200).await;
+    assert_eq!(reopened, updated);
+    change["selection"]["excluded"] = json!([]);
+    let restored = c.client.call("POST", &path, &c.teacher, change, 200).await;
+    assert!(
+        restored["suggestion"]
+            .as_str()
+            .unwrap()
+            .contains("comfortable")
+    );
+    assert_eq!(restored["revision"], 2);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    server.abort();
+}
+
+#[sqlx::test]
+async fn pronunciation_only_explicit_legacy_refresh_spends_more_quota(pool: PgPool) {
+    let (c, gate) = pronunciation_class(&pool, 2).await;
+    let (review, _, _) = c.audio_review(false).await;
+    let path = format!("{review}/pronunciation");
+    let mut run = json!({"attempts":0,"start_ms":0,"end_ms":1000});
+    gate.notify_one();
+    c.client
+        .call("POST", &path, &c.teacher, run.clone(), 200)
+        .await;
+    run["attempts"] = json!(1);
+    run["refresh_revision"] = json!(0);
+    c.client
+        .call("POST", &path, &c.teacher, run.clone(), 409)
+        .await;
+    sqlx::query("UPDATE pronunciation_results SET evidence=jsonb_set(evidence-'accuracy_sum','{attention}','26')")
+        .execute(&pool).await.unwrap();
+    let mut open = run.clone();
+    open["refresh_revision"] = Value::Null;
+    let old = c.client.call("POST", &path, &c.teacher, open, 200).await;
+    assert_eq!(old["evidence"]["attention"], 26);
+    assert_eq!(old["cached"], true);
+    gate.notify_one();
+    let fresh = c.client.call("POST", &path, &c.teacher, run, 200).await;
+    assert_eq!(fresh["cached"], false);
+    assert_eq!(fresh["revision"], 1);
+    assert_eq!(fresh["evidence"]["attention"], 1);
+    assert_eq!(
+        sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        2
+    );
 }
 
 #[sqlx::test]
