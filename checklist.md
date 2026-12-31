@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50) and the [Speaking Transcriber through PR #80](deploy/render.md#staging-results-for-pr-80) are on Render staging. Next, verify [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50) and the [Speaking Transcriber through PR #84](deploy/render.md#staging-results-for-pr-84) are on Render staging. Next, verify [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -273,7 +273,10 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Correct the transcript by question and add timestamps and feedback. Restore saved work without restoring approval.
 - [x] Verify optional teacher-approved Speaking practice estimates, feedback-only release and student access to their own returned work. Preserve formal grades.
 - [x] Verify [Render health, frontend controls and Neon migration 0027](deploy/render.md#staging-results-for-pr-51).
-- [ ] Verify both roles on staging with synthetic audio.
+- [x] Add [teacher-confirmed deletion](docs/speaking-transcriber.md#deleting-a-review) in [PR #84](https://github.com/nglphucvinh/english-teaching-platform/pull/84). Test Cancel, Escape and the red Delete button locally. Reject unauthorized and stale requests.
+- [x] Verify [deletion on Render staging](deploy/render.md#staging-results-for-pr-84). The review row disappeared first and Cloudflare later confirmed that the recording was gone.
+- [x] Simulate a storage permission failure in a [disposable bucket](deploy/test-storage.sh). Verify the retry removes only the selected object and clears the job.
+- [ ] Verify both roles on staging with synthetic audio. Include [deleting returned feedback](deploy/render.md#verify-speaking-previews-with-two-roles) and checking that the student loses access.
 
 #### Step 23B — Speaking feedback
 

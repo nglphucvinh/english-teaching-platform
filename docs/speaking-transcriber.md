@@ -1,6 +1,6 @@
 # Speaking transcriber for teachers
 
-**[Groq feedback validation on Render staging](../deploy/render.md#staging-results-for-pr-80) · 31 December 2026.** Teachers can review a recording against an IELTS exercise, edit feedback and optionally share a teacher-scored practice estimate. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**[Review deletion on Render staging](../deploy/render.md#staging-results-for-pr-84) · 31 December 2026.** Teachers can review a recording against an IELTS exercise, edit feedback and optionally share a teacher-scored practice estimate. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Current teacher workflow
 
@@ -11,13 +11,17 @@ Sign in as a teacher and use either route.
 
 Choose **Open review** to continue an existing review. For a new recording, choose **New speaking review**, select one learner, upload the audio and enter the exercise. **Save private preview** starts processing immediately under the existing platform agreement. Teachers can also choose manual review.
 
-In an active course, choose **Delete** beside **Open review**. Check the exercise and student, then choose **Cancel** to keep the review or the red **Delete** button to permanently remove the recording, transcript, pronunciation checks and feedback. The student immediately loses access to any returned review. After five minutes, the [storage worker](../README.md#transcriber-api-and-deployment) can remove the audio and verify deletion. Speaking homework in Assignments is unaffected.
-
 For optional pronunciation coaching, choose **Load recording** and open **Pronunciation · Private listening checks**. Select the learner’s answer. Tick **Review words before sending examples to Groq** if you want to listen first, then choose **Check with Azure**. The [word review guide](azure-pronunciation.md#review-recognition-errors-before-sharing) covers paging, exclusions, saved clips and older results.
 
 The backend prefers Groq when configured and supports explicit OpenAI selection. Previews stay tied to the named provider. Older [Step 23A](../deploy/render.md#staging-results-for-pr-51) transcription permissions do not cover feedback. [Speaking homework](../README.md#speaking-homework) remains separate.
 
 The teacher sees each answer with its transcript and note, then four criterion comments and a practice goal. The teacher listens, corrects the draft and checks it before release. If a correction changes the meaning or grammar, revisit the related comments. Editing does not send the recording again. Scores remain optional and teacher-entered. The student sees only what the teacher returns, plus the recording and questions shared for any permission request.
+
+## Deleting a review
+
+In an active course, the course teacher can choose **Delete** beside **Open review**. Check the exercise and student. Choose **Cancel** or press **Escape** to keep the review. The red **Delete** button permanently removes the review, transcript, pronunciation checks and feedback. If the review changed in another tab, choose **Refresh speaking** and check it again before confirming.
+
+Students immediately lose access to returned feedback and playback. Speaking homework in Assignments and course grades stay unchanged. The audio may still appear in R2 during the [five-minute grace period](../deploy/render.md#staging-results-for-pr-84). The platform then removes it automatically and retries if it cannot verify removal.
 
 ## Example review
 

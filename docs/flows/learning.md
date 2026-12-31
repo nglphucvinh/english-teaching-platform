@@ -173,3 +173,5 @@ flowchart TD
 ```
 
 **Check** Groq coaching runs automatically for eligible clips unless the teacher chooses to review the words first. Reopening a saved clip and updating feedback use no Azure seconds. An explicit recheck of an older truncated assessment consumes quota. Returning feedback clears private drafts, word choices and saved assessments. Course points stay unchanged.
+
+**Deleting a review** The active course teacher can [delete a draft or returned review](../speaking-transcriber.md#deleting-a-review) from the list. Confirmation removes access immediately. [R2 cleanup](../../deploy/render.md#staging-results-for-pr-84) follows a five-minute grace period. Speaking homework stays in Assignments.
