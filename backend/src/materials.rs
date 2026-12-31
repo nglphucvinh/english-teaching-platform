@@ -275,7 +275,8 @@ impl Storage {
 // as well as attached files so racing uploads can't bypass either limit.
 pub(super) async fn reserve(
     tx: &mut sqlx::PgConnection,
-    course: i64,
+    course: Option<i64>,
+    owner: i64,
     size: i64,
     folder: &str,
 ) -> Result<Key, StatusCode> {
@@ -285,13 +286,13 @@ pub(super) async fn reserve(
         .map_err(storage_error)?;
     let key = Key::from(format!("{folder}/{:032x}", u128::from_be_bytes(bytes)));
     let saved=sqlx::query(
-        "INSERT INTO material_cleanup (object_key,course_id,size_bytes,delete_after)
-         SELECT $1,$2,$3,NOW()+INTERVAL '15 minutes' FROM (
+        "INSERT INTO material_cleanup (object_key,course_id,size_bytes,uploader_id,delete_after)
+         SELECT $1,$2,$3,CASE WHEN $2::bigint IS NULL THEN $4::bigint END,NOW()+INTERVAL '15 minutes' FROM (
             SELECT size_bytes FROM lesson_materials m JOIN lessons l ON l.id=m.lesson_id WHERE l.course_id=$2
-            UNION ALL SELECT size_bytes FROM assignment_files WHERE course_id=$2
-            UNION ALL SELECT size_bytes FROM material_cleanup WHERE course_id=$2
+            UNION ALL SELECT size_bytes FROM assignment_files WHERE course_id=$2 OR ($2 IS NULL AND course_id IS NULL AND uploader_id=$4)
+            UNION ALL SELECT size_bytes FROM material_cleanup WHERE course_id=$2 OR ($2 IS NULL AND course_id IS NULL AND uploader_id=$4)
          ) objects HAVING COUNT(*)<200 AND COALESCE(SUM(size_bytes),0)+$3::bigint<=2147483648")
-        .bind(key.as_ref()).bind(course).bind(size).execute(tx).await.map_err(database_error)?;
+        .bind(key.as_ref()).bind(course).bind(size).bind(owner).execute(tx).await.map_err(database_error)?;
     if saved.rows_affected() == 0 {
         return Err(StatusCode::INSUFFICIENT_STORAGE);
     }
@@ -539,7 +540,7 @@ pub(super) async fn upload(
     } = incoming(&state, headers, body, UploadKind::Lesson).await?;
     let mut tx = lessons::begin(&state.database, &user, course, true).await?;
     draft(&mut tx, course, lesson, input.version).await?;
-    let key = reserve(&mut tx, course, size, "lessons").await?;
+    let key = reserve(&mut tx, Some(course), user.id, size, "lessons").await?;
     tx.commit().await.map_err(database_error)?;
     state.materials.reschedule_cleanup();
 

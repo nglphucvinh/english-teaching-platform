@@ -145,7 +145,7 @@ pub(super) async fn create(
         .map_err(database_error)?
         .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
     }
-    files::link(&mut tx, user.id, course, None, task.resource_id).await?;
+    files::link(&mut tx, user.id, Some(course), None, task.resource_id).await?;
     let id=sqlx::query_scalar(
         "INSERT INTO assignments(course_id,student_id,title,instructions,due_at,resource_id,creation_key,teacher_id,speaking,skill)
          SELECT $1,$2,$3,$4,to_timestamp($5),$6,$7,$8,$9,$10 WHERE to_timestamp($5)>clock_timestamp() RETURNING id"
@@ -306,7 +306,14 @@ pub(super) async fn submit(
     let target = Target::new(course, Kind::Homework, assignment, i64::from(input.attempt));
     target.lock(&mut tx, user.id).await?;
     target.finish(&mut tx, user.id, input.draft_version).await?;
-    files::link(&mut tx, user.id, course, Some(assignment), input.file_id).await?;
+    files::link(
+        &mut tx,
+        user.id,
+        Some(course),
+        Some(assignment),
+        input.file_id,
+    )
+    .await?;
     let id = sqlx::query_scalar(
         "INSERT INTO assignment_attempts(assignment_id,student_id,attempt,answer,file_id,course_id,audience,allow_transcription,speech_provider)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",

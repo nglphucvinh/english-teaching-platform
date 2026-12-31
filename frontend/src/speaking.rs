@@ -26,7 +26,7 @@ fn Player(
 #[component]
 pub(super) fn Playback(
     api: Api,
-    course: i64,
+    course: Option<i64>,
     id: i64,
     attempt: i32,
     #[prop(optional)] node: NodeRef<leptos::html::Audio>,
@@ -41,7 +41,8 @@ pub(super) fn Playback(
         busy.set(true);
         error.set("");
         spawn_local(async move {
-            let result = lessons::file_blob(api, id, Some(course)).await;
+            let url = format!("{}/assignment-files/{id}", workspace_url(course));
+            let result = lessons::file_blob(api, &url).await;
             if busy.is_disposed() {
                 return;
             }

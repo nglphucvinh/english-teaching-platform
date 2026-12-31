@@ -385,7 +385,9 @@ Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignmen
 
 ## Speaking Transcriber
 
-As a teacher, open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. You can also open **Courses → your course → Speaking**. New teacher uploads support private previews when a provider is configured. Manual review remains available.
+For an ad-hoc review, open **Tools → Speaking Assessment** and select Part 1, 2 or 3. [Private assessments](docs/speaking-transcriber.md#private-assessments-in-tools) belong to the teacher and have no course, student or release step. The teacher can reopen, edit and delete them from **Private review history**. Writing Assessment is coming soon.
+
+For a course review, open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. You can also open **Courses → your course → Speaking**. New teacher uploads support private previews when a provider is configured. Manual review remains available.
 
 1. Choose **New speaking review**, an enrolled student, a title and Part 1, 2, 3 or Full mock. Enter up to 30 questions or cues, one per line. Upload the recording and check the selected student. The student and exercise are fixed on save.
 2. With Groq configured, **Groq · Private preview** is selected by default. New reviews rely on the platform agreement for audio processing. Choose **Save private preview**. Processing starts immediately. You can leave and reopen the review.
@@ -408,6 +410,8 @@ For older [Step 23A reviews](deploy/render.md#staging-results-for-pr-51), permis
 **Manual review** works with both providers disabled. If processing fails, use **Check status**, **Retry preview** or **Continue manually**. Switching to manual work discards late results. Reopening or repeating a save reuses the same review. Explicit retries may incur another charge.
 
 ### Transcriber API and deployment
+
+Teacher Tools requires [migration 0036](backend/migrations/0036_teacher_tools.sql). The private endpoints under `/api/tools` reuse the transcriber, audio uploads and draft editor. Each teacher has a separate allowance of 200 files and 2 GiB, including pending uploads and recordings awaiting cleanup. Course storage quotas are unchanged.
 
 Render staging runs [migration 0035](backend/migrations/0035_pronunciation_feedback_rejections.sql) and the frontend with [browser diagnostics](deploy/render.md#validation-reasons-after-migration-0035). Groq feedback can include practice instructions such as “Repeat 3 times”. If a comment fails validation, the retry asks Groq to correct that field and keeps any valid comment. The [pronunciation endpoints and runtime](docs/azure-pronunciation.md#api-and-privacy) are independent of the [preview provider](backend/migrations/0029_speaking_provider.sql). This includes [teacher reviews](backend/migrations/0027_speaking_reviews.sql) and [preview jobs](backend/migrations/0028_speaking_previews.sql). Configure secrets on the backend only. For Render, select the API service and open **Environment**.
 

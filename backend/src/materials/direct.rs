@@ -41,7 +41,7 @@ pub(crate) async fn start(
     if !(1..=LIMIT).contains(&input.size) {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
-    let key = reserve(&mut tx, course, input.size as i64, "lessons").await?;
+    let key = reserve(&mut tx, Some(course), user.id, input.size as i64, "lessons").await?;
     tx.commit().await.map_err(database_error)?;
     state.materials.reschedule_cleanup();
 

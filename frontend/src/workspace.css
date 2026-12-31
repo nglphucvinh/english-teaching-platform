@@ -308,10 +308,20 @@ h2, h3 { letter-spacing: -.025em; }
     .queue-filters input[type=date] { appearance: none; }
 }
 @media (max-width: 400px) {
-    .teacher-courses .mast-inner nav button:nth-child(4) { flex-basis: 42px; }
-    .teacher-courses .mast-inner nav button:last-child { flex-basis: 66px; }
     .queue-filters { grid-template-columns: minmax(0,1fr); }
 }
 .daily h1 { font: 600 32px/1.2 var(--serif); margin: 0; }
 h1.detail-heading { margin-bottom: 0; font-size: 22px; letter-spacing: -.025em; }
 .course-detail .section-heading h2 { font-size: 18px; }
+
+.teacher-courses .mast-inner { gap:12px; }
+.teacher-courses .mast-inner nav { gap:2px; }
+.teacher-courses .mast-inner nav button { white-space:nowrap; padding-inline:10px; }
+@media (max-width: 1100px) {
+    .teacher-courses .mast-inner { flex-wrap:wrap; padding-top:12px; gap:6px; }
+    .teacher-courses .mast-inner nav { order:3; width:100%; }
+    .teacher-courses .mast-inner nav button { min-height:52px; flex:1; padding-inline:0; }
+}
+@media (max-width: 470px) {
+    .teacher-courses .mast-inner nav { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+}

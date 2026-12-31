@@ -3,7 +3,7 @@ use super::*;
 mod coaching;
 mod validation;
 use accounts::database_error;
-use courses::access;
+use courses::{ItemPath, workspace_access as access};
 use serde_json::{Value, json};
 use std::{process::Stdio, time::Duration};
 use tokio::{io::AsyncWriteExt, process::Command, time::timeout};
@@ -353,7 +353,7 @@ impl Evidence {
 }
 
 struct Review<'a> {
-    course: i64,
+    course: Option<i64>,
     id: i64,
     user: &'a AuthenticatedUser,
 }
@@ -364,15 +364,21 @@ impl Review<'_> {
         tx: &mut sqlx::PgConnection,
         attempts: Option<i32>,
     ) -> Result<Clip, StatusCode> {
-        sqlx::query_as("SELECT f.object_key,f.filename,f.size_bytes,e.version AS enrollment,
+        let version = transcriber::lock_owner(tx, self.course, self.id, self.user.id)
+            .await
+            .map_err(|e| {
+                if e == StatusCode::NOT_FOUND {
+                    CONFLICT
+                } else {
+                    e
+                }
+            })?;
+        sqlx::query_as("SELECT f.object_key,f.filename,f.size_bytes,$2::bigint AS enrollment,
           (r.speech_provider='Groq' AND (NOT r.permission_requested OR (r.ai_mode='request' AND r.allow_transcription))) AS groq
           FROM speaking_reviews r JOIN assignment_files f ON f.id=r.file_id
-          JOIN enrollments e ON e.course_id=r.course_id AND e.student_id=r.student_id
-          JOIN app_users u ON u.id=r.student_id WHERE r.course_id=$1 AND r.file_id=$2 AND r.teacher_id=$3
-          AND ($4::int IS NULL OR r.az_tries=$4)
-          AND (r.az_enrollment IS NULL OR r.az_enrollment=e.version)
-          AND r.released IS NULL AND e.status='active' AND u.is_active FOR UPDATE OF r FOR SHARE OF e,u")
-          .bind(self.course).bind(self.id).bind(self.user.id).bind(attempts)
+          WHERE r.file_id=$1 AND ($3::int IS NULL OR r.az_tries=$3)
+          AND (r.az_enrollment IS NULL OR r.az_enrollment=$2) AND r.released IS NULL")
+          .bind(self.id).bind(version).bind(attempts)
           .fetch_optional(tx).await.map_err(database_error)?.ok_or(CONFLICT)
     }
 }
@@ -398,7 +404,7 @@ async fn reserve(
 pub(super) async fn assess(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Path((course, id)): Path<(i64, i64)>,
+    Path(ItemPath { course, id }): Path<ItemPath>,
     Json(input): Json<Check>,
 ) -> Result<Json<Value>, StatusCode> {
     require_role(&user, "teacher")?;

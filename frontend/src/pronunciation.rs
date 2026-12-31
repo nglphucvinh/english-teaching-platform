@@ -312,8 +312,8 @@ impl PanelState {
                     }
                     self.generated.set(note.is_some());
                     let partial = match (note.is_some(), flow.is_some(), data.evidence.fluency.is_some()) {
-                        (true, false, true) => Some((Retry::Fluency, " Pronunciation feedback is saved. Check the existing fluency comment before sharing.")),
-                        (false, true, _) => Some((Retry::Pronunciation, " Fluency feedback is saved. Check the existing pronunciation comment before sharing.")),
+                        (true, false, true) => Some((Retry::Fluency, " Pronunciation feedback is saved. Check the existing fluency comment for accuracy.")),
+                        (false, true, _) => Some((Retry::Pronunciation, " Fluency feedback is saved. Check the existing pronunciation comment for accuracy.")),
                         _ => None,
                     };
                     self.retry.set(partial.map(|(kind,_)| kind)
@@ -336,7 +336,7 @@ impl PanelState {
                             feedback.push_str(if defer || (data.cached && !update) {
                                 " Review the words, then generate Groq feedback."
                             } else {
-                                " Groq feedback is unavailable. Check your existing comments before sharing or try again."
+                                " Groq feedback is unavailable. Check your existing comments for accuracy or try again."
                             });
                         }
                     }
@@ -350,7 +350,7 @@ impl PanelState {
                         if refresh {
                             self.refinement.invalidate.run(());
                         }
-                        "Assessment saved privately until you return feedback."
+                        "Assessment saved privately."
                     };
                     Ok((format!("{message}{feedback}"), vec![]))
                 }
@@ -398,6 +398,11 @@ pub(super) fn Panel(
     checking: RwSignal<bool>,
     pending: RwSignal<bool>,
 ) -> impl IntoView {
+    let guidance_id = if desk.course.is_none() {
+        "tools-clip-guidance"
+    } else {
+        "clip-guidance"
+    };
     let state = PanelState {
         status: RwSignal::new(status.clone()),
         busy: checking,
@@ -521,7 +526,7 @@ pub(super) fn Panel(
     view! {
         <details class="voice-card pronunciation">
             <summary>"Pronunciation · Private listening checks"</summary>
-            <p>"Select 1–180 seconds (up to 3 minutes) of learner speech. Listen first to exclude other speakers. Results stay private until cleared on feedback release. Scores never change grades."</p>
+            <p>"Select 1–180 seconds (up to 3 minutes) of learner speech. Listen first to exclude other speakers. Only you can see these results. Scores never change grades."</p>
             <fieldset disabled=move||state.busy.get()||desk.busy.get()||pending.get()>
                 {move||state.status.get().saved.map(|clips|view!{
                     <label>"Saved clips"
@@ -539,7 +544,7 @@ pub(super) fn Panel(
                 })}
                 <div class="course-actions">
                     {field("Start (seconds)",start,start_field)}{field("End (seconds)",end,end_field)}
-                    <button type="button" class="secondary-button" aria-describedby="clip-guidance" disabled=move||issue().is_some()
+                    <button type="button" class="secondary-button" aria-describedby=guidance_id disabled=move||issue().is_some()
                         on:click=move |_|play(audio,start.get_untracked(),end.get_untracked())>"Play selection"</button>
                 </div>
                 <p>{move||{
@@ -559,7 +564,7 @@ pub(super) fn Panel(
                         "Review words before sending examples to Groq"
                     </label>
                 </Show>
-                <p id="clip-guidance" class="clip-guidance" role="status">{move || {
+                <p id=guidance_id class="clip-guidance" role="status">{move || {
                     if pending.get() {
                         "Save or discard your word choices below before changing clips."
                     } else if desk.busy.get() {
@@ -573,12 +578,12 @@ pub(super) fn Panel(
                 <div class="course-actions">
                     <Show when=azure_available>
                         <button type="button" class="primary-button" on:click=azure
-                            aria-describedby="clip-guidance" disabled=move||(!saved()&&issue().is_some())||!refinement.editable.get()>
+                            aria-describedby=guidance_id disabled=move||(!saved()&&issue().is_some())||!refinement.editable.get()>
                             {move||if saved(){"View saved assessment"}else{"Check with Azure"}}
                         </button>
                     </Show>
                     <Show when=offer_praat>
-                        <button type="button" class="secondary-button" on:click=local aria-describedby="clip-guidance" disabled=move||issue().is_some()>"Check pauses with Praat"</button>
+                        <button type="button" class="secondary-button" on:click=local aria-describedby=guidance_id disabled=move||issue().is_some()>"Check pauses with Praat"</button>
                     </Show>
                 </div>
                 <small>"If Azure cannot run, Praat checks pause timing only in this browser. No recording goes to the public demo. "
@@ -614,7 +619,7 @@ pub(super) fn Panel(
                             </div>
                         })}
                         {if data.attention==0 {"No words were flagged or scored below 75. Listen for clarity, stress and rhythm across the answer."}
-                         else {"Replay each word in context. Exclude a word if Azure misheard the student."}}
+                         else {"Replay each word in context. Exclude a word if Azure misheard the speaker."}}
                         {replay_list(state,audio,data.cues)}
                         <div class="word-review-actions" class:pending=move||pending.get()>
                             <span role="status">{move||{
@@ -648,7 +653,7 @@ pub(super) fn Panel(
                         <small>"Check the wording against the recording. Add the note to the Pronunciation field to save your edits. Your existing feedback stays in place."</small>
                         <div class="course-actions">
                             <button type="button" class="secondary-button" disabled=move||pending.get()||state.busy.get()||state.suggestion.with(|s|s.trim().is_empty()||s.trim().chars().count()>remaining.get())||desk.busy.get()
-                                on:click=move |_|{append.run(state.suggestion.get_untracked().trim().to_owned());state.suggestion.set(String::new());state.edited_note.set(false);state.note.set("Added to Pronunciation below. Review it before sharing.".into())}>"Add to Pronunciation"</button>
+                                on:click=move |_|{append.run(state.suggestion.get_untracked().trim().to_owned());state.suggestion.set(String::new());state.edited_note.set(false);state.note.set("Added to Pronunciation below. Review it for accuracy.".into())}>"Add to Pronunciation"</button>
                             <button type="button" class="link-button" disabled=move||state.busy.get() on:click=move |_|{state.suggestion.set(String::new());state.edited_note.set(false)}>"Dismiss note"</button>
                         </div>
                         <small>{move||if state.suggestion.with(|s|s.trim().chars().count())>remaining.get() {"Wait for the draft to load or shorten the note to fit the Pronunciation field."}else{""}}</small>

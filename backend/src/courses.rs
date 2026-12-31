@@ -19,6 +19,45 @@ pub(super) async fn begin(
 
 pub(super) type Tx<'a> = Transaction<'a, Postgres>;
 
+// Only routes explicitly registered under /api/tools can omit the course.
+#[derive(Deserialize)]
+pub(super) struct WorkspacePath {
+    #[serde(alias = "course_id")]
+    pub course: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct ItemPath {
+    #[serde(alias = "course_id")]
+    pub course: Option<i64>,
+    #[serde(alias = "file")]
+    pub id: i64,
+}
+
+pub(super) async fn workspace_access<'a>(
+    pool: &'a PgPool,
+    user: &AuthenticatedUser,
+    course: Option<i64>,
+    write: bool,
+    reserve: bool,
+) -> Result<Tx<'a>, StatusCode> {
+    if let Some(course) = course {
+        return access(pool, user, course, write, reserve).await;
+    }
+    require_role(user, "teacher")?;
+    let mut tx = begin(pool).await?;
+    if reserve {
+        // Serialize this teacher's private storage reservations across sessions.
+        sqlx::query("SELECT id FROM app_users WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(user.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(database_error)?;
+    }
+    lock_session(&mut tx, user).await?;
+    Ok(tx)
+}
+
 // Keep course state, session and enrollment stable through each operation.
 // The exclusive course lock serializes quota reservations across both upload APIs.
 pub(super) async fn access<'a>(

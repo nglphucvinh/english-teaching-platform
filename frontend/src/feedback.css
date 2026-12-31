@@ -11,7 +11,7 @@
 .estimate:empty { display: none; }
 .ielts dl { margin: 6px 0 14px; }
 .ielts dl div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
-.ielts dd { font-weight: 700; margin: 0; }
+.ielts dd { font-weight: 700; margin: 0; white-space: nowrap; }
 .compare summary { margin: 12px 0; color: var(--action); font-weight: 650; }
 .annotate { min-width: 0; }
 .annotate textarea[readonly] { line-height: 1.65; cursor: text; }

@@ -2,6 +2,14 @@
 
 **[Review deletion on Render staging](../deploy/render.md#staging-results-for-pr-84) · 31 December 2026.** Teachers can review a recording against an IELTS exercise, edit feedback and optionally share a teacher-scored practice estimate. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
+## Private assessments in Tools
+
+Choose **Tools → Speaking Assessment** to grade a recording without a course or student account. Select **Speaking Part 1**, **Part 2** or **Part 3**. Add an exercise title, the questions or cue card and one recording. Writing Assessment is marked **Coming soon**.
+
+**Save private preview** sends the recording and questions to the configured speech provider. Choose **Manual review** to enter the transcript and feedback yourself. The usual playback, optional pronunciation checks and teacher-entered practice bands are available. Only the teacher who created the assessment can access it. There is no student notification, release action or grade entry.
+
+Edits save automatically. Choose **View saved review** to read the transcript alongside your notes and scores. **Assess another recording** returns to the part picker. Reopen or delete a review from **Private review history** on that screen.
+
 ## Current teacher workflow
 
 Sign in as a teacher and use either route.

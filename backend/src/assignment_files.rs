@@ -12,11 +12,17 @@ pub(crate) struct Upload {
 async fn check<'a>(
     pool: &'a PgPool,
     user: &AuthenticatedUser,
-    course: i64,
+    course: Option<i64>,
     assignment: Option<i64>,
     exclusive: bool,
 ) -> Result<(Tx<'a>, bool), StatusCode> {
-    let mut tx = access(pool, user, course, true, exclusive).await?;
+    let mut tx = courses::workspace_access(pool, user, course, true, exclusive).await?;
+    let Some(course) = course else {
+        if assignment.is_some() {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        return Ok((tx, true));
+    };
     let speaking = match (user.role.as_str(), assignment) {
         ("teacher", None) => false,
         ("student", Some(id)) => visible(&mut tx, course, id, Some(user.id)).await?,
@@ -28,7 +34,7 @@ async fn check<'a>(
 pub(crate) async fn upload(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Path(course): Path<i64>,
+    Path(courses::WorkspacePath { course }): Path<courses::WorkspacePath>,
     Query(input): Query<Upload>,
     headers: HeaderMap,
     body: Body,
@@ -59,11 +65,11 @@ pub(crate) async fn upload(
     // copy is retryable, and a completed copy consumes no additional quota.
     let prior: Option<(i64, bool, Option<String>)> = sqlx::query_as(
         "SELECT upload_id, (assignment_id IS NOT DISTINCT FROM $4) AND content_digest=$5, filename
-         FROM material_cleanup WHERE course_id=$1 AND uploader_id=$2 AND upload_key=$3
+         FROM material_cleanup WHERE course_id IS NOT DISTINCT FROM $1 AND uploader_id=$2 AND upload_key=$3
          AND NOT claimed AND delete_after>clock_timestamp()
          UNION ALL
          SELECT id, (assignment_id IS NOT DISTINCT FROM $4) AND content_digest=$5, filename
-         FROM assignment_files WHERE course_id=$1 AND uploader_id=$2 AND upload_key=$3",
+         FROM assignment_files WHERE course_id IS NOT DISTINCT FROM $1 AND uploader_id=$2 AND upload_key=$3",
     )
     .bind(course)
     .bind(user.id)
@@ -109,7 +115,7 @@ pub(crate) async fn upload(
             return Err(StatusCode::INSUFFICIENT_STORAGE);
         }
     }
-    let key = materials::reserve(&mut tx, course, size, "assignments").await?;
+    let key = materials::reserve(&mut tx, course, user.id, size, "assignments").await?;
     sqlx::query("UPDATE material_cleanup SET uploader_id=$2,assignment_id=$3,upload_key=$4,content_digest=$5 WHERE object_key=$1")
         .bind(key.as_ref())
         .bind(user.id)
@@ -150,7 +156,7 @@ pub(crate) async fn upload(
 pub(crate) async fn link(
     conn: &mut PgConnection,
     owner: i64,
-    course: i64,
+    course: Option<i64>,
     assignment: Option<i64>,
     file: Option<i64>,
 ) -> Result<(), StatusCode> {
@@ -159,7 +165,7 @@ pub(crate) async fn link(
     };
     let linked = sqlx::query(
         "WITH ready AS (
-           DELETE FROM material_cleanup WHERE upload_id=$1 AND course_id=$2 AND uploader_id=$3
+           DELETE FROM material_cleanup WHERE upload_id=$1 AND course_id IS NOT DISTINCT FROM $2 AND uploader_id=$3
             AND assignment_id IS NOT DISTINCT FROM $4 AND filename IS NOT NULL
             AND NOT claimed AND delete_after>clock_timestamp()
            RETURNING upload_id,course_id,uploader_id,filename,object_key,size_bytes,assignment_id,upload_key,content_digest)
@@ -182,15 +188,17 @@ pub(crate) async fn link(
 pub(crate) async fn download(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Path((course, id)): Path<(i64, i64)>,
+    Path(courses::ItemPath { course, id }): Path<courses::ItemPath>,
 ) -> Result<Response, StatusCode> {
-    let mut tx = access(&state.database, &user, course, false, false).await?;
+    let mut tx = courses::workspace_access(&state.database, &user, course, false, false).await?;
     let (key, name, size): (String, String, i64) = sqlx::query_as(
         "SELECT f.object_key,CASE WHEN r.file_id IS NOT NULL AND NOT $3
          THEN 'recording.' || reverse(split_part(reverse(f.filename),'.',1)) ELSE f.filename END,
          f.size_bytes FROM assignment_files f
          LEFT JOIN speaking_reviews r ON r.file_id=f.id
-         WHERE f.course_id=$1 AND f.id=$2 AND CASE WHEN r.file_id IS NOT NULL THEN
+         WHERE f.course_id IS NOT DISTINCT FROM $1 AND f.id=$2 AND CASE
+         WHEN f.course_id IS NULL THEN r.private_owner=$4
+         WHEN r.file_id IS NOT NULL THEN
            EXISTS (SELECT 1 FROM enrollments e JOIN app_users u ON u.id=e.student_id
               WHERE e.course_id=$1 AND e.student_id=r.student_id AND e.status='active' AND u.is_active
               AND (r.teacher_id=$4 OR (r.student_id=$4 AND

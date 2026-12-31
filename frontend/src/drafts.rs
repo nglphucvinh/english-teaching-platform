@@ -46,7 +46,7 @@ pub(super) struct Draft {
 impl Draft {
     pub fn connect(
         api: Api,
-        course: i64,
+        course: impl Into<Option<i64>>,
         path: String,
         enabled: bool,
         read: impl Fn() -> Value + 'static,
@@ -55,7 +55,7 @@ impl Draft {
         let initial = untrack(&read);
         let draft = Self {
             api: api.with_conflict(CLOSED),
-            url: StoredValue::new(format!("{API_BASE_URL}/api/courses/{course}/drafts/{path}")),
+            url: StoredValue::new(format!("{}/drafts/{path}", workspace_url(course.into()))),
             status: RwSignal::new(Status::Loading),
             version: RwSignal::new(0),
             last: RwSignal::new(None),

@@ -170,7 +170,7 @@ struct Input {
 
 #[derive(Clone, Copy)]
 pub(super) struct Job {
-    pub course: i64,
+    pub course: Option<i64>,
     pub id: i64,
     pub generation: i64,
 }
@@ -180,13 +180,13 @@ impl Job {
     async fn input(self, state: &AppState, user: &AuthenticatedUser) -> Result<Input, StatusCode> {
         let mut tx = access(&state.database, user, self.course, true, false).await?;
         let source = sqlx::query_as(
-            "SELECT f.object_key,f.filename,f.size_bytes,r.draft_transcript,r.questions,r.part,e.version AS enrollment_version
+            "SELECT f.object_key,f.filename,f.size_bytes,r.draft_transcript,r.questions,r.part,COALESCE(e.version,0) AS enrollment_version
              FROM speaking_reviews r JOIN assignment_files f ON r.file_id=f.id
-             JOIN enrollments e ON e.course_id=r.course_id AND e.student_id=r.student_id
-             JOIN app_users u ON u.id=r.student_id JOIN app_users t ON t.id=r.teacher_id
-             WHERE r.course_id=$1 AND r.file_id=$2 AND r.draft_generation=$3
-               AND r.speech_provider=$5 AND (r.teacher_id=$4 OR r.student_id=$4) AND u.is_active AND t.is_active
-               AND e.status='active' AND r.released IS NULL AND r.content IS NULL
+             LEFT JOIN enrollments e ON e.course_id=r.course_id AND e.student_id=r.student_id
+             LEFT JOIN app_users u ON u.id=r.student_id JOIN app_users t ON t.id=r.teacher_id
+             WHERE r.course_id IS NOT DISTINCT FROM $1 AND r.file_id=$2 AND r.draft_generation=$3
+               AND r.speech_provider=$5 AND (r.teacher_id=$4 OR r.student_id=$4) AND t.is_active
+               AND (r.course_id IS NULL OR (u.is_active AND e.status='active')) AND r.released IS NULL AND r.content IS NULL
                AND r.ai_status='working' AND r.ai_authorized_at IS NOT NULL
                AND (r.ai_mode='private' OR r.allow_transcription)",
         )
@@ -241,7 +241,7 @@ impl Job {
                     // Preserve Whisper's original wording for correction and feedback retries.
                     let saved = sqlx::query(
                         "UPDATE speaking_reviews SET draft_transcript=$4
-                         WHERE file_id=$1 AND course_id=$2 AND draft_generation=$3
+                         WHERE file_id=$1 AND course_id IS NOT DISTINCT FROM $2 AND draft_generation=$3
                          AND ai_status='working' AND released IS NULL AND content IS NULL
                          AND speech_provider='Groq' AND (ai_mode='private' OR allow_transcription)",
                     )
@@ -291,19 +291,20 @@ impl Job {
         let saved = sqlx::query(
             "UPDATE speaking_reviews r SET ai_status='ready',draft_started_at=NULL,
                 content=$4,version=version+1,saved_at=clock_timestamp()
-             WHERE r.file_id=$1 AND r.course_id=$2 AND r.draft_generation=$3
+             WHERE r.file_id=$1 AND r.course_id IS NOT DISTINCT FROM $2 AND r.draft_generation=$3
                AND r.ai_status='working' AND r.released IS NULL AND r.content IS NULL
                AND (r.ai_mode='private' OR r.allow_transcription)
-               AND EXISTS (SELECT 1 FROM enrollments e JOIN app_users u ON u.id=e.student_id
+               AND (r.private_owner=$6 OR EXISTS (SELECT 1 FROM enrollments e JOIN app_users u ON u.id=e.student_id
                 JOIN app_users t ON t.id=r.teacher_id WHERE e.student_id=r.student_id
                 AND e.course_id=r.course_id AND e.status='active' AND e.version=$5
-                AND u.is_active AND t.is_active FOR SHARE OF e,u,t)",
+                AND u.is_active AND t.is_active FOR SHARE OF e,u,t))",
         )
         .bind(self.id)
         .bind(self.course)
         .bind(self.generation)
         .bind(DbJson(content))
         .bind(source.enrollment_version)
+        .bind(user.id)
         .execute(&mut *tx)
         .await
         .map_err(database_error)?;
