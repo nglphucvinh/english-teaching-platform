@@ -22,7 +22,7 @@ Select `etp-staging` in the [Neon console](https://console.neon.tech/). Its defa
 
 ### Create the first administrator
 
-**Staging is initialized.** The database has [28 successful migrations through 0029](#staging-results-for-pr-52). The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
+**Staging is initialized.** The database has [34 successful migrations through 0035](#staging-results-for-pr-80). The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
 
 For a fresh database, do this **before** publishing the API so the address is reserved. From the repository root on your Mac, use the same reviewed commit as the deployment. Replace the example email and display name. Paste the staging connection string and a unique administrator password only into the hidden prompts. The command applies migrations and creates the account. The subshell discards the variables on exit.
 
@@ -113,7 +113,7 @@ Use these two settings on the API service. Keep the repository root and native R
 | Build Command | `bash deploy/render-speech.sh install && cargo build --locked --release -p english-platform-backend` |
 | Start Command | `bash deploy/render-speech.sh start` |
 
-1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. For the feedback validation update, deploy the API first. Verify [migration 0035](../backend/migrations/0035_pronunciation_feedback_rejections.sql) and both health endpoints, then deploy the static site for browser diagnostics. No new environment settings are required.
+1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. For a new environment, deploy the API through [migration 0035](../backend/migrations/0035_pronunciation_feedback_rejections.sql) before the static site. See the [verified staging rollout](#staging-results-for-pr-80).
 2. Look for `Speech runtime OK` in **both** build and startup logs. The [installer](render-speech.sh) uses [hash-locked Linux wheels](render-speech-requirements.txt) and sets `SPEECH_PYTHON` and `SPEECH_FFMPEG` automatically. The [offline check](check-speech.py) extracts exactly 32,000 PCM bytes with FFmpeg and creates the real SDK recognizer and push stream. It uses no key and sends no audio. An installation failure stops the build. A failed startup check disables Azure for that process and starts the API with its other services available.
 3. Check [API health](#check-a-staging-deployment), the Groq preview and manual editing. Deploy the static site. Use synthetic audio with Azure disabled or over budget to verify that **Check pauses with Praat** loads `/pronunciation/worker.js` and `/pronunciation/praat/dist/praat.wasm` from the site origin. Verify playback after a blocked worker download.
 4. Keep `SPEAKING_PROVIDER=groq`. Load the synthetic recording, select 1–180 seconds and verify that **Check with Azure** sends one check directly. Check accuracy, fluency and the Groq practice note. Reopen the same interval and verify no further Azure usage. Try a fourth distinct clip within budget. Confirm that a failed or quota-limited check offers Praat again. Local and staging budgets are independent and Azure counts both. Compare [Azure Monitor readings](../docs/azure-pronunciation.md#integrated-f0-test) before and after two-role checks. Verify private visibility, stale requests and release. Monitor memory and cold starts.
@@ -130,7 +130,7 @@ For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verif
 
 ### Backend log levels
 
-[PR #80](https://github.com/nglphucvinh/english-teaching-platform/pull/80) adds this policy to the API. It awaits deployment. In **etp-api-staging → Environment**, use `RUST_LOG=english_platform_backend=info` to see all application outcomes. An unset filter also enables these events by default. If you already use a filter specific to pronunciation coaching, add `english_platform_backend=info` to see the other modules. Preserve any unrelated directives. A more specific directive can override the application level.
+The [PR #80 logging policy](#staging-results-for-pr-80) is live on the staging API. In **etp-api-staging → Environment**, use `RUST_LOG=english_platform_backend=info` to see all application outcomes. An unset filter also enables these events by default. If you already use a filter specific to pronunciation coaching, add `english_platform_backend=info` to see the other modules. Preserve any unrelated directives. A more specific directive can override the application level.
 
 | Level | When it appears | Operator response |
 | --- | --- | --- |
@@ -252,13 +252,22 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 
 ### Optional speaking provider
 
-After deploying the API through migration 0029, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
+With the current API migrations applied, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
+
+### Staging results for PR 80
+
+[PR #80](https://github.com/nglphucvinh/english-teaching-platform/pull/80) merged into `main` at [`a73c621`](https://github.com/nglphucvinh/english-teaching-platform/commit/a73c6217dcd33cb8bb98bbf4d38bc12adce2ebee) on 31 December 2026 at 00:17:21 UTC. Render confirmed that the [API](https://dashboard.render.com/web/srv-dckv5c29lscs73alta20/deploys/dep-dcqpuk5g1s2s7393mi80) went live at 00:21:56 UTC and the [static site](https://dashboard.render.com/static/srv-dckvcq2fngtc739hep90/deploys/dep-dcqq0dt9el5s739qc5dg) at 00:24:33 UTC on that commit. See the [main CI run](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/52869088361).
+
+- **Runtime and logging** — Build and startup logged `Speech runtime OK` at 00:18:48 and 00:21:53 UTC. The owner updated `RUST_LOG`. The API emitted `INFO` for database connection, migrations and server startup, confirming that application logs extend beyond pronunciation coaching.
+- **Database** — A read-only Neon check confirmed that all 34 migration versions and checksums through 0035 matched the repository and every migration succeeded. [Migration 0035](../backend/migrations/0035_pronunciation_feedback_rejections.sql) ran at 00:21:54 UTC. The private `pronunciation_results.feedback_rejections` column is non-null JSONB with an empty object as its default.
+- **Health and frontend** — The [API](https://etp-api-staging.onrender.com/api/health) and [web proxy](https://etp-web-staging.onrender.com/api/health) returned HTTP 200 with healthy database status. The deployed `english-platform-frontend-2a3e8ede361e3f81_bg.wasm` bundle contains both `pronunciation_reason` and `fluency_reason`.
+- **Remaining checks** — Run the [word review walkthrough](#verify-pronunciation-word-review) with synthetic speech and verify Praat fallback. On the next failed Groq validation, match the browser reference to the API attempts and check the [reason and severity](#diagnose-groq-pronunciation-feedback). The deployment checks used no paid speech or feedback calls.
 
 ### Staging results for PR 79
 
 [PR #79](https://github.com/nglphucvinh/english-teaching-platform/pull/79) merged into `main` at [`ded78b0`](https://github.com/nglphucvinh/english-teaching-platform/commit/ded78b0715de2638726fdfd5bf5e7220f1454cca) on 30 December 2026. Render reported the [API](https://dashboard.render.com/web/srv-dckv5c29lscs73alta20/deploys/dep-dcqc47qjnfac73f1al80) live at 08:37:34 UTC and the [static site](https://dashboard.render.com/static/srv-dckvcq2fngtc739hep90/deploys/dep-dcqc7ipksfps738na4l0) live at 08:44:02 UTC. Both the API and the web proxy returned HTTP 200 on `/api/health` with a healthy database.
 
-The owner set `RUST_LOG` and confirmed that [API diagnostics](#diagnose-groq-pronunciation-feedback) captured two `invalid_fluency` attempts at 08:48 UTC under one reference. **Retry fluency feedback** succeeded on its first attempt at 08:49 UTC. PR #79 identified the rejected field only. The specific validation rule remains unknown. The changes in migration 0035 and the new per-field diagnostics await deployment.
+The owner set `RUST_LOG` and confirmed that [API diagnostics](#diagnose-groq-pronunciation-feedback) captured two `invalid_fluency` attempts at 08:48 UTC under one reference. **Retry fluency feedback** succeeded on its first attempt at 08:49 UTC. PR #79 identified the rejected field only. The specific validation rule remains unknown. [PR #80](#staging-results-for-pr-80) subsequently added per-field diagnostics.
 
 ### Staging results for PR 78
 
@@ -267,7 +276,7 @@ The owner set `RUST_LOG` and confirmed that [API diagnostics](#diagnose-groq-pro
 - **Speech runtime** — Build and startup logged `Speech runtime OK` at 07:52:48 and 07:55:16 UTC. Both offline checks produced 32,000 PCM bytes with Python 3.11.2, Speech SDK 1.53.2 and FFmpeg 5.1.9.
 - **Public site** — After the frontend deploy, the [homepage](https://etp-web-staging.onrender.com/) and a fresh index served `english-platform-frontend-547c3e5dd23e63fd_bg.wasm`. It contained the review-first option, **Update Groq feedback** and the older-clip recheck action. The previous 12-example limit message was absent.
 - **Health** — The [direct API](https://etp-api-staging.onrender.com/api/health) and [web proxy](https://etp-web-staging.onrender.com/api/health) both returned HTTP 200 with healthy application and database status.
-- **Open checks** — Independently confirm migration history through 0034. Run the [teacher and student checks](#verify-pronunciation-word-review) with synthetic speech and verify Praat fallback before tutor validation.
+- **Follow-up** — [PR #80 verification](#staging-results-for-pr-80) confirmed migration history through 0035. Run the [teacher and student checks](#verify-pronunciation-word-review) with synthetic speech and verify Praat fallback before tutor validation.
 
 ### Staging results for PR 75
 

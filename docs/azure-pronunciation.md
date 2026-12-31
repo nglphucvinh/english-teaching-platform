@@ -1,6 +1,6 @@
 # Azure Pronunciation Assessment for the Speaking Transcriber
 
-**[Groq feedback reliability deployed in PR #79](../deploy/render.md#staging-results-for-pr-79) · 30 December 2026.** Teachers can [review every replay candidate](#review-recognition-errors-before-sharing) before or after Groq drafts coaching. Azure provides the pronunciation assessment. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
+**[Groq feedback validation on Render staging](../deploy/render.md#staging-results-for-pr-80) · 31 December 2026.** Teachers can [review every replay candidate](#review-recognition-errors-before-sharing) before or after Groq drafts coaching. Azure provides the pronunciation assessment. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
 
 ## Teacher workflow
 
@@ -49,7 +49,7 @@ Word choices are saved before coaching starts. The API can retry a temporary fai
 
 A retry uses the saved assessment and can consume another Groq request. It uses no Azure quota. Changing word choices starts a fresh pair of suggestions. Reopening a saved clip alone never regenerates cached comments. If the problem persists, give the administrator the reference shown beside the error. See [Render diagnostics](../deploy/render.md#diagnose-groq-pronunciation-feedback).
 
-**Validation update awaiting deployment.** The app accepts exercise instructions such as “Repeat this sentence 3 times” or “Practise for 30 seconds” and combines extra spaces, tabs and line breaks into one space. It still rejects band references, scores such as `85/100` and numbers outside supported practice quantities. Teachers assign the scores.
+**[Feedback validation is live on staging](../deploy/render.md#staging-results-for-pr-80).** The app accepts exercise instructions such as “Repeat this sentence 3 times” or “Practise for 30 seconds” and combines extra spaces, tabs and line breaks into one space. It still rejects band references, scores such as `85/100` and numbers outside supported practice quantities. Teachers assign the scores.
 
 When a comment fails validation, the next request tells Groq which field to correct and how. If the other comment passed, Groq is asked to leave it empty and the saved comment is kept. This works on the automatic retry and when a teacher retries after reopening the clip. The request never quotes the rejected text.
 
