@@ -13,6 +13,28 @@ const UNAVAILABLE: StatusCode = StatusCode::SERVICE_UNAVAILABLE;
 const INVALID: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 const FAILED: StatusCode = StatusCode::BAD_GATEWAY;
 
+// Mono 16 kHz, signed 16-bit samples. Container timestamps can include
+// codec delay/padding that isn't present in the decoded audio.
+const BYTES_PER_MS: usize = 32;
+const MAX_TAIL_GAP_MS: usize = 50;
+
+fn decoded_clip(mut samples: Vec<u8>, duration_ms: i32) -> Result<Vec<u8>, &'static str> {
+    let expected = duration_ms as usize * BYTES_PER_MS;
+    if !samples.len().is_multiple_of(2)
+        || samples.len() > expected
+        || expected - samples.len() > MAX_TAIL_GAP_MS * BYTES_PER_MS
+    {
+        return Err("duration_mismatch");
+    }
+    if samples.iter().all(|&x| x == 0) {
+        return Err("silent_clip");
+    }
+    // Keep the selected interval and worker input exact without reading
+    // any audio beyond the teacher's end time.
+    samples.resize(expected, 0);
+    Ok(samples)
+}
+
 #[derive(Clone)]
 pub(super) struct Provider {
     python: String,
@@ -156,14 +178,19 @@ impl Provider {
         .await
         .map_err(|_| FAILED)?
         .map_err(|_| UNAVAILABLE)?;
-        let samples = output.stdout;
-        if !output.status.success()
-            || samples.len() != duration as usize * 32
-            || samples.iter().all(|&x| x == 0)
-        {
-            return Err(INVALID);
+        if output.status.success() {
+            decoded_clip(output.stdout, duration)
+        } else {
+            Err("decoder_failed")
         }
-        Ok(samples)
+        .map_err(|code| {
+            tracing::warn!(
+                code,
+                http_status = INVALID.as_u16(),
+                "pronunciation clip rejected"
+            );
+            INVALID
+        })
     }
 
     async fn recognize(&self, pcm: Vec<u8>) -> Result<Evidence, &'static str> {
@@ -413,6 +440,7 @@ pub(super) async fn assess(
         || input.end_ms > 86_400_000
         || !(1000..=180_000).contains(&input.end_ms.saturating_sub(input.start_ms))
     {
+        tracing::warn!(code = "invalid_range", "pronunciation clip rejected");
         return Err(INVALID);
     }
     let review = Review {
@@ -582,7 +610,29 @@ pub(super) async fn assess(
 
 #[cfg(test)]
 mod tests {
-    use super::{Assessment, Provider, json};
+    use super::{Assessment, BYTES_PER_MS, Provider, decoded_clip, json};
+
+    #[test]
+    fn pronunciation_preserves_fractional_end_and_pads_only_a_small_tail_gap() {
+        // Chrome reports 147.989 s for a WebM with 147.981 s of decoded audio.
+        let original = vec![7; 147_981 * BYTES_PER_MS];
+        let pcm = decoded_clip(original.clone(), 147_989).unwrap();
+        assert_eq!(pcm.len(), 147_989 * BYTES_PER_MS);
+        assert_eq!(&pcm[..original.len()], &original);
+        assert!(pcm[original.len()..].iter().all(|&x| x == 0));
+        assert_eq!(decoded_clip(pcm.clone(), 147_989).unwrap(), pcm);
+    }
+
+    #[test]
+    fn pronunciation_rejects_invalid_pcm_before_dispatch() {
+        let expected = 1_234 * BYTES_PER_MS;
+        let min = expected - 50 * BYTES_PER_MS;
+        assert_eq!(decoded_clip(vec![1; min], 1234).unwrap().len(), expected);
+        for size in [0, min - 2, expected - 1, expected + 2] {
+            assert_eq!(decoded_clip(vec![1; size], 1234), Err("duration_mismatch"));
+        }
+        assert_eq!(decoded_clip(vec![0; min], 1234), Err("silent_clip"));
+    }
 
     #[test]
     fn pronunciation_review_only_excludes_the_selected_occurrence() {

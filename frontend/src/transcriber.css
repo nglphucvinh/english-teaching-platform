@@ -29,9 +29,45 @@
 .voice .voice-mode select { max-width:100%; min-width:0; }
 .voice .pronunciation { background:var(--action-faint); }
 .voice .pronunciation summary { font-weight:700; cursor:pointer; color:var(--brand); }
+.pronunciation[open] .check-error-flag, .check-error-flag:empty { display:none; }
+.check-error-flag {
+    margin-left:8px; padding:2px 8px; border-radius:6px;
+    color:#991b1b; background:#fee2e2; font-size:.875rem;
+}
+.check-error {
+    display:flex; gap:12px; align-items:flex-start; padding:12px 14px;
+    background:#fff1f0; color:#801b16; line-height:1.5;
+    border:1px solid #f4b4ad; border-left:4px solid #b42318; border-radius:8px;
+}
+.check-error strong { display:block; margin-bottom:2px; }
+.check-error > span {
+    display:grid; place-items:center; flex:none; margin-top:2px;
+    width:1.25rem; height:1.25rem; border-radius:50%;
+    background:#b42318; color:white; line-height:1; font-weight:800;
+}
+.pronunciation > fieldset .check-error, .pronunciation > fieldset > p[role="status"]:not(.clip-guidance) {
+    margin:12px 0 0;
+}
 .voice .pronunciation fieldset { margin:0; padding:0; border:none; min-width:0; }
 .voice .pronunciation label { display:grid; gap:6px; font-weight:600; }
 .voice .pronunciation input { width:9em; padding:8px; border-radius:8px; border:1px solid var(--control-border); font:inherit; }
+.voice .pronunciation > fieldset { container-type:inline-size; }
+.clip-controls {
+    display:grid; grid-template-columns:10rem 10rem 13rem; align-items:end;
+    gap:12px; margin-bottom:16px; font-variant-numeric:tabular-nums;
+}
+.clip-time, .clip-actions { display:grid; gap:6px; min-width:0; }
+.voice .clip-time label { margin:0; }
+.voice .clip-time input { width:100%; }
+.clip-actions span { color:var(--muted); font-weight:600; font-size:.9375rem; text-align:center; }
+.clip-controls button { min-height:46px; padding:8px 6px; }
+.clip-controls .whole-selected:disabled { color:#18634c; background:#e1f3eb; opacity:1; }
+@container (max-width: 36rem) {
+    .clip-controls { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .clip-actions { grid-column:1 / -1; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .clip-actions span { grid-column:1 / -1; }
+    .clip-actions span:empty { display:none; }
+}
 .voice .pronunciation small { display:block; margin-top:10px; }
 .voice .pronunciation p:empty { display:none; }
 .voice .pronunciation .clip-guidance {

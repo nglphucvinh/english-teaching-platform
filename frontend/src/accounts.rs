@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 
 pub(super) const DISCONNECTED: &str = "Could not connect. Please try again.";
 pub(super) const BUSY: &str = "The service is busy. Please try again in a few seconds.";
+pub(super) const USAGE_LIMIT: &str = "The service is busy or its usage limit was reached.";
+pub(super) const EXTERNAL_FAILURE: &str = "An external service failed. Please try again.";
 pub(super) const UNAVAILABLE: &str = "This item is no longer available. Refresh the page.";
 pub(super) const FORBIDDEN: &str = "You do not have permission for this action.";
 
@@ -122,8 +124,8 @@ impl Api {
             507 => {
                 Err("Course storage is full. Remove files or wait for pending removals to finish.")
             }
-            429 => Err("The service is busy or its usage limit was reached."),
-            502 => Err("An external service failed. Please try again."),
+            429 => Err(USAGE_LIMIT),
+            502 => Err(EXTERNAL_FAILURE),
             503 => Err(BUSY),
             _ => Err("The request failed. Please try again."),
         }

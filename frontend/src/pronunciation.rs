@@ -169,13 +169,21 @@ impl Retry {
     }
 }
 
+enum Notice {
+    Status(String),
+    Failure {
+        title: &'static str,
+        detail: &'static str,
+    },
+}
+
 #[derive(Clone, Copy)]
 struct PanelState {
     status: RwSignal<CheckStatus>,
     refinement: refinement::Controls,
     busy: RwSignal<bool>,
     azure_failed: RwSignal<bool>,
-    note: RwSignal<String>,
+    note: RwSignal<Notice>,
     updating: RwSignal<bool>,
     cues: RwSignal<Vec<Cue>>,
     evidence: RwSignal<Option<Evidence>>,
@@ -192,6 +200,31 @@ struct PanelState {
 }
 
 impl PanelState {
+    fn inform(self, message: &str) {
+        self.note.set(Notice::Status(message.into()));
+    }
+
+    // Keep live regions mounted. Only the group of controls that initiated
+    // the action announces its result, even when the evidence is cleared.
+    fn notice(self, by_words: bool) -> impl IntoView {
+        let here = move || by_words == (self.updating.get() && self.evidence.with(Option::is_some));
+        view! {
+            <div role="alert" aria-atomic="true">{move || self.note.with(|notice| match notice {
+                Notice::Failure {title, detail} if here() => Some(view! {
+                    <div class="check-error">
+                        <span aria-hidden="true">"!"</span>
+                        <div><strong>{*title}</strong>{*detail}</div>
+                    </div>
+                }),
+                _ => None,
+            })}</div>
+            <p role="status">{move || self.note.with(|notice| match notice {
+                Notice::Status(text) if here() => text.clone(),
+                _ => String::new(),
+            })}</p>
+        }
+    }
+
     fn start(self, message: &str) {
         self.updating.set(false);
         self.busy.set(true);
@@ -201,25 +234,35 @@ impl PanelState {
         self.suggestion.set(String::new());
         self.page.set(0);
         self.edited_note.set(false);
-        self.note.set(message.into());
+        self.inform(message);
     }
 
-    fn finish(self, result: Result<(String, Vec<Cue>), &'static str>) {
+    fn finish(self, title: &'static str, result: Result<(String, Vec<Cue>), &'static str>) {
         if self.busy.is_disposed() {
             return;
         }
         self.busy.set(false);
-        let (message, cues) = result.unwrap_or_else(|message| (message.to_owned(), Vec::new()));
-        self.note.set(message);
+        let (notice, cues) = match result {
+            Ok((message, cues)) => (Notice::Status(message), cues),
+            Err(detail) => (Notice::Failure { title, detail }, Vec::new()),
+        };
+        self.note.set(notice);
         self.cues.set(cues);
     }
 
     fn azure(self, desk: Desk, id: i64, start_ms: i32, end_ms: i32, action: Action) {
         let current = self.status.get_untracked();
         let url = format!("{}/{id}", desk.url());
-        let api = desk.api.with_validation("Check the audio and clip length.");
+        let api = desk.api.with_validation(
+            "Could not read speech from this clip. Check that it plays, then try an earlier end time or a different section.",
+        );
         let update = action == Action::Update;
         let refresh = action == Action::Refresh;
+        let reopening = action == Action::Check
+            && current
+                .saved
+                .as_ref()
+                .is_some_and(|clips| clips.contains(&[start_ms, end_ms]));
         let defer = refresh || (action == Action::Check && self.defer.get_untracked());
         if update {
             if current.groq
@@ -236,16 +279,11 @@ impl PanelState {
             if self.pending.get_untracked() {
                 self.refinement.clear();
             }
-            self.note
-                .set("Saving word choices and updating feedback…".into());
+            self.inform("Saving word choices and updating feedback…");
         } else {
             self.start(if refresh {
                 "Checking this clip again with Azure…"
-            } else if current
-                .saved
-                .as_ref()
-                .is_some_and(|clips| clips.contains(&[start_ms, end_ms]))
-            {
+            } else if reopening {
                 "Opening saved assessment…"
             } else {
                 "Checking pronunciation… Keep this review open."
@@ -270,8 +308,8 @@ impl PanelState {
             if self.busy.is_disposed() {
                 return;
             }
-            if response.is_err() {
-                leptos::logging::warn!("pronunciation assessment request failed");
+            if let Err(message) = &response {
+                leptos::logging::warn!("pronunciation assessment request failed: {message}");
             }
             let updated = api.send::<Detail>(Request::get(&url), None).await;
             if self.busy.is_disposed() {
@@ -281,9 +319,10 @@ impl PanelState {
                 .set(!update && (response.is_err() || updated.is_err()));
             let Ok(detail) = updated else {
                 leptos::logging::warn!("pronunciation review refresh failed");
-                self.finish(Err(
-                    "Could not refresh this review. Reopen it or check pauses locally.",
-                ));
+                self.finish(
+                    "Couldn’t refresh the review",
+                    Err("Reopen the review to check whether your changes were saved."),
+                );
                 return;
             };
             let latest = detail.pronunciation;
@@ -293,10 +332,20 @@ impl PanelState {
             if detail.released.is_some() || stale {
                 self.pending.set(false);
                 self.evidence.set(None);
-                self.finish(Err("The review changed. No result shown."));
+                self.finish(
+                    "The review changed",
+                    Err("Reopen the review to see its current status."),
+                );
                 return;
             }
-            self.finish(match response {
+            let failure_title = if update {
+                "Couldn’t confirm the update"
+            } else if reopening {
+                "Couldn’t open the saved assessment"
+            } else {
+                "Pronunciation check failed"
+            };
+            self.finish(failure_title, match response {
                 Ok(data) => {
                     self.revision.set_value(data.revision);
                     self.original.set_value(data.excluded.clone());
@@ -355,24 +404,38 @@ impl PanelState {
                     Ok((format!("{message}{feedback}"), vec![]))
                 }
                 Err(_) if update => {
-                    Err("Could not confirm the update. Try again, or discard changes and reopen the saved assessment.")
+                    Err("Try again, or discard changes and reopen the saved assessment.")
                 }
-                Err(_) => Err(
-                    "Azure could not complete this check. Try again later or use Praat locally.",
+                Err(accounts::USAGE_LIMIT) if !reopening => Err(
+                    "The service is busy or its usage limit was reached. Try again later or check pauses with Praat.",
                 ),
+                Err(accounts::EXTERNAL_FAILURE) if !reopening => Err(
+                    "The Azure check couldn’t finish. Try again later or use Praat to check pauses in this browser.",
+                ),
+                Err(message) => Err(message),
             });
         });
     }
 }
 
 // Keep the explanation and the control state in sync, independently of API notices.
-fn clip_issue(loaded: bool, start: i32, end: i32) -> Option<&'static str> {
+fn clip_issue(loaded: bool, duration: f64, start: i32, end: i32) -> Option<&'static str> {
     if !loaded {
         Some(
             "To enable playback and pronunciation checks, choose “Load recording” above and wait for the audio player.",
         )
+    } else if duration.is_nan() {
+        Some("Waiting for the recording length…")
+    } else if duration < 1. {
+        Some("This recording is shorter than 1 second.")
     } else if start < 0 || end < 0 {
         Some("Enter both times in seconds, starting at 0 or later.")
+    } else if start == 0 && end == 0 && duration.is_infinite() {
+        Some("The recording length is unknown. Enter an end time to select a clip.")
+    } else if start == 0 && end == 0 && duration > 180. {
+        Some("This recording exceeds 3 minutes. Choose up to 180 seconds of learner speech.")
+    } else if start == 0 && end == 0 {
+        Some("Use the whole recording or set an end time to select a shorter clip.")
     } else if end <= start {
         Some("Set End later than Start to select a clip.")
     } else if end > 86_400_000 {
@@ -381,6 +444,8 @@ fn clip_issue(loaded: bool, start: i32, end: i32) -> Option<&'static str> {
         Some("Select at least 1 second of speech.")
     } else if end - start > 180_000 {
         Some("This clip exceeds 3 minutes (180 seconds). Move Start forward or shorten End.")
+    } else if end as f64 > duration * 1000. {
+        Some("End is past the end of the recording. Choose an earlier time.")
     } else {
         None
     }
@@ -392,6 +457,7 @@ pub(super) fn Panel(
     id: i64,
     status: CheckStatus,
     audio: Audio,
+    duration: ReadSignal<f64>,
     remaining: Signal<usize>,
     append: Callback<String>,
     refinement: refinement::Controls,
@@ -408,7 +474,7 @@ pub(super) fn Panel(
         busy: checking,
         refinement,
         azure_failed: RwSignal::new(false),
-        note: RwSignal::new(String::new()),
+        note: RwSignal::new(Notice::Status(String::new())),
         updating: RwSignal::new(false),
         cues: RwSignal::new(Vec::<Cue>::new()),
         evidence: RwSignal::new(None),
@@ -430,7 +496,7 @@ pub(super) fn Panel(
         refinement.clear();
         state.azure_failed.set(false);
         state.updating.set(false);
-        state.note.set(String::new());
+        state.inform("");
         state.cues.set(vec![]);
         state.evidence.set(None);
         state.suggestion.set(String::new());
@@ -444,29 +510,53 @@ pub(super) fn Panel(
         }
         update(target, ms);
     };
-    let field =
-        move |name: &'static str, target: RwSignal<i32>, input: NodeRef<leptos::html::Input>| {
-            let use_time = move |_| {
-                if let Some(player) = audio.get_untracked() {
-                    set_time(
-                        input,
-                        target,
-                        (player.current_time() * 1000.).floor() as i32,
-                    );
-                }
-            };
-            view! {
+    let field = move |name: &'static str,
+                      action: &'static str,
+                      target: RwSignal<i32>,
+                      input: NodeRef<leptos::html::Input>| {
+        let use_time = move |_| {
+            if let Some(player) = audio.get_untracked() {
+                set_time(
+                    input,
+                    target,
+                    (player.current_time() * 1000.).floor() as i32,
+                );
+            }
+        };
+        view! {
+            <div class="clip-time">
                 <label>{name}
                     <input node_ref=input type="number" min="0" step="0.001" max="86400"
                         value=(target.get_untracked() as f64 / 1000.).to_string()
                         on:input=move|ev| update(target, event_target_value(&ev).parse::<f64>()
                             .map(|s| (s * 1000.).round() as i32).unwrap_or(-1))/>
-                    <button type="button" class="link-button" disabled=move||audio.get().is_none()
-                        on:click=use_time>"Use current time"</button>
                 </label>
-            }
-        };
-    let issue = move || clip_issue(audio.get().is_some(), start.get(), end.get());
+                <button type="button" class="link-button" aria-label=action disabled=move||audio.get().is_none()
+                    on:click=use_time>"Use current time"</button>
+            </div>
+        }
+    };
+    let issue = move || {
+        clip_issue(
+            audio.get().is_some(),
+            duration.get(),
+            start.get(),
+            end.get(),
+        )
+    };
+    let whole_end = move || {
+        let seconds = duration.get();
+        (1.0..=180.0)
+            .contains(&seconds)
+            .then(|| (seconds * 1000.).floor() as i32)
+    };
+    let whole_selected = move || start.get() == 0 && whole_end() == Some(end.get());
+    let use_whole = move |_| {
+        if let Some(ms) = whole_end() {
+            set_time(start_field, start, 0);
+            set_time(end_field, end, ms);
+        }
+    };
     let saved = move || {
         state.status.with(|p| {
             p.saved
@@ -481,16 +571,6 @@ pub(super) fn Panel(
     let offer_praat = move || !azure_available() || state.azure_failed.get();
     let azure = move |_| {
         let (from, to) = (start.get_untracked(), end.get_untracked());
-        if !saved()
-            && !audio
-                .get_untracked()
-                .is_some_and(|player| to as f64 <= player.duration() * 1000.)
-        {
-            state.finish(Err(
-                "Wait for the recording to load and select a range within it.",
-            ));
-            return;
-        }
         state.azure(desk, id, from, to, Action::Check);
     };
     let local = move |_| {
@@ -504,7 +584,7 @@ pub(super) fn Panel(
                 .await
                 .ok()
                 .and_then(|s| serde_json::from_str::<Pauses>(&s.as_string()?).ok());
-            state.finish(match result {
+            state.finish("Praat pause check failed", match result {
                 Some(Pauses { internal_gaps_s: Some(gaps) }) => {
                     let message = if gaps.is_empty() {
                         "Praat found no internal pauses of at least 0.25 seconds."
@@ -525,8 +605,10 @@ pub(super) fn Panel(
     };
     view! {
         <details class="voice-card pronunciation">
-            <summary>"Pronunciation · Private listening checks"</summary>
-            <p>"Select 1–180 seconds (up to 3 minutes) of learner speech. Listen first to exclude other speakers. Only you can see these results. Scores never change grades."</p>
+            <summary>"Pronunciation · Private listening checks"
+                <span class="check-error-flag">{move || state.note.with(|n| matches!(n, Notice::Failure {..}).then_some("Error"))}</span>
+            </summary>
+            <p>"Select 1–180 seconds of learner speech. Listen first to exclude other speakers. Only you can see these results. Scores never change grades."</p>
             <fieldset disabled=move||state.busy.get()||desk.busy.get()||pending.get()>
                 {move||state.status.get().saved.map(|clips|view!{
                     <label>"Saved clips"
@@ -542,11 +624,34 @@ pub(super) fn Panel(
                         </select>
                     </label>
                 })}
-                <div class="course-actions">
-                    {field("Start (seconds)",start,start_field)}{field("End (seconds)",end,end_field)}
-                    <button type="button" class="secondary-button" aria-describedby=guidance_id disabled=move||issue().is_some()
-                        on:click=move |_|play(audio,start.get_untracked(),end.get_untracked())>"Play selection"</button>
+                <div class="clip-controls">
+                    {field("Start (seconds)","Use current time for start",start,start_field)}
+                    {field("End (seconds)","Use current time for end",end,end_field)}
+                    <div class="clip-actions">
+                        <span aria-live="polite">{move || {
+                            if issue().is_some() { return String::new(); }
+                            let ms = end.get() - start.get();
+                            format!("Selected · {}:{:02}.{:03}",ms/60000,ms/1000%60,ms%1000)
+                        }}</span>
+                        <button type="button" class="secondary-button" class:whole-selected=whole_selected on:click=use_whole
+                            disabled=move||whole_end().is_none()||whole_selected() aria-describedby=guidance_id>
+                            {move||if whole_selected(){"✓ Whole recording"}else{"Use whole recording"}}
+                        </button>
+                        <button type="button" class="secondary-button" aria-describedby=guidance_id disabled=move||issue().is_some()
+                            on:click=move |_|play(audio,start.get_untracked(),end.get_untracked())>"Play selection"</button>
+                    </div>
                 </div>
+                <p id=guidance_id class="clip-guidance" role="status">{move || {
+                    if pending.get() {
+                        "Save or discard your word choices below before changing clips."
+                    } else if desk.busy.get() {
+                        "Wait for the review to finish updating."
+                    } else if saved() && audio.get().is_none() {
+                        "To replay words, choose “Load recording” above. Saved results are available now."
+                    } else {
+                        issue().unwrap_or_default()
+                    }
+                }}</p>
                 <p>{move||{
                     let p=state.status.get();
                     if p.stale{"Enrollment changed. Use Praat for this recording."}
@@ -564,17 +669,6 @@ pub(super) fn Panel(
                         "Review words before sending examples to Groq"
                     </label>
                 </Show>
-                <p id=guidance_id class="clip-guidance" role="status">{move || {
-                    if pending.get() {
-                        "Save or discard your word choices below before changing clips."
-                    } else if desk.busy.get() {
-                        "Wait for the review to finish updating."
-                    } else if saved() && audio.get().is_none() {
-                        "To replay words, choose “Load recording” above. Saved results are available now."
-                    } else {
-                        issue().unwrap_or_default()
-                    }
-                }}</p>
                 <div class="course-actions">
                     <Show when=azure_available>
                         <button type="button" class="primary-button" on:click=azure
@@ -586,11 +680,11 @@ pub(super) fn Panel(
                         <button type="button" class="secondary-button" on:click=local aria-describedby=guidance_id disabled=move||issue().is_some()>"Check pauses with Praat"</button>
                     </Show>
                 </div>
+                {state.notice(false)}
                 <small>"If Azure cannot run, Praat checks pause timing only in this browser. No recording goes to the public demo. "
                     <a href="/pronunciation/NOTICE.txt" target="_blank" rel="noopener noreferrer">"Praat source and license"</a>
                 </small>
             </fieldset>
-            <p role="status">{move||(!state.updating.get()||state.evidence.with(|e|e.is_none())).then(||state.note.get())}</p>
             {move||state.evidence.get().map(|data|{
                 let submit=move |action| state.azure(desk,id,start.get_untracked(),end.get_untracked(),action);
                 let locked=move||state.busy.get()||!refinement.editable.get();
@@ -643,7 +737,7 @@ pub(super) fn Panel(
                                 </button>
                             </Show>
                         </div>
-                        <p role="status">{move||state.updating.get().then(||state.note.get())}</p>
+                        {state.notice(true)}
                         {groq.then(||view!{<small>"Groq reviews all included examples across every page for recurring patterns. Updating feedback keeps teacher edits and uses no Azure quota."</small>})}
                         {(!refinement.enabled).then(||view!{
                         <label>{move||if state.generated.get(){"Groq practice note · Edit before adding"}else{"Practice note"}}
@@ -653,7 +747,7 @@ pub(super) fn Panel(
                         <small>"Check the wording against the recording. Add the note to the Pronunciation field to save your edits. Your existing feedback stays in place."</small>
                         <div class="course-actions">
                             <button type="button" class="secondary-button" disabled=move||pending.get()||state.busy.get()||state.suggestion.with(|s|s.trim().is_empty()||s.trim().chars().count()>remaining.get())||desk.busy.get()
-                                on:click=move |_|{append.run(state.suggestion.get_untracked().trim().to_owned());state.suggestion.set(String::new());state.edited_note.set(false);state.note.set("Added to Pronunciation below. Review it for accuracy.".into())}>"Add to Pronunciation"</button>
+                                on:click=move |_|{append.run(state.suggestion.get_untracked().trim().to_owned());state.suggestion.set(String::new());state.edited_note.set(false);state.inform("Added to Pronunciation below. Review it for accuracy.")}>"Add to Pronunciation"</button>
                             <button type="button" class="link-button" disabled=move||state.busy.get() on:click=move |_|{state.suggestion.set(String::new());state.edited_note.set(false)}>"Dismiss note"</button>
                         </div>
                         <small>{move||if state.suggestion.with(|s|s.trim().chars().count())>remaining.get() {"Wait for the draft to load or shorten the note to fit the Pronunciation field."}else{""}}</small>
@@ -708,7 +802,7 @@ fn replay_list(state: PanelState, audio: Audio, words: Vec<Word>) -> impl IntoVi
                         state.excluded.update(|s| {
                             if !s.remove(&i) {s.insert(i);}
                             state.pending.set(state.original.with_value(|original|s!=original));
-                            state.note.set(String::new());
+                            state.inform("");
                         });
                     };
                     let action=move||if excluded(){"Restore"}else{"Exclude"};
