@@ -12,6 +12,9 @@
 .voice-confirm .course-actions { justify-content:flex-end; margin-top:22px; }
 .voice-confirm .confirm-button { background:#b42318; }
 .voice-confirm .confirm-button:hover:enabled { background:#911b13; }
+.check-leave .link-button { color:#991b1b; }
+.check-leave .course-actions { justify-content:flex-start; }
+.check-leave button { min-height:44px; }
 .voice-row span, .voice-row small { font-size:14px; color:var(--muted); }
 .voice-grid, .voice-card, .voice .account-form > fieldset:not(.ielts) { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; min-width:0; }
 .voice-card { background:white; border:1px solid #dbe3ee; border-radius:12px; padding:16px; margin:12px 0; }
@@ -52,6 +55,38 @@
 .voice .pronunciation label { display:grid; gap:6px; font-weight:600; }
 .voice .pronunciation input { width:9em; padding:8px; border-radius:8px; border:1px solid var(--control-border); font:inherit; }
 .voice .pronunciation > fieldset { container-type:inline-size; }
+.check-progress {
+    display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px 12px;
+    margin-top:12px; padding:14px; border:1px solid #adc8ee; border-left:4px solid var(--action);
+    border-radius:8px; background:#e6efff; color:var(--brand); line-height:1.5;
+    scroll-margin-top:24px;
+}
+.check-progress strong { display:block; margin-bottom:3px; }
+.check-clock { white-space:nowrap; font-variant-numeric:tabular-nums; font-weight:700; }
+.check-progress .check-clock {
+    align-self:start; justify-self:start; padding:4px 10px; border-radius:6px;
+    color:var(--action); background:white; font-size:.9375rem;
+}
+.check-spinner {
+    width:1.125rem; height:1.125rem; border-radius:50%; flex:none;
+    border:3px solid currentColor; border-right-color:transparent;
+    animation:check-spin .9s linear infinite;
+}
+.check-progress .check-spinner { margin-top:3px; color:var(--action); }
+@keyframes check-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) { .check-spinner { animation:none; } }
+@container (max-width: 36rem) {
+    .check-progress { grid-template-columns:auto minmax(0,1fr); padding:12px; gap:8px; }
+    .check-progress .check-clock { grid-column:2; }
+}
+.voice .check-sticky {
+    position:fixed; z-index:5; bottom:calc(10px + env(safe-area-inset-bottom)); right:12px;
+    max-width:calc(100% - 24px); display:flex; align-items:center; gap:10px;
+    min-height:44px; padding:10px 14px; border:1px solid white; border-radius:12px;
+    background:var(--brand); color:white; font-weight:600; font-size:.9375rem;
+    box-shadow:0 4px 16px #102c5433;
+}
+.voice .check-sticky:hover { background:var(--action); }
 .clip-controls {
     display:grid; grid-template-columns:10rem 10rem 13rem; align-items:end;
     gap:12px; margin-bottom:16px; font-variant-numeric:tabular-nums;

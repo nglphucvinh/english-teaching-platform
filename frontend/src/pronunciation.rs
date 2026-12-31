@@ -1,5 +1,6 @@
 //! Teacher-only evidence. Eligible feedback updates the private draft for review.
 use super::*;
+use leptos::leptos_dom::helpers::window_event_listener_untyped;
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::*;
 
@@ -182,6 +183,7 @@ struct PanelState {
     status: RwSignal<CheckStatus>,
     refinement: refinement::Controls,
     busy: RwSignal<bool>,
+    assessing: RwSignal<bool>,
     azure_failed: RwSignal<bool>,
     note: RwSignal<Notice>,
     updating: RwSignal<bool>,
@@ -241,6 +243,7 @@ impl PanelState {
         if self.busy.is_disposed() {
             return;
         }
+        self.assessing.set(false);
         self.busy.set(false);
         let (notice, cues) = match result {
             Ok((message, cues)) => (Notice::Status(message), cues),
@@ -251,6 +254,9 @@ impl PanelState {
     }
 
     fn azure(self, desk: Desk, id: i64, start_ms: i32, end_ms: i32, action: Action) {
+        if self.busy.get_untracked() {
+            return;
+        }
         let current = self.status.get_untracked();
         let url = format!("{}/{id}", desk.url());
         let api = desk.api.with_validation(
@@ -280,14 +286,11 @@ impl PanelState {
                 self.refinement.clear();
             }
             self.inform("Saving word choices and updating feedback…");
+        } else if reopening {
+            self.start("Opening saved assessment…");
         } else {
-            self.start(if refresh {
-                "Checking this clip again with Azure…"
-            } else if reopening {
-                "Opening saved assessment…"
-            } else {
-                "Checking pronunciation… Keep this review open."
-            });
+            self.start("");
+            self.assessing.set(true);
         }
         let selection_changed = self.pending.get_untracked();
         let revision = self.revision.get_value();
@@ -469,9 +472,14 @@ pub(super) fn Panel(
     } else {
         "clip-guidance"
     };
+    let assessing = desk.nav.pronunciation_check(desk.course);
+    on_cleanup(move || {
+        assessing.try_set(false);
+    });
     let state = PanelState {
         status: RwSignal::new(status.clone()),
         busy: checking,
+        assessing,
         refinement,
         azure_failed: RwSignal::new(false),
         note: RwSignal::new(Notice::Status(String::new())),
@@ -491,6 +499,72 @@ pub(super) fn Panel(
     };
     let start = RwSignal::new(status.start_ms.unwrap_or(0));
     let end = RwSignal::new(status.end_ms.unwrap_or(0));
+    let details = NodeRef::<leptos::html::Details>::new();
+    let progress = NodeRef::<leptos::html::Div>::new();
+    let compact = RwSignal::new(false);
+    let seconds = RwSignal::new(0u32);
+    let elapsed = move || {
+        let s = seconds.get();
+        format!("{:02}:{:02}", s / 60, s % 60)
+    };
+    let position = move || {
+        if assessing.get_untracked()
+            && let Some(el) = progress.get_untracked()
+        {
+            let rect = el.get_bounding_client_rect();
+            let height = window()
+                .inner_height()
+                .ok()
+                .and_then(|h| h.as_f64())
+                .unwrap_or_default();
+            let offscreen = rect.bottom() <= 0. || rect.top() >= height || rect.height() == 0.;
+            if compact.get_untracked() != offscreen {
+                compact.set(offscreen);
+            }
+        }
+    };
+    Effect::new(move |_| {
+        if !assessing.get() {
+            compact.set(false);
+            seconds.set(0);
+            return;
+        }
+        // Background tabs throttle timers. Measure elapsed time independently of ticks.
+        let clock = window().performance();
+        let now = move || clock.as_ref().map_or_else(js_sys::Date::now, |p| p.now());
+        let started = now();
+        position();
+        if let Ok(interval) = set_interval_with_handle(
+            move || {
+                seconds.try_set(((now() - started) / 1000.) as u32);
+                position();
+            },
+            std::time::Duration::from_secs(1),
+        ) {
+            on_cleanup(move || interval.clear());
+        }
+        let scroll = window_event_listener_untyped("scroll", move |_| position());
+        let resize = window_event_listener_untyped("resize", move |_| position());
+        let leave = window_event_listener_untyped("beforeunload", move |event| {
+            if assessing.get_untracked() {
+                event.prevent_default();
+            }
+        });
+        on_cleanup(move || {
+            scroll.remove();
+            resize.remove();
+            leave.remove();
+        });
+    });
+    let return_to_check = move |_| {
+        if let Some(el) = details.get_untracked() {
+            el.set_open(true);
+        }
+        if let Some(el) = progress.get_untracked() {
+            el.scroll_into_view();
+            let _ = el.focus();
+        }
+    };
     let update = move |target: RwSignal<i32>, ms: i32| {
         target.set(ms);
         refinement.clear();
@@ -604,7 +678,7 @@ pub(super) fn Panel(
         });
     };
     view! {
-        <details class="voice-card pronunciation">
+        <details node_ref=details class="voice-card pronunciation" on:toggle=move |_|position()>
             <summary>"Pronunciation · Private listening checks"
                 <span class="check-error-flag">{move || state.note.with(|n| matches!(n, Notice::Failure {..}).then_some("Error"))}</span>
             </summary>
@@ -673,12 +747,25 @@ pub(super) fn Panel(
                     <Show when=azure_available>
                         <button type="button" class="primary-button" on:click=azure
                             aria-describedby=guidance_id disabled=move||(!saved()&&issue().is_some())||!refinement.editable.get()>
-                            {move||if saved(){"View saved assessment"}else{"Check with Azure"}}
+                            {move||if assessing.get(){"Checking…"}else if saved(){"View saved assessment"}else{"Check with Azure"}}
                         </button>
                     </Show>
                     <Show when=offer_praat>
                         <button type="button" class="secondary-button" on:click=local aria-describedby=guidance_id disabled=move||issue().is_some()>"Check pauses with Praat"</button>
                     </Show>
+                </div>
+                <div class="check-progress" node_ref=progress tabindex="-1" hidden=move||!assessing.get()>
+                    <span class="check-spinner" aria-hidden="true"></span>
+                    <div role="status" aria-atomic="true">
+                        <strong>"Checking pronunciation…"</strong>
+                        <div>{move || {
+                            if !assessing.get() { return String::new(); }
+                            let duration = (end.get() - start.get() + 999) / 1000;
+                            format!("Analyzing a {}:{:02} clip. This may take a few minutes.",duration / 60,duration % 60)
+                        }}</div>
+                        "Keep this review open until the assessment is saved."
+                    </div>
+                    <span class="check-clock" role="timer">"Elapsed "{elapsed}</span>
                 </div>
                 {state.notice(false)}
                 <small>"If Azure cannot run, Praat checks pause timing only in this browser. No recording goes to the public demo. "
@@ -761,6 +848,13 @@ pub(super) fn Panel(
                 view!{<button type="button" class="link-button" on:click=move |_|play(audio,(cue.start_ms-400).max(0),cue.end_ms+400)>{text}</button>}
             }).collect_view()}</div>
         </details>
+        <button type="button" class="check-sticky" hidden=move||!assessing.get()||!compact.get()
+            on:click=return_to_check aria-label="Return to pronunciation check">
+            <span class="check-spinner" aria-hidden="true"></span>
+            <span>"Checking pronunciation"</span>
+            <span class="check-clock">{elapsed}</span>
+            <span aria-hidden="true">"↗"</span>
+        </button>
     }
 }
 

@@ -40,11 +40,83 @@ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const origin="http://127.0.0.1:"+server.address().port;
 const browser=await chromium.launch({channel:"chrome"});
 const errors=[];
+let expectingReload = false;
 const button=(p,name)=>p.getByRole("button",{name,exact:true});
+const leaveDialog = page => page.getByRole("dialog", {name:"Leave this review?"});
+const unloadBlocked = page => page.evaluate(() =>
+  !window.dispatchEvent(new Event("beforeunload", {cancelable:true})));
+
+async function checkProgress(page, panel, tools) {
+  const progress = panel.locator(".check-progress");
+  const sticky = button(page, "Return to pronunciation check");
+  const dialog = leaveDialog(page);
+  const stay = button(dialog,"Stay on this page");
+  await progress.waitFor();
+  assert.ok(await button(panel,"Checking…").isDisabled());
+  assert.ok(await panel.getByLabel("End (seconds)").isDisabled());
+  await progress.getByText(/Analyzing a 2:28 clip/).waitFor();
+  await progress.getByText(/Elapsed 00:0[1-9]/).waitFor();
+  assert.ok(await unloadBlocked(page));
+  expectingReload = true;
+  const [reloadWarning] = await Promise.all([
+    page.waitForEvent("dialog"), page.evaluate(() => location.reload())
+  ]);
+  expectingReload = false;
+  assert.equal(reloadWarning.type(), "beforeunload");
+  await progress.waitFor();
+  for (const width of [1280, 375, 320]) {
+    await page.setViewportSize({width,height:800});
+    assert.ok(await progress.evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (process.env.TEST_SCREENSHOTS && width !== 320) {
+      await panel.screenshot({path:process.env.TEST_SCREENSHOTS + "/progress-" + width + ".png"});
+    }
+  }
+  await page.evaluate(() => window.scrollTo(0,document.body.scrollHeight));
+  await sticky.waitFor();
+  assert.ok(await sticky.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().bottom <= innerHeight));
+  if (process.env.TEST_SCREENSHOTS) {
+    await sticky.screenshot({path:process.env.TEST_SCREENSHOTS + "/sticky-320.png"});
+  }
+  await sticky.click();
+  await sticky.waitFor({state:"hidden"});
+  assert.ok(await progress.evaluate(el => document.activeElement === el));
+  await panel.locator("summary").click();
+  await sticky.click();
+  await progress.waitFor();
+  await button(tools,"Tools").click();
+  await dialog.waitFor();
+  assert.ok(await stay.evaluate(el => document.activeElement === el));
+  if (process.env.TEST_SCREENSHOTS) {
+    await dialog.screenshot({path:process.env.TEST_SCREENSHOTS + "/stay-320.png"});
+  }
+  await stay.click();
+  await button(tools,"Speaking Assessment").click();
+  await dialog.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
+  await page.setViewportSize({width:1280,height:900});
+  await button(page,"Sign out").click();
+  await stay.click();
+  await button(page,"Calendar").click();
+  await dialog.waitFor();
+  if (process.env.TEST_SCREENSHOTS) {
+    await dialog.screenshot({path:process.env.TEST_SCREENSHOTS + "/stay-1280.png"});
+  }
+  await button(dialog,"Leave anyway").click();
+  await tools.waitFor({state:"hidden"});
+  assert.ok(await unloadBlocked(page));
+  await button(page,"Tools").click();
+  await progress.waitFor();
+  assert.equal(await panel.getByLabel("End (seconds)").inputValue(), "147.989");
+}
+
 async function open(token) {
   const p=await browser.newPage();
   p.setDefaultTimeout(18000);
-  p.on("dialog",d=>{errors.push("Unexpected confirmation dialog"); return d.dismiss();});
+  p.on("dialog",d=>{
+    if (!expectingReload || d.type() !== "beforeunload") errors.push("Unexpected confirmation dialog");
+    return d.dismiss();
+  });
   p.on("pageerror",e=>{console.log(e.message); errors.push(e.message);});
   await p.route("**/*",async route=>{
     const url=route.request().url();
@@ -151,11 +223,21 @@ async function checkTools() {
   }
   const panel = tools.locator(".pronunciation");
   const alert = panel.getByRole("alert").filter({hasText:"Pronunciation check failed"});
-  const failOnce = status => t.route("**/pronunciation", route =>
-    route.fulfill({status, headers:{"Access-Control-Allow-Origin":"*"}}), {times:1});
-  await failOnce(422);
+  const failOnce = (status, wait) => t.route("**/pronunciation", async route => {
+    await wait;
+    await route.fulfill({status, headers:{"Access-Control-Allow-Origin":"*"}});
+  }, {times:1});
+  await failOnce(422, editing);
+  assert.equal(await unloadBlocked(t), false);
   await button(tools,"Check with Azure").click();
+  try {
+    await checkProgress(t, panel, tools);
+  } finally {
+    resume();
+  }
   await alert.getByText(/Could not read speech from this clip/).waitFor();
+  assert.equal(await unloadBlocked(t), false);
+  assert.equal(await tools.locator(".check-progress:visible, .check-sticky:visible").count(), 0);
   await panel.locator("summary").click();
   await panel.locator("summary").getByText("Error").waitFor();
   await panel.locator("summary").click();
@@ -197,7 +279,21 @@ async function checkTools() {
   await button(tools,"Open review").click();
   await tools.getByText(/Draft restored/).waitFor();
   assert.equal(await transcript.inputValue(),"A little, yes.");
+  // Leaving the review itself unmounts it. A late response must not
+  // restore the warning or block the next action in Tools.
+  await button(tools,"Load recording").click();
+  await panel.locator("summary").click();
+  await end.fill("120");
+  let release;
+  await failOnce(502, new Promise(resolve => { release = resolve; }));
+  const pending = t.waitForRequest(req=>req.url().endsWith("/pronunciation") && req.method()==="POST");
+  await button(tools,"Check with Azure").click();
+  await pending;
   await speaking.click();
+  await button(leaveDialog(t),"Leave anyway").click();
+  await panel.waitFor({state:"detached"});
+  assert.equal(await unloadBlocked(t), false);
+  release();
   await button(tools,"Delete").click();
   await button(tools.getByRole("dialog"),"Delete").click();
   await tools.getByText("No speaking reviews yet.").waitFor();
@@ -283,8 +379,17 @@ async function checkClassroom() {
   if (manual) await t.getByLabel("Review words before sending examples to Groq").check();
   await azure.click();
   if(mode==="edit") {
+    const dialog = leaveDialog(t);
+    await button(t,"Back to reviews").click();
+    await button(dialog,"Stay on this page").click();
+    await button(t,"Lessons").click();
+    await button(dialog,"Stay on this page").click();
     await pronunciation.fill(teacherText);
+    await button(t, "All courses").click();
+    await dialog.waitFor();
     resume();
+    await dialog.waitFor({state:"hidden"});
+    await t.locator(".check-progress").waitFor({state:"hidden"});
   }
   await t.getByRole("button",{name:/^comfortable · 0\.10/}).waitFor();
   assert.equal(await praat.count(), 0);
