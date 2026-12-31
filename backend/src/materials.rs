@@ -158,6 +158,7 @@ impl Storage {
                  SELECT q.object_key FROM material_cleanup q
                  WHERE q.delete_after<=NOW() AND NOT EXISTS
                     (SELECT 1 FROM lesson_materials m WHERE m.object_key=q.object_key)
+                   AND NOT EXISTS (SELECT 1 FROM assignment_files f WHERE f.object_key=q.object_key)
                  ORDER BY q.delete_after LIMIT 1 FOR UPDATE SKIP LOCKED
              ) RETURNING object_key",
         )
@@ -189,13 +190,23 @@ impl Storage {
                 }
             }
         }
-        match timeout(
-            Duration::from_secs(30),
-            self.objects.delete(&Key::from(key.as_str())),
-        )
-        .await
-        {
+        let path = Key::from(key.as_str());
+        match timeout(Duration::from_secs(30), self.objects.delete(&path)).await {
             Ok(Ok(())) | Ok(Err(object_store::Error::NotFound { .. })) => {
+                // Recordings share the assignment storage prefix. Keep the durable
+                // retry until storage confirms absence, including after a timeout.
+                if key.starts_with("assignments/")
+                    && !matches!(
+                        timeout(Duration::from_secs(30), self.objects.head(&path)).await,
+                        Ok(Err(object_store::Error::NotFound { .. }))
+                    )
+                {
+                    tracing::warn!(
+                        retrying = true,
+                        "could not verify recording or assignment file deletion"
+                    );
+                    return Ok(true);
+                }
                 sqlx::query("DELETE FROM material_cleanup WHERE object_key=$1 AND claimed")
                     .bind(key)
                     .execute(pool)
@@ -222,6 +233,7 @@ impl Storage {
             "SELECT ceil(extract(epoch FROM q.delete_after - NOW()))::bigint
              FROM material_cleanup q WHERE NOT EXISTS
                  (SELECT 1 FROM lesson_materials m WHERE m.object_key=q.object_key)
+               AND NOT EXISTS (SELECT 1 FROM assignment_files f WHERE f.object_key=q.object_key)
              ORDER BY q.delete_after LIMIT 1",
         )
         .fetch_optional(pool)

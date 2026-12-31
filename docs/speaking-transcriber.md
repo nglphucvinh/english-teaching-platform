@@ -11,6 +11,8 @@ Sign in as a teacher and use either route.
 
 Choose **Open review** to continue an existing review. For a new recording, choose **New speaking review**, select one learner, upload the audio and enter the exercise. **Save private preview** starts processing immediately under the existing platform agreement. Teachers can also choose manual review.
 
+In an active course, choose **Delete** beside **Open review**. Check the exercise and student, then choose **Cancel** to keep the review or the red **Delete** button to permanently remove the recording, transcript, pronunciation checks and feedback. The student immediately loses access to any returned review. After five minutes, the [storage worker](../README.md#transcriber-api-and-deployment) can remove the audio and verify deletion. Speaking homework in Assignments is unaffected.
+
 For optional pronunciation coaching, choose **Load recording** and open **Pronunciation · Private listening checks**. Select the learner’s answer. Tick **Review words before sending examples to Groq** if you want to listen first, then choose **Check with Azure**. The [word review guide](azure-pronunciation.md#review-recognition-errors-before-sharing) covers paging, exclusions, saved clips and older results.
 
 The backend prefers Groq when configured and supports explicit OpenAI selection. Previews stay tied to the named provider. Older [Step 23A](../deploy/render.md#staging-results-for-pr-51) transcription permissions do not cover feedback. [Speaking homework](../README.md#speaking-homework) remains separate.

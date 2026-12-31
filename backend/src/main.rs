@@ -593,7 +593,9 @@ fn router(app_state: AppState) -> Router {
         )
         .route(
             "/api/courses/{course}/transcriber/{id}",
-            get(transcriber::detail).post(transcriber::release),
+            get(transcriber::detail)
+                .post(transcriber::release)
+                .delete(transcriber::remove),
         )
         .route(
             "/api/courses/{course}/transcriber/{id}/pronunciation",

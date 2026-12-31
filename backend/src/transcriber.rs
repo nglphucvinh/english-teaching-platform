@@ -3,6 +3,7 @@ use super::*;
 #[path = "speaking_preview.rs"]
 mod preview;
 use accounts::database_error;
+use axum::extract::Query;
 use courses::access;
 use ielts_feedback::{Marking, refinement::Refinement};
 use serde_json::{Value, json};
@@ -167,6 +168,7 @@ pub(super) async fn list(
     let mut tx = access(&state.database, &user, course, false, false).await?;
     let items: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',r.file_id,'student',u.display_name,'title',r.title,
+         'version',CASE WHEN r.teacher_id=$2 THEN r.version END,
          'part',r.part,'requested',r.permission_requested,'allowed',r.allow_transcription,
          'ai_status',CASE WHEN r.teacher_id=$2 THEN CASE WHEN r.ai_status='working'
              AND r.draft_started_at<now()-interval '4 minutes' THEN 'failed' ELSE r.ai_status END END,
@@ -394,6 +396,47 @@ async fn locked(tx: &mut sqlx::PgConnection, course: i64, id: i64) -> Result<Sto
     .await
     .map_err(database_error)?
     .ok_or(StatusCode::NOT_FOUND)
+}
+
+#[derive(Deserialize)]
+pub(super) struct DeleteReview {
+    version: i64,
+    returned: bool,
+}
+
+pub(super) async fn remove(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path((course, id)): Path<(i64, i64)>,
+    Query(input): Query<DeleteReview>,
+) -> Result<Json<i64>, StatusCode> {
+    require_role(&user, "teacher")?;
+    let mut tx = access(&state.database, &user, course, true, true).await?;
+    let row = locked(&mut tx, course, id).await?;
+    // Returning feedback changes student access without bumping the draft version.
+    if input.version != row.version || input.returned != row.release_request.is_some() {
+        return Err(StatusCode::CONFLICT);
+    }
+    sqlx::query("DELETE FROM speaking_reviews WHERE file_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
+    // Revoke downloads now and give already authorized reads time to finish.
+    sqlx::query(
+        "WITH removed AS (
+            DELETE FROM assignment_files WHERE id=$1 RETURNING object_key,course_id,size_bytes
+         )
+         INSERT INTO material_cleanup (object_key,course_id,size_bytes,delete_after)
+         SELECT object_key,course_id,size_bytes,NOW()+INTERVAL '5 minutes' FROM removed",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    tx.commit().await.map_err(database_error)?;
+    state.materials.reschedule_cleanup();
+    Ok(Json(id))
 }
 
 pub(super) async fn read(

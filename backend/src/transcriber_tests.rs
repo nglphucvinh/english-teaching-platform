@@ -77,6 +77,208 @@ fn draft() -> Value {
 }
 
 #[sqlx::test]
+async fn delete_speaking_review_requires_owner_and_removes_only_selected_recording(pool: PgPool) {
+    let storage = crate::materials::Storage::new(Arc::new(object_store::memory::InMemory::new()));
+    let c = class_with_client(&pool, Client::with_storage(&pool, None, storage.clone())).await;
+    let (other_review, _, _) = c.audio_review(false).await;
+    let (review, save, audio) = c.audio_review(false).await;
+    let other = teacher(&c.client, &c.admin, "other@example.com").await;
+    let delete = format!("{review}?version=0&returned=false");
+    c.client
+        .call("DELETE", &delete, &c.student, Value::Null, 403)
+        .await;
+    c.client
+        .call("DELETE", &delete, &other, Value::Null, 404)
+        .await;
+    c.client.call("PUT", &save, &c.teacher, draft(), 200).await;
+    c.client
+        .call("DELETE", &delete, &c.teacher, Value::Null, 409)
+        .await;
+    let list = c
+        .client
+        .call("GET", &c.reviews(), &c.teacher, Value::Null, 200)
+        .await;
+    let item = &list["items"][0];
+    assert_eq!(item["version"], 1);
+    let id = item["id"].as_i64().unwrap();
+    let key: String = sqlx::query_scalar("SELECT object_key FROM assignment_files WHERE id=$1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO pronunciation_results(file_id,start_ms,end_ms,evidence) VALUES($1,0,1000,'{}')")
+        .bind(id).execute(&pool).await.unwrap();
+    let delete = format!("{review}?version=1&returned=false");
+    assert_eq!(
+        c.client
+            .call("DELETE", &delete, &c.teacher, Value::Null, 200)
+            .await,
+        id
+    );
+    for path in [&review, &save, &audio] {
+        c.client
+            .call("GET", path, &c.teacher, Value::Null, 404)
+            .await;
+    }
+    c.client
+        .call("DELETE", &delete, &c.teacher, Value::Null, 404)
+        .await;
+    c.client
+        .call("GET", &other_review, &c.teacher, Value::Null, 200)
+        .await;
+    let cleaned: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT FROM speaking_reviews WHERE file_id=$1)
+            AND NOT EXISTS(SELECT FROM pronunciation_results WHERE file_id=$1)
+            AND NOT EXISTS(SELECT FROM assignment_files WHERE id=$1)
+            AND EXISTS(SELECT FROM material_cleanup WHERE object_key=$2 AND course_id=$3 AND NOT claimed)"
+    ).bind(id).bind(key).bind(c.course).fetch_one(&pool).await.unwrap();
+    assert!(cleaned);
+
+    // Even a stale cleanup entry must not delete a still-linked recording.
+    sqlx::query(
+        "INSERT INTO material_cleanup(object_key,course_id,size_bytes,delete_after)
+        SELECT object_key,course_id,size_bytes,NOW() FROM assignment_files WHERE course_id=$1",
+    )
+    .bind(c.course)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE material_cleanup SET delete_after=NOW()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(storage.cleanup_one(&pool).await.unwrap());
+    assert!(!storage.cleanup_one(&pool).await.unwrap());
+    let protected: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM material_cleanup JOIN assignment_files USING(object_key))",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(protected);
+}
+
+#[sqlx::test]
+#[ignore = "requires the disposable S3 service from deploy/test-storage.sh"]
+async fn speaking_storage_roundtrip(pool: PgPool) {
+    use crate::materials::Storage;
+    use object_store::{ObjectStoreExt, path::Path};
+
+    let bucket = test_bucket("test-only-platform18");
+    let storage = Storage::with_direct(bucket.clone());
+    let c = class_with_client(&pool, Client::with_storage(&pool, None, storage.clone())).await;
+    let (_, _, kept_audio) = c.audio_review(false).await;
+    let (review, _, _) = c.audio_review(false).await;
+    let id = c
+        .client
+        .call(
+            "DELETE",
+            &format!("{review}?version=0&returned=false"),
+            &c.teacher,
+            Value::Null,
+            200,
+        )
+        .await
+        .as_i64()
+        .unwrap();
+    let key: String = sqlx::query_scalar("SELECT object_key FROM material_cleanup")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let path = Path::from(key.as_str());
+    assert_eq!(bucket.head(&path).await.unwrap().size, AUDIO.len() as u64);
+    assert!(!storage.cleanup_one(&pool).await.unwrap());
+
+    // Advance the grace period, then simulate a storage permission failure.
+    let due = "UPDATE material_cleanup SET delete_after=NOW() WHERE object_key=$1";
+    sqlx::query(due).bind(&key).execute(&pool).await.unwrap();
+    let denied = Storage::with_direct(test_bucket("invalid-test-secret"));
+    assert!(denied.cleanup_one(&pool).await.unwrap());
+    assert!(bucket.head(&path).await.is_ok());
+    let pending: bool = sqlx::query_scalar(
+        "SELECT claimed AND delete_after>NOW() FROM material_cleanup WHERE object_key=$1",
+    )
+    .bind(&key)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(pending);
+
+    // A new worker can finish the persisted job after credentials recover.
+    sqlx::query(due).bind(&key).execute(&pool).await.unwrap();
+    assert!(storage.cleanup_one(&pool).await.unwrap());
+    assert!(matches!(
+        bucket.head(&path).await,
+        Err(object_store::Error::NotFound { .. })
+    ));
+    let removed: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT FROM material_cleanup WHERE object_key=$1)
+            AND NOT EXISTS(SELECT FROM assignment_files WHERE id=$2)
+            AND NOT EXISTS(SELECT FROM speaking_reviews WHERE file_id=$2)",
+    )
+    .bind(key)
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(removed);
+    let other = c
+        .client
+        .request("GET", &kept_audio, &c.teacher, Value::Null)
+        .await;
+    assert_eq!(other.status(), 200);
+    assert_eq!(to_bytes(other.into_body(), 100).await.unwrap(), AUDIO);
+}
+
+#[sqlx::test]
+async fn delete_speaking_review_requires_current_release_state_and_revokes_student_access(
+    pool: PgPool,
+) {
+    let c = class(&pool).await;
+    let (review, save, audio) = c.audio_review(false).await;
+    c.client.call("PUT", &save, &c.teacher, draft(), 200).await;
+    c.client
+        .call(
+            "POST",
+            &review,
+            &c.teacher,
+            json!({"version":1,"share_transcript":true,"approved":true}),
+            200,
+        )
+        .await;
+    c.client
+        .call(
+            "DELETE",
+            &format!("{review}?version=1&returned=false"),
+            &c.teacher,
+            Value::Null,
+            409,
+        )
+        .await;
+    c.client
+        .call("GET", &review, &c.student, Value::Null, 200)
+        .await;
+    c.client
+        .call(
+            "DELETE",
+            &format!("{review}?version=1&returned=true"),
+            &c.teacher,
+            Value::Null,
+            200,
+        )
+        .await;
+    for user in [&c.teacher, &c.student] {
+        c.client.call("GET", &review, user, Value::Null, 404).await;
+        c.client.call("GET", &audio, user, Value::Null, 404).await;
+        let list = c
+            .client
+            .call("GET", &c.reviews(), user, Value::Null, 200)
+            .await;
+        assert_eq!(list["items"], json!([]));
+    }
+}
+
+#[sqlx::test]
 async fn manual_teacher_review_is_private_until_explicit_release(pool: PgPool) {
     let c = class(&pool).await;
     let (review, save, audio) = c.audio_review(false).await;
