@@ -254,6 +254,17 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 
 With the current API migrations applied, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
 
+### Staging results for PR 84
+
+[PR #84](https://github.com/nglphucvinh/english-teaching-platform/pull/84) merged into `main` at [`0c59f0c`](https://github.com/nglphucvinh/english-teaching-platform/commit/0c59f0c11aad25962078d1e24f908acb93346d57) on 31 December 2026. The owner deployed [speaking review deletion](../docs/speaking-transcriber.md#deleting-a-review) to Render staging. The feature uses the existing schema through [0035](#staging-results-for-pr-80).
+
+- The [API](https://etp-api-staging.onrender.com/api/health) and [web proxy](https://etp-web-staging.onrender.com/api/health) returned HTTP 200 with healthy database status. The deployed `english-platform-frontend-b744e4e9bc913583_bg.wasm` bundle contained the confirmation dialog and the warning about losing student access.
+- The owner confirmed that the selected row disappeared from `speaking_reviews` while the audio was still visible in R2. Cloudflare later reported that the exact object no longer existed. The elapsed time and retry count were not measured.
+
+**If the recording still appears in R2**, allow five minutes after confirmation for authorized downloads to start. The [worker](../backend/src/materials.rs) then deletes the object and checks for absence with `HEAD`. Refresh the object details. If the object remains, check `material_cleanup` for that exact key. A future `delete_after` is the next eligible time. A claimed job can be in progress or waiting for another attempt. Failed deletion or verification keeps the job queued for a five-minute retry. If overdue, check API availability and logs, storage permissions and any remaining file references. Keep the queue entry intact.
+
+The [local storage test](test-storage.sh) covered failure and retry. [Overdue cleanup across a Render restart](#check-idle-usage) remains open.
+
 ### Staging results for PR 80
 
 [PR #80](https://github.com/nglphucvinh/english-teaching-platform/pull/80) merged into `main` at [`a73c621`](https://github.com/nglphucvinh/english-teaching-platform/commit/a73c6217dcd33cb8bb98bbf4d38bc12adce2ebee) on 31 December 2026 at 00:17:21 UTC. Render confirmed that the [API](https://dashboard.render.com/web/srv-dckv5c29lscs73alta20/deploys/dep-dcqpuk5g1s2s7393mi80) went live at 00:21:56 UTC and the [static site](https://dashboard.render.com/static/srv-dckvcq2fngtc739hep90/deploys/dep-dcqq0dt9el5s739qc5dg) at 00:24:33 UTC on that commit. See the [main CI run](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/52869088361).
@@ -323,6 +334,7 @@ Use the [two test accounts](#test-as-a-teacher-and-student) and an active test c
 2. Save a private preview. Check that the student cannot see the draft. With Groq, compare the original Whisper transcript with each answer. Listen for pace and pronunciation.
 3. Correct an answer and a criterion comment. Wait for **Last saved**, reload, and confirm the edits persist and review choices reset. Preview and return feedback without sharing the transcript or a band. Check the student copy and confirm grades are unchanged.
 4. Save a separate manual review and check the teacher can finish without AI. Verify no student prompt appears on new uploads and any earlier pending requests still wait for a response.
+5. On the disposable returned review from step 3, choose **Delete**, then **Cancel**. Reopen it to confirm it remains available. Return to the list, verify the student and exercise and confirm with the red **Delete** button. Refresh the student view and verify that the review is gone and a new playback request fails. Confirm the separate manual review still opens. Allow for [delayed storage cleanup](#staging-results-for-pr-84).
 
 ### Staging results for PR 51
 

@@ -471,7 +471,7 @@ Ranking expresses user value. The sequence groups related work and dependencies.
 | 21 | High | F08 Criterion-based rubrics and F15 inline writing corrections, revised drafts and reusable feedback |
 | 22 | High | F05 Versioned question bank and F14 searchable teaching resources |
 | 23 | High | F06 Four-skill exam simulator and F07 repeatable practice with controlled explanations |
-| 23A–C | [Groq feedback validation deployed](deploy/render.md#staging-results-for-pr-80) | Verify [Speaking Transcriber](#speaking-transcriber-sequence) word review and Praat fallback on staging. Step 23B.1e tutor validation follows before Listening. |
+| 23A–C | [Review deletion deployed](deploy/render.md#staging-results-for-pr-84) | Verify [Speaking Transcriber](#speaking-transcriber-sequence) word review and Praat fallback on staging. Step 23B.1e tutor validation follows before Listening. |
 | 24 | High | F03 Diagnostic assessment, F04 weekly plans, F23 exam countdown and F31 rule-based recommendations |
 | 25 | High | F09 Mistake notebook, F11 flashcards, F12 spaced repetition and F13 focused grammar practice |
 | 26 | Medium | F16 Skill trends and target gaps, F21 PDF and CSV reports, F22 student portfolios |
@@ -496,6 +496,7 @@ Teacher-uploaded recordings and private previews are on staging. On 27 December 
 | [23B.1d.3 · Teacher review of pronunciation examples](docs/azure-pronunciation.md#review-recognition-errors-before-sharing) · [Deployed in PR #78](deploy/render.md#staging-results-for-pr-78) | Let teachers replay every candidate, exclude or restore individual occurrences and optionally review before Groq coaching. | Save choices per private clip. Refresh suggestions without using more Azure quota. Preserve teacher edits, original measurements and teacher control of scores and release. |
 | [Groq feedback reliability](docs/azure-pronunciation.md#if-groq-feedback-is-missing) · [PR #79 deployed](deploy/render.md#staging-results-for-pr-79) | Consider every included example, preserve valid comments and retry missing feedback once automatically. | Keep retries independent of Azure. Correlate failures using a random reference. |
 | Feedback validation and [backend logging](deploy/render.md#backend-log-levels) · [PR #80 deployed](deploy/render.md#staging-results-for-pr-80) | Allow practice counts and durations. Keep scores and IELTS bands under teacher control. | Give Groq field-specific corrections on retry. Record fixed rejection reasons without retaining rejected text. |
+| [Speaking review deletion](docs/speaking-transcriber.md#deleting-a-review) · [PR #84 deployed](deploy/render.md#staging-results-for-pr-84) | Let the active course teacher confirm deletion of a private or returned review. Identify the student and exercise and warn about loss of access. | Revoke access immediately and verify removal of the recording from private storage. Preserve homework and course grades. |
 | 23B.1e · Tutor evaluation | Compare observations with teacher judgments across accents, devices, noise and spontaneous answers. | Record false alarms, missed issues, review time and operating cost before a classroom decision. |
 | 23C · Scoring pilot | Compare F33 and F34 with independent raters using consented audio | Private evaluation only, no automatic final grading |
 

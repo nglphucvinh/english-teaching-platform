@@ -18,13 +18,13 @@ Rust web platform for an IELTS tutor and adult students. Optional pronunciation 
 
 [PR #54](https://github.com/nglphucvinh/english-teaching-platform/pull/54) merged the [local comparison](tools/pronunciation/README.md) of OpenPronounce, Whisper Phoneme CTC and Praat. [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) merged the [Step 23B.1b public Static Space pilot](tools/pronunciation/PILOT.md), which uses Praat WebAssembly to detect pauses in browser-generated tones. [Try Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) in a browser without signing in. Docker remains a separate fallback for the pilot.
 
-[PR #80 is on Render staging](deploy/render.md#staging-results-for-pr-80). Teachers can [review every flagged word](docs/azure-pronunciation.md#review-recognition-errors-before-sharing) and exclude recognition errors from Groq feedback. Automatic coaching remains the default. Teachers can also review the words first. Azure checks only the selected clip, and Praat provides local pause timing when Azure is unavailable. See the [Render build and startup commands](deploy/render.md#optional-step-23b1c-pronunciation-checks).
+Teachers can [review every flagged word](docs/azure-pronunciation.md#review-recognition-errors-before-sharing) and exclude recognition errors from [Groq feedback](deploy/render.md#staging-results-for-pr-80). Automatic coaching remains the default. Teachers can also review the words first. Azure checks only the selected clip, and Praat provides local pause timing when Azure is unavailable. See the [Render build and startup commands](deploy/render.md#optional-step-23b1c-pronunciation-checks).
 
 ## Staging and production deployment
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #80 deployment record](deploy/render.md#staging-results-for-pr-80) for the latest staging confirmation and remaining checks. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #84 deployment record](deploy/render.md#staging-results-for-pr-84) for the latest staging confirmation and remaining checks. Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -385,13 +385,15 @@ Assignments accept one PDF, PPTX, DOCX, JPEG, PNG, WAV, MP3 or MP4 per assignmen
 
 ## Speaking Transcriber
 
-**[Groq feedback validation is on staging](deploy/render.md#staging-results-for-pr-80).** As a teacher, open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. You can also open **Courses → your course → Speaking**. New teacher uploads support private previews when a provider is configured. Manual review remains available.
+As a teacher, open **Grading → Speaking transcriber**, choose the course and select **Open transcriber**. You can also open **Courses → your course → Speaking**. New teacher uploads support private previews when a provider is configured. Manual review remains available.
 
 1. Choose **New speaking review**, an enrolled student, a title and Part 1, 2, 3 or Full mock. Enter up to 30 questions or cues, one per line. Upload the recording and check the selected student. The student and exercise are fixed on save.
 2. With Groq configured, **Groq · Private preview** is selected by default. New reviews rely on the platform agreement for audio processing. Choose **Save private preview**. Processing starts immediately. You can leave and reopen the review.
 3. Listen and correct the transcript and notes under each question. Use **Load recording → Mark current time** to set a playback point. Check and edit the overall practice goal and the four comments on fluency and coherence, lexical resource, grammatical range and accuracy, and pronunciation. Check the audio especially carefully for unclear words, pauses and speaker changes.
 4. Optionally enter all four scores in the [Speaking rubric](#how-practice-estimates-work) and approve a practice estimate. For a short sample, give feedback alone. Choose separately whether to share the transcript. The teacher sets all scores.
 5. Wait for **Last saved** and confirm you checked the generated draft against the recording. Edits or a reload require a fresh check. **Preview feedback** shows the student copy. **Return feedback** is final, clears private drafts and leaves course grades unchanged. The student can replay the recording and read the reviewed feedback under **Speaking**.
+
+To [delete a review](docs/speaking-transcriber.md#deleting-a-review), choose **Delete** beside **Open review**, check the student and exercise, then confirm with the red **Delete** button. Student access ends immediately. [R2 cleanup](deploy/render.md#staging-results-for-pr-84) starts after a five-minute grace period.
 
 For a [pronunciation assessment](docs/azure-pronunciation.md#detailed-assessment), choose **Load recording** and expand **Pronunciation · Private listening checks**. Select 1–180 seconds of learner speech. To check recognition before coaching, tick **Review words before sending examples to Groq** before choosing **Check with Azure**. Otherwise, eligible Groq reviews update untouched comments automatically.
 

@@ -7,7 +7,7 @@
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Rust application with optional speech tools<br>
-**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice and the [Speaking Transcriber through PR #80](deploy/render.md#staging-results-for-pr-80) are on Render staging. Next, verify [word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) remains a separate public demo. Physical mobile and Step 18 launch checks remain open. Production remains disabled.
+**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice and the [Speaking Transcriber through PR #84](deploy/render.md#staging-results-for-pr-84) are on Render staging. Next, verify [word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) remains a separate public demo. Physical mobile and Step 18 launch checks remain open. Production remains disabled.
 
 This document records the project decisions and implementation context established so far.
 
@@ -499,7 +499,9 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
-[PR #80](https://github.com/nglphucvinh/english-teaching-platform/pull/80) merged at `a73c621` on 31 December 2026. Both [Render staging services](deploy/render.md#staging-results-for-pr-80) are live on that commit with [feedback validation](#groq-feedback-validation) and [backend logging](#backend-logging-policy). The owner updated `RUST_LOG`. Startup logs confirmed `INFO` events outside the coaching module. Both health checks passed and Neon migration history matches the repository through 0035.
+[PR #84](https://github.com/nglphucvinh/english-teaching-platform/pull/84) merged at `0c59f0c` on 31 December 2026. The owner deployed it to [Render staging](deploy/render.md#staging-results-for-pr-84) and confirmed that deleting a speaking review removed its database row and, after a delay, its R2 recording. No new migration was needed.
+
+[PR #80](https://github.com/nglphucvinh/english-teaching-platform/pull/80) merged at `a73c621` on 31 December 2026. Both [Render staging services](deploy/render.md#staging-results-for-pr-80) went live on that commit with [feedback validation](#groq-feedback-validation) and [backend logging](#backend-logging-policy). The owner updated `RUST_LOG`. Startup logs confirmed `INFO` events outside the coaching module. Both health checks passed and Neon migration history matches the repository through 0035.
 
 [PR #79](https://github.com/nglphucvinh/english-teaching-platform/pull/79) merged at `ded78b0` on 30 December 2026. [Staging logs](deploy/render.md#staging-results-for-pr-79) identified a rejected fluency comment on both attempts. A manual retry succeeded.
 
@@ -628,7 +630,13 @@ Step 23B brings the Speaking portion of F27 forward for teacher-reviewed feedbac
 - The locked suite passed 99 active tests (87 backend, 10 frontend and two shared). The direct storage test was ignored locally. Formatting, Clippy with warnings denied, WebAssembly and Trunk passed. PostgreSQL tests covered opt-in, withdrawal during generation, retries, draft privacy, enrollment removal, independent release choices and grade isolation.
 - Local Chrome checked the two-question fashion exercise with synthetic accounts and a test WAV. Manual review, permission changes, mapping a simulated transcript, autosave recovery, approval reset, preview and student playback passed. Axe found no violations or horizontal overflow in the tested upload, editor, preview and result screens at 1280 and simulated 320 CSS pixels. No real student audio or paid provider call was used.
 
-The staging migration and frontend are verified. Test both roles on staging and decide retention and deletion before production.
+The staging migration and frontend are verified. Test both roles on staging and settle recording and backup retention before production.
+
+### Speaking review deletion
+
+- The active course teacher can [delete a private or returned review](docs/speaking-transcriber.md#deleting-a-review). If another tab saved edits or returned feedback, refresh the list and confirm again. Speaking homework and course grades are separate.
+- A successful deletion revokes access immediately. The [cleanup worker](backend/src/materials.rs) waits at least five minutes for existing downloads, then deletes the audio and checks that it is gone. A visible R2 object during that window is expected. Check [the queue and retry deadline](deploy/render.md#staging-results-for-pr-84) before intervening.
+- Local verification passed 130 workspace tests, the Chrome walkthrough at desktop and mobile widths and two disposable storage tests. A simulated storage failure left the job queued. The retry removed the selected object and preserved the other recording. Recovery across a Render restart remains open.
 
 ### Step 23B local implementation
 
