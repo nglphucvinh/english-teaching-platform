@@ -28,6 +28,7 @@ pub(crate) fn Shortcut(open: Callback<(i64, &'static str)>) -> impl IntoView {
 #[derive(Clone, Deserialize)]
 struct Item {
     id: i64,
+    version: Option<i64>,
     student: String,
     title: String,
     part: String,
@@ -230,11 +231,86 @@ fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
             let status=item.status();
             view!{
                 <article class="voice-row">
-                    <div><small>{name}</small><h3>{item.title}</h3><span>{status}</span></div>
-                    <button class="secondary-button" disabled=move||desk.busy.get() on:click=move|_|desk.load(Some(id),None)>"Open review"</button>
+                    <div class="voice-summary"><small>{name}</small><h3>{item.title.clone()}</h3><span>{status}</span></div>
+                    <div class="course-actions">
+                        <button class="secondary-button" disabled=move||desk.busy.get() on:click=move|_|desk.load(Some(id),None)>"Open review"</button>
+                        {item.version.filter(|_|desk.teacher && desk.active).map(|version|view!{
+                            <DeleteReview desk=desk item=item version=version />
+                        })}
+                    </div>
                 </article>
             }
         }).collect_view()}
+    }
+}
+
+#[component]
+fn DeleteReview(desk: Desk, item: Item, version: i64) -> impl IntoView {
+    let dialog = NodeRef::<leptos::html::Dialog>::new();
+    let error = RwSignal::new("");
+    let id = item.id;
+    let returned = item.returned;
+    let student = item.label();
+    let description = format!("delete-review-{id}");
+    let open = move |_| {
+        error.set("");
+        if let Some(dialog) = dialog.get_untracked()
+            && dialog.show_modal().is_err()
+        {
+            desk.error.set("Could not open the confirmation dialog.");
+        }
+    };
+    let delete = move |_| {
+        if desk.busy.get_untracked() {
+            return;
+        }
+        error.set("");
+        desk.error.set("");
+        desk.busy.set(true);
+        spawn_local(async move {
+            let url = format!("{}/{id}?version={version}&returned={returned}", desk.url());
+            let result = desk.api.send::<i64>(Request::delete(&url), None).await;
+            if desk.busy.is_disposed() {
+                return;
+            }
+            desk.busy.set(false);
+            match result {
+                Ok(_) => {
+                    if let Some(dialog) = dialog.get_untracked() {
+                        dialog.close();
+                    }
+                    desk.page.update(|page| {
+                        if let Some(Screen::List(items)) = page {
+                            items.retain(|item| item.id != id);
+                        }
+                    });
+                }
+                Err(message) => error.set(message),
+            }
+        });
+    };
+    view! {
+        <button type="button" class="secondary-button voice-delete" aria-haspopup="dialog"
+            disabled=move||desk.busy.get() on:click=open>"Delete"</button>
+        <dialog class="voice-confirm" node_ref=dialog aria-label="Delete speaking review?"
+            aria-describedby=description on:cancel=move|event: web_sys::Event|if desk.busy.get_untracked(){event.prevent_default()}>
+            <h2>"Delete speaking review?"</h2>
+            <div id=description.clone()>
+                <p><strong>{item.title}</strong><br/>{student}</p>
+                <p>"This permanently deletes the recording, transcript and feedback. "
+                    {returned.then_some("The student will lose access to this review. ")}
+                    "This cannot be undone."
+                </p>
+            </div>
+            <Show when=move||!error.get().is_empty()><p role="alert" class="error-message">{move||error.get()}</p></Show>
+            <div class="course-actions">
+                <button type="button" class="secondary-button" autofocus disabled=move||desk.busy.get()
+                    on:click=move|_|if let Some(dialog)=dialog.get_untracked(){dialog.close()}>"Cancel"</button>
+                <button type="button" class="confirm-button" disabled=move||desk.busy.get() on:click=delete>
+                    {move||if desk.busy.get(){"Deleting…"}else{"Delete"}}
+                </button>
+            </div>
+        </dialog>
     }
 }
 

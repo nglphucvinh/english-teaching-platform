@@ -3,7 +3,15 @@
 .voice-shortcut label { display:grid; gap:8px; min-width:0; flex:1 1 235px; color:var(--brand); font-weight:700; }
 .voice-shortcut select { width:100%; min-width:0; border-radius:8px; padding:10px; border:1px solid var(--control-border); background:white; font:inherit; }
 .voice-shortcut button, .voice-row button, .voice-row h3, .voice-card h4 { margin:0; }
-.voice-row div { display:grid; min-width:0; gap:5px; }
+.voice-summary { display:grid; min-width:0; gap:5px; }
+.voice-row .voice-delete { color:#b42318; background:#fff1f0; }
+.voice-row .voice-delete:hover:enabled { background:#fee2df; }
+.voice-confirm { width:min(28rem, calc(100% - 32px)); padding:24px; border:0; border-radius:16px; color:var(--ink); box-shadow:0 16px 48px #102c5433; }
+.voice-confirm::backdrop { background:#102c5480; }
+.voice-confirm p { margin:14px 0; }
+.voice-confirm .course-actions { justify-content:flex-end; margin-top:22px; }
+.voice-confirm .confirm-button { background:#b42318; }
+.voice-confirm .confirm-button:hover:enabled { background:#911b13; }
 .voice-row span, .voice-row small { font-size:14px; color:var(--muted); }
 .voice-grid, .voice-card, .voice .account-form > fieldset:not(.ielts) { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; min-width:0; }
 .voice-card { background:white; border:1px solid #dbe3ee; border-radius:12px; padding:16px; margin:12px 0; }

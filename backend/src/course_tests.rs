@@ -578,6 +578,23 @@ async fn paused_and_completed_enrollments_require_explicit_removal_before_reenro
 #[path = "lesson_tests.rs"]
 mod lesson_tests;
 
+// Only the disposable, loopback-only S3 service from deploy/test-storage.sh.
+fn test_bucket(secret: &str) -> object_store::aws::AmazonS3 {
+    let port = std::env::var("TEST_S3_PORT")
+        .unwrap()
+        .parse::<u16>()
+        .unwrap();
+    object_store::aws::AmazonS3Builder::new()
+        .with_bucket_name("lesson-test")
+        .with_endpoint(format!("http://127.0.0.1:{port}"))
+        .with_region("us-east-1")
+        .with_allow_http(true)
+        .with_access_key_id("localtest")
+        .with_secret_access_key(secret)
+        .build()
+        .unwrap()
+}
+
 #[path = "curriculum_tests.rs"]
 mod curriculum_tests;
 

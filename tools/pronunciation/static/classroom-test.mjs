@@ -162,6 +162,17 @@ try {
   assert.equal(studentList.status,200);
   assert.deepEqual((await studentList.json()).items,[]);
   await button(t, "Back to reviews").click();
+  if (manual) {
+    const dialog = t.getByRole("dialog", {name:"Delete speaking review?"});
+    await button(t, "Delete").click();
+    await dialog.getByText("Synthetic sample").waitFor();
+    assert.ok(await button(dialog, "Cancel").evaluate(el=>el===document.activeElement));
+    await button(dialog, "Cancel").click();
+    await dialog.waitFor({state:"hidden"});
+    await button(t, "Delete").click();
+    await t.keyboard.press("Escape");
+    await dialog.waitFor({state:"hidden"});
+  }
   await button(t, "Open review").click();
   await t.locator(".pronunciation summary").click();
   assert.equal(await end.inputValue(),"180");
@@ -231,6 +242,17 @@ try {
   await t.getByText(/Azure could not complete/).waitFor();
   await praat.click();
   await t.getByRole("button",{name:/Pause · 1\.0.*1\.9/}).first().waitFor({timeout:60000});
+  if (manual) {
+    await button(t, "Back to reviews").click();
+    await t.setViewportSize({width:375,height:812});
+    await button(t, "Delete").click();
+    const dialog = t.getByRole("dialog", {name:"Delete speaking review?"});
+    assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await button(dialog, "Delete").click();
+    await t.getByText("No speaking reviews yet.").waitFor();
+    const list = await fetch(base + "/transcriber", {headers:{Authorization:"Bearer " + teacher}});
+    assert.deepEqual((await list.json()).items,[]);
+  }
   assert.deepEqual(errors,[]);
   console.log(mode, "three-minute assessment, private feedback, saved intervals, reload and Praat fallback passed");
 } finally {

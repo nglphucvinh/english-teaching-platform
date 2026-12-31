@@ -424,6 +424,8 @@ Use one WAV, MP3, WebM or M4A file up to 24 MB. Recordings, transcripts and ques
 
 Use synthetic data on staging. Include review records and private audio in backups. Unfinished reviews persist outside the 30-day work draft cleanup. Decide retention and deletion before production.
 
+When the course teacher confirms deletion, one PostgreSQL transaction removes the review (including any transcript, draft and returned feedback), pronunciation results and file metadata, and queues the recording’s object key in `material_cleanup`. After the five-minute download grace period, the worker deletes the object from private storage and checks its absence with `HEAD`. Failure to delete or verify leaves the job queued for retry. Check that the storage account can delete under `assignments/` and distinguish a missing object from an access error. Backups and copies already downloaded are outside this workflow.
+
 All routes require bearer authentication under `/api/courses/{course}`.
 
 | Method and path | Purpose |
@@ -432,6 +434,7 @@ All routes require bearer authentication under `/api/courses/{course}`.
 | `POST /transcriber` | Save `file_id`, `student_id`, `title`, `part` (string 1, 2, 3 or mock) and `questions`. Echo the advertised `speech_provider` (`Groq` or `OpenAI`). Use `ai_mode` of `private` or `manual`. Reuse the file ID for retries. |
 | `POST /transcriber/{id}/pronunciation` | Check a learner clip with `start_ms`, `end_ms` and the current `attempts` count. The clip must span 1,000–180,000 ms. See [saved word choices and feedback requests](docs/azure-pronunciation.md#api-and-privacy). |
 | `GET /transcriber` and `GET /transcriber/{id}` | List or open accessible reviews. Students see their own requests and returned results only. |
+| `DELETE /transcriber/{id}?version={version}&returned={returned}` | The active course’s teacher can delete a review using the version and returned flag from the list. This revokes recording access immediately and queues the audio for storage cleanup after five minutes. |
 | `PUT /transcriber/{id}/consent` | Send `allow`, `speech_provider` and the consent `version`. Combined permission requires `feedback: true`. |
 | `POST /transcriber/{id}/preview` | Send the current `generation` and `retry` (true to retry, false to continue manually). |
 | `POST /transcriber/{id}/transcript` | Generate or reuse a legacy transcript after transcription-only opt-in. |

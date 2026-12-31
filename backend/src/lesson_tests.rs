@@ -482,19 +482,7 @@ async fn local_storage_keeps_the_authenticated_upload_path(pool: PgPool) {
 #[sqlx::test]
 #[ignore]
 async fn direct_deck_roundtrip(pool: PgPool) {
-    let port = std::env::var("TEST_S3_PORT")
-        .unwrap()
-        .parse::<u16>()
-        .unwrap();
-    let s3 = object_store::aws::AmazonS3Builder::new()
-        .with_bucket_name("lesson-test")
-        .with_endpoint(format!("http://127.0.0.1:{port}"))
-        .with_region("us-east-1")
-        .with_allow_http(true)
-        .with_access_key_id("localtest")
-        .with_secret_access_key("test-only-platform18")
-        .build()
-        .unwrap();
+    let s3 = test_bucket("test-only-platform18");
     let c = class_with_client(
         &pool,
         Client::with_storage(&pool, None, crate::materials::Storage::with_direct(s3)),
