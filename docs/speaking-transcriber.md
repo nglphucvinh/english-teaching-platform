@@ -25,6 +25,17 @@ The backend prefers Groq when configured and supports explicit OpenAI selection.
 
 The teacher sees each answer with its transcript and note, then four criterion comments and a practice goal. The teacher listens, corrects the draft and checks it before release. If a correction changes the meaning or grammar, revisit the related comments. Editing does not send the recording again. Scores remain optional and teacher-entered. The student sees only what the teacher returns, plus the recording and questions shared for any permission request.
 
+## Private preview notifications
+
+After **Save private preview** starts processing, you can leave the review. In both Teacher Tools and course speaking reviews, the teacher who owns the review receives a notification when Groq or OpenAI finishes.
+
+- Choose **Open preview** to read the saved draft. **Review and retry** opens a failed preview. You can continue manually or confirm a retry when available. Opening the notification never sends the recording again.
+- If you stay in the review or its history, the status updates there. On another page, recent results appear in a dismissible notification. **View notifications** opens the Inbox when several results arrive together.
+- Dismissing a popup leaves its Inbox item unread. Viewing the draft or failure marks it read. After closing the tab, return to **Inbox → Notifications**. The latest preview attempt stays listed for up to 30 days. Only results from the last ten minutes can trigger a popup.
+- Turn **Private preview processing** off under **Inbox → Settings** to hide preview notifications and their unread count. Pronunciation assessments have a separate setting.
+
+Notifications contain the review title and status. Audio, transcripts and feedback stay in the review. A retry replaces the prior attempt. Cancellation, deletion, returning feedback or losing access removes the notification. Manual reviews and older permission requests do not create private preview notifications.
+
 ## Deleting a review
 
 Choose **Delete** beside **Open review**. In **Tools → Speaking Assessment → Private review history**, check the exercise, part and date. In an active course, check the exercise and student.

@@ -37,6 +37,7 @@ struct Alert {
     course_id: Option<i64>,
     review_id: Option<i64>,
     job_id: Option<i64>,
+    preview_generation: Option<i64>,
     failed: bool,
     announce: bool,
     item: String,
@@ -63,6 +64,7 @@ pub(super) struct Inbox {
     messages: bool,
     activity: bool,
     pronunciation: bool,
+    private_previews: bool,
     checking: bool,
 }
 
@@ -79,18 +81,19 @@ pub(super) async fn inbox(
     .fetch_all(&mut *tx)
     .await
     .map_err(database_error)?;
-    let (messages, activity, pronunciation) = sqlx::query_as(
-        "SELECT messages,activity,pronunciation FROM inbox_preferences WHERE user_id=$1",
+    let (messages, activity, pronunciation, private_previews) = sqlx::query_as(
+        "SELECT messages,activity,pronunciation,private_previews FROM inbox_preferences WHERE user_id=$1",
     )
     .bind(user.id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?
-    .unwrap_or((true, true, true));
+    .unwrap_or((true, true, true, true));
     let checking = user.role == "teacher"
-        && pronunciation
+        && (pronunciation || private_previews)
         && sqlx::query_scalar(
-            "SELECT EXISTS(SELECT FROM inbox_checks WHERE viewer=$1 AND state='working')",
+            "SELECT EXISTS(SELECT FROM inbox_checks WHERE viewer=$1 AND state='working')
+                 OR EXISTS(SELECT FROM inbox_previews WHERE viewer=$1 AND state='working')",
         )
         .bind(user.id)
         .fetch_one(&mut *tx)
@@ -107,7 +110,8 @@ pub(super) async fn inbox(
     .map_err(database_error)?;
     let alerts: Vec<Alert> = sqlx::query_as(
         "SELECT i.course_id,i.item,i.label,extract(epoch FROM i.occurred)::bigint AS occurred,
-                i.thread,i.review_id,i.job_id,i.failed,i.announce,r.item IS NULL AS unread,count(*) FILTER (WHERE r.item IS NULL) OVER () AS unread_count
+                i.thread,i.review_id,i.job_id,i.preview_generation,i.failed,i.announce,
+                r.item IS NULL AS unread,count(*) FILTER (WHERE r.item IS NULL) OVER () AS unread_count
          FROM inbox_notifications i LEFT JOIN inbox_reads r ON r.item=i.item AND r.user_id=i.viewer
          WHERE i.viewer=$1 ORDER BY unread DESC,i.occurred DESC,i.item DESC LIMIT 40",
     )
@@ -125,36 +129,80 @@ pub(super) async fn inbox(
         messages,
         activity,
         pronunciation,
+        private_previews,
         checking,
     }))
 }
 
-// Claim each toast once, even if several tabs receive the same unread item.
-// The Inbox remains available if a tab closes during delivery.
+// Keep accepting numeric pronunciation IDs from clients deployed before
+// preview notifications. New clients use the same opaque IDs as read receipts.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+pub(super) enum Claims {
+    Jobs(Vec<i64>),
+    Items(Vec<String>),
+}
+
+// Claim each toast once, even across tabs. Claims never mark an item read.
 pub(super) async fn announce(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Json(jobs): Json<Vec<i64>>,
-) -> Result<Json<Vec<i64>>, StatusCode> {
+    Json(input): Json<Claims>,
+) -> Result<Json<Claims>, StatusCode> {
     require_role(&user, "teacher")?;
-    if jobs.is_empty() || jobs.len() > 40 {
+    let legacy = matches!(input, Claims::Jobs(_));
+    let items = match input {
+        Claims::Jobs(ids) => ids
+            .into_iter()
+            .map(|id| format!("pronunciation-{id}"))
+            .collect(),
+        Claims::Items(items) => items,
+    };
+    if items.is_empty()
+        || items.len() > 40
+        || items.iter().any(|id| id.len() > 100 || id.contains('\0'))
+    {
         return Err(StatusCode::BAD_REQUEST);
     }
     let mut tx = session(&state.database, &user, false).await?;
-    let ids = sqlx::query_scalar(
-        "UPDATE pronunciation_jobs j SET announced=true FROM inbox_checks n
-         WHERE j.id=n.job_id AND n.viewer=$1 AND j.id=ANY($2) AND j.announced=false
-           AND n.state<>'working' AND n.occurred>=now()-interval '10 minutes'
-           AND NOT EXISTS(SELECT FROM inbox_reads WHERE user_id=n.viewer AND item=n.item)
-         RETURNING j.id",
-    )
-    .bind(user.id)
-    .bind(jobs)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(database_error)?;
+    let mut jobs = Vec::<i64>::new();
+    if items.iter().any(|id| id.starts_with("pronunciation-")) {
+        jobs = sqlx::query_scalar(
+            "UPDATE pronunciation_jobs j SET announced=true FROM inbox_checks n
+             WHERE j.id=n.job_id AND n.viewer=$1 AND n.item=ANY($2) AND j.announced=false
+               AND n.state<>'working' AND n.occurred>=now()-interval '10 minutes'
+               AND NOT EXISTS(SELECT FROM inbox_reads WHERE user_id=n.viewer AND item=n.item)
+             RETURNING j.id",
+        )
+        .bind(user.id)
+        .bind(&items)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(database_error)?;
+    }
+    let mut previews = Vec::<String>::new();
+    if items.iter().any(|id| id.starts_with("preview-")) {
+        previews = sqlx::query_scalar(
+            "UPDATE speaking_reviews r SET preview_announced=true FROM inbox_previews n
+             WHERE r.file_id=n.review_id AND r.draft_generation=n.preview_generation
+               AND n.viewer=$1 AND n.item=ANY($2) AND NOT r.preview_announced
+               AND n.state<>'working' AND n.occurred>=now()-interval '10 minutes'
+               AND NOT EXISTS(SELECT FROM inbox_reads WHERE user_id=n.viewer AND item=n.item)
+             RETURNING n.item",
+        )
+        .bind(user.id)
+        .bind(&items)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(database_error)?;
+    }
     tx.commit().await.map_err(database_error)?;
-    Ok(Json(ids))
+    Ok(Json(if legacy {
+        Claims::Jobs(jobs)
+    } else {
+        previews.extend(jobs.into_iter().map(|id| format!("pronunciation-{id}")));
+        Claims::Items(previews)
+    }))
 }
 
 #[derive(Deserialize)]
@@ -167,6 +215,7 @@ pub(super) enum Update {
         messages: bool,
         activity: bool,
         pronunciation: Option<bool>,
+        private_previews: Option<bool>,
     },
     Unblock {
         course_id: i64,
@@ -201,19 +250,22 @@ pub(super) async fn update(
             .execute(&mut *tx)
             .await
         }
-        Update::Preferences { messages, activity, pronunciation } => {
-            if pronunciation.is_some() {
+        Update::Preferences { messages, activity, pronunciation, private_previews } => {
+            if pronunciation.is_some() || private_previews.is_some() {
                 require_role(&user, "teacher")?;
             }
             sqlx::query(
-                "INSERT INTO inbox_preferences(user_id,messages,activity,pronunciation) VALUES($1,$2,$3,COALESCE($4,true))
+                "INSERT INTO inbox_preferences(user_id,messages,activity,pronunciation,private_previews)
+                 VALUES($1,$2,$3,COALESCE($4,true),COALESCE($5,true))
                  ON CONFLICT(user_id) DO UPDATE SET messages=$2,activity=$3,
-                 pronunciation=COALESCE($4,inbox_preferences.pronunciation)",
+                 pronunciation=COALESCE($4,inbox_preferences.pronunciation),
+                 private_previews=COALESCE($5,inbox_preferences.private_previews)",
             )
             .bind(user.id)
             .bind(messages)
             .bind(activity)
             .bind(pronunciation)
+            .bind(private_previews)
             .execute(&mut *tx)
             .await
         }

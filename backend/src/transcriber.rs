@@ -72,9 +72,9 @@ pub(super) async fn create(
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
     let mut tx = access(&state.database, &user, course, true, true).await?;
-    if course.is_some() {
-        sqlx::query(
-            "SELECT 1 FROM enrollments e JOIN app_users u ON u.id=e.student_id
+    let enrollment: i64 = if course.is_some() {
+        sqlx::query_scalar(
+            "SELECT e.version FROM enrollments e JOIN app_users u ON u.id=e.student_id
         WHERE e.course_id=$1 AND e.student_id=$2 AND e.status='active' AND u.is_active
         FOR SHARE OF e,u",
         )
@@ -83,8 +83,10 @@ pub(super) async fn create(
         .fetch_optional(&mut *tx)
         .await
         .map_err(database_error)?
-        .ok_or(StatusCode::NOT_FOUND)?;
-    }
+        .ok_or(StatusCode::NOT_FOUND)?
+    } else {
+        0
+    };
     // The staged file is the retry key. Never reassign it to another learner.
     let prior: Option<bool> = sqlx::query_scalar(
         "SELECT student_id IS NOT DISTINCT FROM $3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8 AND speech_provider=$9
@@ -134,10 +136,10 @@ pub(super) async fn create(
     }
     sqlx::query(
         "INSERT INTO speaking_reviews(file_id,course_id,teacher_id,student_id,
-        title,part,questions,permission_requested,ai_mode,ai_status,ai_authorized_at,draft_started_at,ai_tries,speech_provider)
+        title,part,questions,permission_requested,ai_mode,ai_status,ai_authorized_at,draft_started_at,ai_tries,speech_provider,preview_enrollment)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
             CASE WHEN $9='private' THEN now() END,CASE WHEN $9='private' THEN now() END,
-            CASE WHEN $9='private' THEN 1 ELSE 0 END,$11)",
+            CASE WHEN $9='private' THEN 1 ELSE 0 END,$11,$12)",
     )
     .bind(new.file_id)
     .bind(course)
@@ -150,6 +152,7 @@ pub(super) async fn create(
     .bind(mode)
     .bind(status)
     .bind(provider)
+    .bind((mode=="private").then_some(enrollment))
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -226,7 +229,9 @@ pub(super) async fn detail(
              AND r.draft_started_at<now()-interval '4 minutes' THEN 'failed' ELSE r.ai_status END END,
          'generation',CASE WHEN r.teacher_id=$3 THEN r.draft_generation END,
          'cancelled',r.ai_status='cancelled',
-         'can_retry',r.teacher_id=$3 AND r.ai_tries<3 AND (r.allow_transcription OR r.ai_mode='private'),
+         'preview_item',CASE WHEN r.teacher_id=$3 THEN (SELECT item FROM inbox_previews
+             WHERE review_id=r.file_id AND state<>'working' AND occurred>=now()-interval '30 days') END,
+         'can_retry',r.teacher_id=$3 AND r.speech_provider IS NOT DISTINCT FROM $6 AND r.ai_tries<3 AND (r.allow_transcription OR r.ai_mode='private'),
          'generated',CASE WHEN r.teacher_id=$3 THEN r.draft_transcript END)
          FROM speaking_reviews r LEFT JOIN app_users u ON u.id=r.student_id
          LEFT JOIN enrollments e ON e.course_id=r.course_id AND e.student_id=r.student_id
@@ -239,6 +244,7 @@ pub(super) async fn detail(
     .bind(user.id)
     .bind(state.pronunciation.is_some())
     .bind(state.speech_provider()==Some("Groq"))
+    .bind(state.speech_provider())
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?
@@ -317,7 +323,7 @@ pub(super) async fn preview_action(
 ) -> Result<Json<i64>, StatusCode> {
     require_role(&user, "teacher")?;
     let mut tx = access(&state.database, &user, course, true, false).await?;
-    locked(&mut tx, course, id, user.id).await?;
+    let enrollment = lock_owner(&mut tx, course, id, user.id).await?;
     if action.retry && state.transcriber.is_none() {
         tracing::warn!(code = "not_configured", "speaking preview unavailable");
         return Err(StatusCode::SERVICE_UNAVAILABLE);
@@ -325,6 +331,8 @@ pub(super) async fn preview_action(
     let generation = sqlx::query_scalar(
         "UPDATE speaking_reviews SET draft_generation=draft_generation+1,
          draft_started_at=CASE WHEN $3 THEN now() END,
+         preview_enrollment=CASE WHEN $3 AND ai_mode='private' THEN $6::bigint END,
+         preview_finished_at=NULL,preview_announced=false,
          ai_status=CASE WHEN $3 THEN 'working' ELSE 'cancelled' END,
          ai_tries=ai_tries+CASE WHEN $3 THEN 1 ELSE 0 END
          WHERE course_id IS NOT DISTINCT FROM $1 AND file_id=$2 AND released IS NULL AND content IS NULL
@@ -338,6 +346,7 @@ pub(super) async fn preview_action(
     .bind(action.retry)
     .bind(action.generation)
     .bind(state.speech_provider())
+    .bind(enrollment)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?

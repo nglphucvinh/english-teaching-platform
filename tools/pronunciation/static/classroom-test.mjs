@@ -42,6 +42,7 @@ const browser=await chromium.launch({channel:"chrome"});
 const errors=[];
 let expectingReload = false;
 let expectingDraftWarning = false;
+let expectingPreviewRetry = false;
 const button=(p,name)=>p.getByRole("button",{name,exact:true});
 const leaveDialog = page => page.getByRole("dialog", {name:"Leave this review?"});
 const unloadBlocked = page => page.evaluate(() =>
@@ -115,6 +116,10 @@ async function open(token) {
   const p=await browser.newPage();
   p.setDefaultTimeout(18000);
   p.on("dialog",d=>{
+    if (expectingPreviewRetry && d.type()==="confirm" && d.message().includes("Retry the private preview")) {
+      expectingPreviewRetry=false;
+      return d.accept();
+    }
     if (expectingDraftWarning && d.type()==="confirm" && d.message().includes("unsaved")) {
       expectingDraftWarning=false;
     } else if (!expectingReload || d.type() !== "beforeunload") errors.push("Unexpected confirmation dialog");
@@ -131,7 +136,7 @@ async function open(token) {
   });
   await p.addInitScript(token=>localStorage.setItem("auth_token",token),token);
   await p.goto(origin);
-  if (mode === "tools" || mode === "notifications") return p;
+  if (["tools","notifications","previews"].includes(mode)) return p;
   await p.locator('.course-tile[data-course-id="'+course+'"] .tile-main').first().click();
   await button(p,"Speaking").click();
   await button(p,"New speaking review").click();
@@ -287,7 +292,7 @@ async function checkTools() {
   await button(tools,"Assess another recording").click();
   await badge.filter({hasText:"Checking pronunciation…"}).waitFor();
   await button(t,"Calendar").click();
-  assert.ok((await fetch(api+"/test/finish-pronunciation",{method:"POST"})).ok);
+  assert.ok((await fetch(api+"/test/finish-processing",{method:"POST"})).ok);
   const toast=t.locator(".check-toast");
   await toast.getByText(/Pronunciation assessment ready/).waitFor();
   await button(toast,"View results").click();
@@ -342,10 +347,65 @@ async function checkTools() {
 try {
   if(mode==="tools") await checkTools();
   else if(mode==="notifications") await checkNotifications();
+  else if(mode==="previews") await checkPreviewNotifications();
   else await checkClassroom();
 } finally {
   await browser.close();
   server.close();
+}
+
+async function checkPreviewNotifications() {
+  const page=await open(teacher);
+  const toast=page.locator(".check-toast");
+  const inbox=page.locator(".inbox");
+  const goInbox=()=>page.locator(".mast-inner nav").getByRole("button",{name:/Inbox/}).click();
+  await toast.getByText(/2 private previews · 1 ready, 1 failed/).waitFor();
+  await button(toast,"View notifications").click();
+  await inbox.getByText("2 unread").waitFor();
+  await button(inbox,"Settings").click();
+  const previews=inbox.getByLabel("Private preview processing");
+  assert.ok(await previews.isChecked());
+  await previews.uncheck();
+  await button(inbox,"Save preferences").click();
+  await inbox.getByText("0 unread").waitFor();
+  assert.ok(await inbox.getByLabel("Pronunciation assessments").isChecked());
+  await previews.check();
+  await button(inbox,"Save preferences").click();
+  await inbox.getByText("2 unread").waitFor();
+  await button(inbox,"Notifications").click();
+  await button(inbox,"Review and retry").click();
+  const courseView=page.locator(".course-detail");
+  await courseView.getByText("Private preview unavailable").waitFor();
+  const retry=button(courseView,"Retry preview");
+  await retry.waitFor();
+  expectingPreviewRetry=true;
+  await retry.click();
+  assert.equal(expectingPreviewRetry,false);
+  await courseView.getByText("Preparing your private preview…").waitFor();
+  await button(page,"Calendar").click();
+  assert.ok((await fetch(api+"/test/finish-processing",{method:"POST"})).ok);
+  await toast.getByText(/Private preview ready/).waitFor();
+  await button(toast,"Open preview").click();
+  await courseView.getByText(/Draft restored/).waitFor();
+  assert.equal(await courseView.getByLabel("Student transcript",{exact:true}).first().inputValue(),"A little.");
+  assert.equal(await toast.count(),0);
+  await goInbox();
+  await inbox.getByText("1 unread").waitFor();
+  assert.equal(await button(inbox,"Review and retry").count(),0);
+  await button(inbox.locator(".alert-row.unread"),"Open preview").click();
+  const tools=page.locator(".teacher-tools");
+  await tools.getByText(/Draft restored/).waitFor();
+  assert.equal(await tools.getByLabel("Transcript",{exact:true}).first().inputValue(),"A little.");
+  await goInbox();
+  await inbox.getByText("0 unread").waitFor();
+  await page.reload();
+  await goInbox();
+  await inbox.getByText("0 unread").waitFor();
+  await button(inbox,"Open preview").first().waitFor();
+  assert.equal(await button(inbox,"Open preview").count(),2);
+  assert.equal(await toast.count(),0);
+  assert.deepEqual(errors,[]);
+  console.log("Private preview grouping, settings, retry and links to course and Tools drafts passed");
 }
 
 async function checkNotifications() {
