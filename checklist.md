@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools](deploy/render.md#staging-results-for-pr-86) are on Render staging. Next, verify [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. Next, verify [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -398,6 +398,17 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Verify all 34 Neon migration checksums through [0035](backend/migrations/0035_pronunciation_feedback_rejections.sql) and the private JSONB column with its empty default.
 - [x] Record the owner's `RUST_LOG` update and confirm API startup `INFO` messages outside the coaching module.
 - [ ] Verify coaching with synthetic speech. On the next validation failure, compare the browser reference with the API reason and severity. Check for `INFO` on recovery, `ERROR` on exhausted validation retries and `WARN` on rate limits.
+
+#### Background speaking reviews and notifications
+
+- [x] Support fractional end times, whole recordings, aligned controls and visible errors. [PR #88](https://github.com/nglphucvinh/english-teaching-platform/pull/88)
+- [x] Show progress, elapsed time and a sticky indicator. Warn before leaving during submission. [PR #89](https://github.com/nglphucvinh/english-teaching-platform/pull/89)
+- [x] Finish accepted checks in the background and reopen saved intervals without spending Azure quota again. [PR #90](https://github.com/nglphucvinh/english-teaching-platform/pull/90)
+- [x] Notify the owner when a pronunciation check succeeds or fails. [PR #91](https://github.com/nglphucvinh/english-teaching-platform/pull/91)
+- [x] Notify the owner when a Groq or OpenAI private preview succeeds or fails in Tools or a course. Keep the preview preference separate from pronunciation. [PR #92](https://github.com/nglphucvinh/english-teaching-platform/pull/92)
+- [x] Record [local verification](PROJECT_STATUS.md#background-speaking-reviews-and-notifications) and [owner-confirmed staging deployments](deploy/render.md#staging-results-for-prs-88-to-92) on 31 December 2026.
+- [ ] [Verify both notification categories on staging](deploy/render.md#verify-speaking-notifications-on-staging) with synthetic audio. Check navigation, saved results, privacy, read receipts, preferences and explicit retries.
+- [ ] Compare staging Neon checksums for migrations 0036–0039 with the [repository migrations](backend/migrations).
 
 **Follow-up phases**
 

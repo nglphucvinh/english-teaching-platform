@@ -1,6 +1,6 @@
 # Speaking transcriber for teachers
 
-**[Teacher Tools on Render staging](../deploy/render.md#staging-results-for-pr-86) · 31 December 2026.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**[Speaking reviews and notifications on Render staging](../deploy/render.md#staging-results-for-prs-88-to-92) · 31 December 2026.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Private assessments in Tools
 
