@@ -20,12 +20,28 @@ extern "C" {
 pub(super) struct CheckStatus {
     enabled: bool,
     job: Option<Job>,
+    #[serde(skip)]
+    follow: bool,
     start_ms: Option<i32>,
     end_ms: Option<i32>,
     stale: bool,
     attempts: Option<i32>,
     groq: bool,
     saved: Option<Vec<[i32; 2]>>,
+}
+
+impl CheckStatus {
+    pub(super) fn follow(&mut self, job: i64) -> Result<(), &'static str> {
+        if self.stale
+            || self
+                .job
+                .is_none_or(|j| j.id != job || j.state == JobState::Working)
+        {
+            return Err("This notification is out of date. Reopen the review from history.");
+        }
+        self.follow = true;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -209,6 +225,7 @@ fn play(audio: Audio, start: i32, end: i32) {
 enum Action {
     Check,
     Resume(i64),
+    Open(i64),
     Update,
     Refresh,
 }
@@ -322,6 +339,10 @@ impl PanelState {
             if self.busy.is_disposed() {
                 return Err(STATUS_UNKNOWN);
             }
+            if document().hidden() {
+                gloo_timers::future::TimeoutFuture::new(2000).await;
+                continue;
+            }
             match api.send::<Poll>(Request::get(&path), None).await {
                 Ok(poll) => match poll.state {
                     JobState::Ready => return poll.result.ok_or(STATUS_UNKNOWN),
@@ -344,11 +365,12 @@ impl PanelState {
         let api = desk.api.with_validation(INVALID_CLIP);
         let update = action == Action::Update;
         let refresh = action == Action::Refresh;
-        let reopening = action == Action::Check
-            && current
-                .saved
-                .as_ref()
-                .is_some_and(|clips| clips.contains(&[start_ms, end_ms]));
+        let reopening = matches!(action, Action::Open(_))
+            || action == Action::Check
+                && current
+                    .saved
+                    .as_ref()
+                    .is_some_and(|clips| clips.contains(&[start_ms, end_ms]));
         let defer = refresh || (action == Action::Check && self.defer.get_untracked());
         if update {
             if current.groq
@@ -379,7 +401,7 @@ impl PanelState {
             update.then(|| json!({"revision":revision,"excluded":self.excluded.get_untracked()}));
         spawn_local(async move {
             let existing = match action {
-                Action::Resume(job) => Some(job),
+                Action::Resume(job) | Action::Open(job) => Some(job),
                 _ if reopening => current
                     .job
                     .filter(|j| {
@@ -412,6 +434,9 @@ impl PanelState {
                 Ok(Submission::Accepted { job }) => {
                     // Only the short handoff needs a navigation guard.
                     self.submitting.set(false);
+                    if existing.is_none() {
+                        desk.nav.refresh_checks();
+                    }
                     polled = Some(job);
                     self.poll(api, &url, job).await
                 }
@@ -442,6 +467,9 @@ impl PanelState {
             let stale = latest.stale;
             let replaced = polled.is_some_and(|id| latest.job.is_none_or(|job| job.id != id));
             self.status.set(latest);
+            if polled.is_some() && !reopening {
+                desk.nav.refresh_checks();
+            }
             if detail.released.is_some() || stale || replaced {
                 self.pending.set(false);
                 self.evidence.set(None);
@@ -630,6 +658,62 @@ pub(super) fn Panel(
     }
     let details = NodeRef::<leptos::html::Details>::new();
     let progress = NodeRef::<leptos::html::Div>::new();
+    let expanded = RwSignal::new(false);
+    if status.follow
+        && let Some(job) = job
+    {
+        // A notification can only read the matching job, never submit audio.
+        let opened = StoredValue::new(false);
+        Effect::new(move |_| {
+            if let Some(el) = details.get()
+                && !opened.get_value()
+                && refinement.editable.get()
+            {
+                opened.set_value(true);
+                el.set_open(true);
+                if job.state == JobState::Ready {
+                    state.azure(desk, id, job.start_ms, job.end_ms, Action::Open(job.id));
+                }
+                request_animation_frame(move || {
+                    if !details.is_disposed() && desk.nav.speaking_visible(desk.course) {
+                        el.scroll_into_view();
+                        let _ = el.focus();
+                    }
+                });
+            }
+        });
+    }
+    // A mounted editor may be on a different page or in a hidden browser tab.
+    let visible = RwSignal::new(!document().hidden());
+    let visibility = window_event_listener_untyped("visibilitychange", move |_| {
+        visible.set(!document().hidden())
+    });
+    on_cleanup(move || visibility.remove());
+    let acknowledged = StoredValue::new(None::<i64>);
+    Effect::new(move |_| {
+        if !expanded.get()
+            || !visible.get()
+            || !desk.nav.speaking_visible(desk.course)
+            || state.busy.get()
+        {
+            return;
+        }
+        let Some(job) = state.status.with(|s| s.job) else {
+            return;
+        };
+        let displayed = match job.state {
+            JobState::Working => false,
+            JobState::Ready => state.evidence.with(Option::is_some),
+            JobState::Failed => state.note.with(|n| matches!(n, Notice::Failure { .. })),
+        };
+        if displayed
+            && acknowledged.get_value() != Some(job.id)
+            && (job.start_ms, job.end_ms) == (start.get(), end.get())
+        {
+            acknowledged.set_value(Some(job.id));
+            communication::read_check(desk.api, desk.nav, job.id);
+        }
+    });
     let compact = RwSignal::new(false);
     let seconds = RwSignal::new(previous);
     let elapsed = move || {
@@ -808,7 +892,9 @@ pub(super) fn Panel(
         });
     };
     view! {
-        <details node_ref=details class="voice-card pronunciation" on:toggle=move |_|position()>
+        <details node_ref=details class="voice-card pronunciation" tabindex="-1"
+            data-unsaved=move||(pending.get() || state.edited_note.get()).then_some("true")
+            on:toggle=move |_|{expanded.set(details.get_untracked().is_some_and(|d|d.open()));position()}>
             <summary>"Pronunciation · Private listening checks"
                 <span class="check-state">{move||{
                     if assessing.get() {Some(JobState::Working.label())}

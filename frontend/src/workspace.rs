@@ -14,12 +14,29 @@ pub(super) enum Page {
     Create,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct CheckLink {
+    pub course: Option<i64>,
+    pub review: i64,
+    pub job: i64,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum SpeakingView {
+    History,
+    Review(i64),
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Navigation {
     pub page: RwSignal<Page>,
     pub course: RwSignal<Option<i64>>,
     pub section: RwSignal<&'static str>,
     pub unread: RwSignal<i64>,
+    pub check_target: RwSignal<Option<CheckLink>>,
+    pub check_refresh: RwSignal<u32>,
+    tools_view: RwSignal<Option<SpeakingView>>,
+    course_view: RwSignal<Option<SpeakingView>>,
     pub calendar_stale: RwSignal<bool>,
     pub calendar_day: RwSignal<Option<i64>>,
     // Tools and Speaking can both stay mounted when switching workspace pages.
@@ -41,6 +58,10 @@ impl Navigation {
             course: RwSignal::new(None),
             section: RwSignal::new("Lessons"),
             unread: RwSignal::new(0),
+            check_target: RwSignal::new(None),
+            check_refresh: RwSignal::new(0),
+            tools_view: RwSignal::new(None),
+            course_view: RwSignal::new(None),
             calendar_stale: RwSignal::new(false),
             calendar_day: RwSignal::new(None),
             tools_check: RwSignal::new(false),
@@ -48,6 +69,45 @@ impl Navigation {
             leave_dialog: NodeRef::new(),
             pending_leave: RwSignal::new(None),
         }
+    }
+
+    pub fn speaking_view(self, course: Option<i64>) -> RwSignal<Option<SpeakingView>> {
+        if course.is_some() {
+            self.course_view
+        } else {
+            self.tools_view
+        }
+    }
+
+    pub fn speaking_visible(self, course: Option<i64>) -> bool {
+        match course {
+            Some(_) => {
+                self.page.get() == Page::Course
+                    && self.course.get() == course
+                    && self.section.get() == "Speaking"
+            }
+            None => self.page.get() == Page::Tools,
+        }
+    }
+
+    pub fn open_check(self, target: CheckLink) {
+        self.leave_review(move || {
+            if !drafts::can_leave() {
+                return;
+            }
+            self.check_target.set(Some(target));
+            if let Some(course) = target.course {
+                self.course.set(Some(course));
+                self.section.set("Speaking");
+                self.navigate(Page::Course);
+            } else {
+                self.navigate(Page::Tools);
+            }
+        });
+    }
+
+    pub fn refresh_checks(self) {
+        self.check_refresh.try_update(|n| *n = n.wrapping_add(1));
     }
 
     pub fn pronunciation_check(self, course: Option<i64>) -> RwSignal<bool> {
@@ -315,7 +375,7 @@ pub(super) fn Workspace(
                         </Tool>
                     </div>
                     <Show when=home><calendar::Upcoming api=api nav=nav manager=teacher /></Show>
-                    <communication::InboxPanel api=api nav=nav />
+                    <communication::InboxPanel api=api nav=nav teacher=teacher />
                 </div>
             </main>
         </div>

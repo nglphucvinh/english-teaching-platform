@@ -34,7 +34,11 @@ struct Course {
 }
 #[derive(Serialize, FromRow)]
 struct Alert {
-    course_id: i64,
+    course_id: Option<i64>,
+    review_id: Option<i64>,
+    job_id: Option<i64>,
+    failed: bool,
+    announce: bool,
     item: String,
     label: String,
     occurred: i64,
@@ -58,6 +62,8 @@ pub(super) struct Inbox {
     blocks: Vec<Block>,
     messages: bool,
     activity: bool,
+    pronunciation: bool,
+    checking: bool,
 }
 
 pub(super) async fn inbox(
@@ -73,13 +79,23 @@ pub(super) async fn inbox(
     .fetch_all(&mut *tx)
     .await
     .map_err(database_error)?;
-    let (messages, activity) =
-        sqlx::query_as("SELECT messages,activity FROM inbox_preferences WHERE user_id=$1")
-            .bind(user.id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(database_error)?
-            .unwrap_or((true, true));
+    let (messages, activity, pronunciation) = sqlx::query_as(
+        "SELECT messages,activity,pronunciation FROM inbox_preferences WHERE user_id=$1",
+    )
+    .bind(user.id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(database_error)?
+    .unwrap_or((true, true, true));
+    let checking = user.role == "teacher"
+        && pronunciation
+        && sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM inbox_checks WHERE viewer=$1 AND state='working')",
+        )
+        .bind(user.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
     let blocks = sqlx::query_as(
         "SELECT b.course_id,b.blocked_id,u.display_name AS name FROM message_blocks b
          JOIN communication_members m ON m.course_id=b.course_id AND m.viewer=b.owner_id
@@ -91,8 +107,8 @@ pub(super) async fn inbox(
     .map_err(database_error)?;
     let alerts: Vec<Alert> = sqlx::query_as(
         "SELECT i.course_id,i.item,i.label,extract(epoch FROM i.occurred)::bigint AS occurred,
-                i.thread,r.item IS NULL AS unread,count(*) FILTER (WHERE r.item IS NULL) OVER () AS unread_count
-         FROM inbox_items i LEFT JOIN inbox_reads r ON r.item=i.item AND r.user_id=i.viewer
+                i.thread,i.review_id,i.job_id,i.failed,i.announce,r.item IS NULL AS unread,count(*) FILTER (WHERE r.item IS NULL) OVER () AS unread_count
+         FROM inbox_notifications i LEFT JOIN inbox_reads r ON r.item=i.item AND r.user_id=i.viewer
          WHERE i.viewer=$1 ORDER BY unread DESC,i.occurred DESC,i.item DESC LIMIT 40",
     )
     .bind(user.id)
@@ -108,15 +124,54 @@ pub(super) async fn inbox(
         blocks,
         messages,
         activity,
+        pronunciation,
+        checking,
     }))
+}
+
+// Claim each toast once, even if several tabs receive the same unread item.
+// The Inbox remains available if a tab closes during delivery.
+pub(super) async fn announce(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Json(jobs): Json<Vec<i64>>,
+) -> Result<Json<Vec<i64>>, StatusCode> {
+    require_role(&user, "teacher")?;
+    if jobs.is_empty() || jobs.len() > 40 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let mut tx = session(&state.database, &user, false).await?;
+    let ids = sqlx::query_scalar(
+        "UPDATE pronunciation_jobs j SET announced=true FROM inbox_checks n
+         WHERE j.id=n.job_id AND n.viewer=$1 AND j.id=ANY($2) AND j.announced=false
+           AND n.state<>'working' AND n.occurred>=now()-interval '10 minutes'
+           AND NOT EXISTS(SELECT FROM inbox_reads WHERE user_id=n.viewer AND item=n.item)
+         RETURNING j.id",
+    )
+    .bind(user.id)
+    .bind(jobs)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(database_error)?;
+    tx.commit().await.map_err(database_error)?;
+    Ok(Json(ids))
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub(super) enum Update {
-    Read { items: Vec<String> },
-    Preferences { messages: bool, activity: bool },
-    Unblock { course_id: i64, blocked_id: i64 },
+    Read {
+        items: Vec<String>,
+    },
+    Preferences {
+        messages: bool,
+        activity: bool,
+        pronunciation: Option<bool>,
+    },
+    Unblock {
+        course_id: i64,
+        blocked_id: i64,
+    },
 }
 
 pub(super) async fn update(
@@ -138,7 +193,7 @@ pub(super) async fn update(
             // Acknowledge only visible IDs the client saw, never a concurrent arrival.
             sqlx::query(
                 "INSERT INTO inbox_reads(user_id,item)
-                 SELECT viewer,item FROM inbox_items WHERE viewer=$1 AND item=ANY($2)
+                 SELECT viewer,item FROM inbox_notifications WHERE viewer=$1 AND item=ANY($2)
                      ON CONFLICT DO NOTHING",
             )
             .bind(user.id)
@@ -146,14 +201,19 @@ pub(super) async fn update(
             .execute(&mut *tx)
             .await
         }
-        Update::Preferences { messages, activity } => {
+        Update::Preferences { messages, activity, pronunciation } => {
+            if pronunciation.is_some() {
+                require_role(&user, "teacher")?;
+            }
             sqlx::query(
-                "INSERT INTO inbox_preferences(user_id,messages,activity) VALUES($1,$2,$3)
-                 ON CONFLICT(user_id) DO UPDATE SET messages=$2,activity=$3",
+                "INSERT INTO inbox_preferences(user_id,messages,activity,pronunciation) VALUES($1,$2,$3,COALESCE($4,true))
+                 ON CONFLICT(user_id) DO UPDATE SET messages=$2,activity=$3,
+                 pronunciation=COALESCE($4,inbox_preferences.pronunciation)",
             )
             .bind(user.id)
             .bind(messages)
             .bind(activity)
+            .bind(pronunciation)
             .execute(&mut *tx)
             .await
         }

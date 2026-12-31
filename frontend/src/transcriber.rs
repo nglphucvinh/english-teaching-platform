@@ -164,6 +164,15 @@ impl Desk {
         format!("{}/transcriber", workspace_url(self.course))
     }
     fn load(self, id: Option<i64>, action: Option<(RequestBuilder, Value, Option<Attachment>)>) {
+        self.load_review(id, action, None);
+    }
+
+    fn load_review(
+        self,
+        id: Option<i64>,
+        action: Option<(RequestBuilder, Value, Option<Attachment>)>,
+        job: Option<i64>,
+    ) {
         if self.busy.get_untracked() {
             return;
         }
@@ -187,10 +196,13 @@ impl Desk {
                     self.page.set(None);
                 }
                 if let Some(id) = selected {
-                    let data = self
+                    let mut data: Detail = self
                         .api
                         .send(Request::get(&format!("{}/{id}", self.url())), None)
                         .await?;
+                    if let Some(job) = job {
+                        data.pronunciation.follow(job)?;
+                    }
                     Ok(Screen::Review(Box::new(data)))
                 } else {
                     let data = self
@@ -209,7 +221,12 @@ impl Desk {
             }
             self.busy.set(false);
             match result {
-                Ok(page) => self.show(page),
+                Ok(page) => {
+                    if matches!(&page,Screen::Review(d) if d.released.is_some()) && self.teacher {
+                        self.nav.refresh_checks();
+                    }
+                    self.show(page)
+                }
                 Err(e) => self.error.set(e),
             }
         })
@@ -233,8 +250,36 @@ pub(crate) fn Reviews(api: Api, course: Option<i64>, teacher: bool, active: bool
     let private = course.is_none();
     if private {
         desk.page.set(Some(Screen::Tools));
-    } else {
+    } else if !desk
+        .nav
+        .check_target
+        .with_untracked(|target| target.is_some_and(|t| t.course == course))
+    {
         desk.load(None, None);
+    }
+    if teacher {
+        use workspace::SpeakingView;
+        let view = desk.nav.speaking_view(course);
+        Effect::new(move |_| {
+            view.set(desk.page.with(|page| match page {
+                Some(Screen::Review(detail)) => Some(SpeakingView::Review(detail.item.id)),
+                Some(Screen::List(_)) => Some(SpeakingView::History),
+                _ => None,
+            }))
+        });
+        on_cleanup(move || {
+            view.try_set(None);
+        });
+        Effect::new(move |_| {
+            if let Some(target) = desk.nav.check_target.get()
+                && target.course == course
+                && desk.nav.speaking_visible(course)
+                && !desk.busy.get()
+            {
+                desk.nav.check_target.set(None);
+                desk.load_review(Some(target.review), None, Some(target.job));
+            }
+        });
     }
     let home = move || desk.page.with(|p| matches!(p, Some(Screen::Tools)));
     let listing = move || {
@@ -447,6 +492,7 @@ fn DeleteReview(desk: Desk, item: Item, version: i64) -> impl IntoView {
                     if let Some(dialog) = dialog.get_untracked() {
                         dialog.close();
                     }
+                    desk.nav.refresh_checks();
                     desk.page.update(|page| {
                         if let Some(Screen::List(items)) = page {
                             items.retain(|item| item.id != id);
@@ -551,7 +597,8 @@ fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
             })
     };
     view! {
-        <form class="account-form" on:submit=submit>
+        <form class="account-form" on:submit=submit
+            data-unsaved=move||(!title.with(String::is_empty) || !prompts.with(Vec::is_empty) || file.audio.with(Option::is_some)).then_some("true")>
             <fieldset disabled=move||desk.busy.get()>
                 <legend>"New speaking review"</legend>
                 {desk.course.is_some().then(||view!{<label>"Student"<select required on:change=move|e|{student.set(event_target_value(&e).parse().ok());}>

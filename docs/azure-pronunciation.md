@@ -19,6 +19,17 @@ For “What kind of clothes do you usually wear?”, the question belongs in the
 
 For example, a candidate marker could say “Replay 00:12–00:14 and check whether ‘comfortable’ was clear.” The teacher should verify the word against the audio. Recognition mistakes, accent variation and pauses for thought can all be misleading. Suppress uncertain or missing findings. **Never convert Azure scores to IELTS bands**, average them into the four criteria or release raw diagnostics. Scoring experiments remain in Step 23C.
 
+## Assessment notifications
+
+Once the server accepts your check, you can keep teaching on another page. An in-app notification appears when the check finishes. Choose **View results** to open the saved interval directly. **Review and retry** opens the failure details and leaves the decision to retry with you. If several checks finish together, **View notifications** opens the Inbox. The same review and its history already show status inline.
+
+- Close a notification with **×** to leave it unread. View the result or failure details, or choose **Mark read** in the Inbox, to clear the unread badge for that item.
+- If the tab was closed, check **Inbox → Notifications** on your return. The latest check per review appears for up to 30 days. Starting another check on the same review replaces its notification. Earlier saved intervals remain under **Saved clips**.
+- Under **Inbox → Settings**, turn off **Pronunciation assessments** to hide this category and its unread count. Review history remains available.
+- Only the review owner sees notifications. They include the review title and status. Scores, audio and coaching stay in the review. Returning feedback, deleting the review or losing access removes the notification.
+
+[Migration 0038](../backend/migrations/0038_pronunciation_notifications.sql) uses the current job and Inbox read receipts. A recent unread completion can trigger one popup across tabs within ten minutes. Older items stay in the Inbox. Teacher Tools items use a null course ID. The API checks the current course, teacher, learner and enrollment before including course items. Existing completed assessments from before deployment stay in review history without generating alerts.
+
 ## Detailed assessment
 
 The [worker](../backend/src/azure_speech.py) summarizes final utterances from [Azure Pronunciation Assessment](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-pronunciation-assessment). All scores use a 100-point scale. The application computes the clip averages.

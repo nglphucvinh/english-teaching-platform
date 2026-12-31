@@ -3,32 +3,39 @@ use accounts::Api;
 use assignments::local_time;
 use leptos::leptos_dom::helpers::window_event_listener_untyped;
 use serde_json::{Value, json};
+use workspace::{CheckLink, SpeakingView};
 
 const INBOX: &str = "/api/inbox";
 const REPORTS: &str = "/api/admin/message-reports";
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 struct Course {
     id: i64,
     title: String,
     active: bool,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 struct Alert {
-    course_id: i64,
+    course_id: Option<i64>,
+    review_id: Option<i64>,
+    job_id: Option<i64>,
+    #[serde(default)]
+    failed: bool,
+    #[serde(default)]
+    announce: bool,
     item: String,
     label: String,
     occurred: i64,
     thread: Option<String>,
     unread: bool,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 struct Block {
     course_id: i64,
     blocked_id: i64,
     name: String,
 }
-#[derive(Clone, Deserialize, Default)]
+#[derive(Clone, Deserialize, PartialEq, Default)]
 struct Inbox {
     courses: Vec<Course>,
     alerts: Vec<Alert>,
@@ -36,6 +43,10 @@ struct Inbox {
     blocks: Vec<Block>,
     messages: bool,
     activity: bool,
+    #[serde(default)]
+    pronunciation: bool,
+    #[serde(default)]
+    checking: bool,
 }
 #[derive(Clone, Deserialize)]
 struct Topic {
@@ -256,8 +267,165 @@ impl Panel {
     }
 }
 
+impl Alert {
+    fn link(&self) -> Option<CheckLink> {
+        Some(CheckLink {
+            course: self.course_id,
+            review: self.review_id?,
+            job: self.job_id?,
+        })
+    }
+    fn action(&self) -> &'static str {
+        if self.failed {
+            "Review and retry"
+        } else {
+            "View results"
+        }
+    }
+    fn context(&self, courses: &[Course]) -> String {
+        self.course_id
+            .map(|c| course_name(courses, c))
+            .unwrap_or_else(|| "Teacher Tools".to_owned())
+    }
+}
+
+pub(super) fn read_check(api: Api, nav: Navigation, job: i64) {
+    spawn_local(async move {
+        if api
+            .send::<bool>(
+                Request::patch(&format!("{API_BASE_URL}{INBOX}")),
+                Some(json!({"action":"read","items":[format!("pronunciation-{job}")]})),
+            )
+            .await
+            .is_ok()
+        {
+            nav.refresh_checks();
+        }
+    });
+}
+
+fn toast_candidates(panel: Panel, nav: Navigation, jobs: &[i64]) -> Vec<Alert> {
+    if jobs.is_empty() || (nav.page.get() == Page::Inbox && panel.tab.get() == Tab::Alerts) {
+        return Vec::new();
+    }
+    panel.data.with(|data| {
+        data.alerts
+            .iter()
+            .filter(|a| {
+                let Some(link) = a.link() else {
+                    return false;
+                };
+                if !a.unread || !jobs.contains(&link.job) {
+                    return false;
+                }
+                if !nav.speaking_visible(link.course) {
+                    return true;
+                }
+                match nav.speaking_view(link.course).get() {
+                    Some(SpeakingView::History) => false,
+                    Some(SpeakingView::Review(id)) => id != link.review,
+                    None => true,
+                }
+            })
+            .cloned()
+            .collect()
+    })
+}
+
+fn group_title(count: usize, failed: usize) -> String {
+    match failed {
+        0 => format!("{count} pronunciation assessments ready"),
+        n if n == count => format!("{count} pronunciation checks failed"),
+        n => format!(
+            "Pronunciation assessments · {} ready, {n} failed",
+            count - n
+        ),
+    }
+}
+
+// Toast claims are atomic across tabs. Reading or dismissing an item removes
+// it from the current group without acknowledging other results.
 #[component]
-pub(super) fn InboxPanel(api: Api, nav: Navigation) -> impl IntoView {
+fn CheckToasts(panel: Panel, nav: Navigation) -> impl IntoView {
+    let ids = RwSignal::new(Vec::<i64>::new());
+    let visible = RwSignal::new(!document().hidden());
+    let listener = window_event_listener_untyped("visibilitychange", move |_| {
+        visible.set(!document().hidden())
+    });
+    on_cleanup(move || listener.remove());
+    Effect::new(move |_| {
+        if !visible.get() {
+            return;
+        }
+        let jobs = panel.data.with(|data| {
+            data.alerts
+                .iter()
+                .filter(|a| a.unread && a.announce)
+                .filter_map(|a| a.job_id)
+                .collect::<Vec<_>>()
+        });
+        if jobs.is_empty() {
+            return;
+        }
+        spawn_local(async move {
+            if let Ok(claimed) = panel
+                .api
+                .send::<Vec<i64>>(
+                    Request::post(&format!("{API_BASE_URL}{INBOX}/announcements")),
+                    Some(json!(jobs)),
+                )
+                .await
+                && !claimed.is_empty()
+            {
+                if ids.is_disposed() {
+                    return;
+                }
+                let display = untrack(|| toast_candidates(panel, nav, &claimed));
+                ids.update(|list| list.extend(display.iter().filter_map(|a| a.job_id)));
+            }
+        });
+    });
+    let group = Memo::new(move |_| ids.with(|current| toast_candidates(panel, nav, current)));
+    // Suppressed items should not reappear after leaving the review or Inbox.
+    Effect::new(move |_| {
+        let keep = group.with(|items| items.iter().filter_map(|a| a.job_id).collect::<Vec<_>>());
+        if ids.with_untracked(|current| current != &keep) {
+            ids.set(keep);
+        }
+    });
+    view! {
+        <div class="check-notices" aria-live="polite" aria-atomic="true">
+            {move||{
+                let alerts=group.get();
+                let first=alerts.first()?;
+                let failed=alerts.iter().filter(|a|a.failed).count();
+                let target=(alerts.len()==1).then(||first.link()).flatten();
+                let (title,action)=if target.is_some(){
+                    (first.label.clone(),first.action())
+                } else {
+                    (group_title(alerts.len(),failed),"View notifications")
+                };
+                Some(view!{
+                    <div class="check-toast" class:failed=(failed>0)>
+                        <span class="check-symbol" aria-hidden="true">{if failed>0 {"!"}else{"✓"}}</span>
+                        <div>
+                            <strong>{title}</strong>
+                            <button type="button" class="link-button" on:click=move |_|{
+                                if let Some(target)=target { nav.open_check(target); }
+                                else { panel.tab.set(Tab::Alerts); nav.go(Page::Inbox); }
+                            }>{action}</button>
+                        </div>
+                        <button class="dismiss-check" type="button" aria-label="Dismiss pronunciation notification"
+                            on:click=move |_|ids.set(Vec::new())>"×"</button>
+                    </div>
+                })
+            }}
+        </div>
+    }
+}
+
+#[component]
+pub(super) fn InboxPanel(api: Api, nav: Navigation, teacher: bool) -> impl IntoView {
     let panel = Panel {
         api: api.with_conflict("This message changed. Refresh the conversation and try again."),
         last_request: RwSignal::new(0.0),
@@ -275,8 +443,40 @@ pub(super) fn InboxPanel(api: Api, nav: Navigation) -> impl IntoView {
     Effect::new(move |_| nav.unread.set(panel.data.with(|d| d.unread)));
     let busy = move || panel.busy.get();
     let activity = RwSignal::new(js_sys::Date::now());
+    // Refresh silently while a job is active. Never disable a message editor
+    // or let an earlier background snapshot overwrite an interactive request.
+    let pending = RwSignal::new(false);
+    let syncing = RwSignal::new(false);
     let refresh = move || {
-        if refresh_due(
+        let now = js_sys::Date::now();
+        if teacher
+            && !document().hidden()
+            && (pending.get_untracked()
+                || panel.data.with_untracked(|i| i.checking)
+                    && now - panel.last_request.get_untracked() >= 5000.)
+        {
+            if syncing.get_untracked() || panel.busy.get_untracked() {
+                return;
+            }
+            pending.set(false);
+            syncing.set(true);
+            panel.last_request.set(now);
+            spawn_local(async move {
+                let snapshot = api
+                    .send::<Inbox>(Request::get(&format!("{API_BASE_URL}{INBOX}")), None)
+                    .await;
+                if syncing.is_disposed() {
+                    return;
+                }
+                syncing.set(false);
+                if panel.last_request.get_untracked() == now
+                    && let Ok(data) = snapshot
+                    && panel.data.with_untracked(|d| *d != data)
+                {
+                    panel.data.set(data);
+                }
+            });
+        } else if refresh_due(
             js_sys::Date::now(),
             activity.get_untracked(),
             panel.last_request.get_untracked(),
@@ -287,6 +487,12 @@ pub(super) fn InboxPanel(api: Api, nav: Navigation) -> impl IntoView {
         }
     };
     refresh();
+    Effect::new(move |_| {
+        if nav.check_refresh.get() != 0 {
+            pending.set(true);
+            refresh();
+        }
+    });
     // Avoid starting requests on pointerdown or keydown. That could disable
     // an inbox button before the corresponding click reaches it.
     for event in [
@@ -300,14 +506,15 @@ pub(super) fn InboxPanel(api: Api, nav: Navigation) -> impl IntoView {
             if !document().hidden() {
                 activity.set(js_sys::Date::now());
                 if event == "visibilitychange" {
+                    pending.set(teacher);
                     refresh();
                 }
             }
         });
         on_cleanup(move || listener.remove());
     }
-    // The local timer checks for resumed activity. Requests stay a minute apart.
-    if let Ok(interval) = set_interval_with_handle(refresh, std::time::Duration::from_secs(15)) {
+    // Regular Inbox requests stay a minute apart.
+    if let Ok(interval) = set_interval_with_handle(refresh, std::time::Duration::from_secs(6)) {
         on_cleanup(move || interval.clear());
     }
     let select = move |tab: Tab| {
@@ -333,11 +540,24 @@ pub(super) fn InboxPanel(api: Api, nav: Navigation) -> impl IntoView {
             panel.run(Action::Refresh)
         }
     };
+    // Background checks must not reset unsaved notification preferences.
+    let settings = Memo::new(move |_| {
+        panel.data.with(|d| {
+            (
+                d.messages,
+                d.activity,
+                d.pronunciation,
+                d.blocks.clone(),
+                d.courses.clone(),
+            )
+        })
+    });
     let show_alerts = move || {
         panel.tab.set(Tab::Alerts);
         nav.go(Page::Inbox);
     };
     view! {
+        {teacher.then(||view!{<CheckToasts panel=panel nav=nav />})}
         <section class="card recent side-body" hidden=move ||nav.page.get()!=Page::Courses>
             <div class="side-heading">
                 <h2>"Recent activity"</h2>
@@ -345,8 +565,9 @@ pub(super) fn InboxPanel(api: Api, nav: Navigation) -> impl IntoView {
             </div>
             {move ||panel.data.with(|data|{
                 data.alerts.iter().take(3).map(|alert|{
-                    let course=course_name(&data.courses,alert.course_id);
-                    view!{<button class="recent-item" class:unread=alert.unread on:click=move |_|show_alerts()>
+                    let course=alert.context(&data.courses);
+                    let link=alert.link();
+                    view!{<button class="recent-item" class:unread=alert.unread on:click=move |_|if let Some(link)=link{nav.open_check(link)}else{show_alerts()}>
                         <strong>{alert.label.clone()}</strong><small>{course}</small>
                     </button>}
                 }).collect_view()
@@ -368,8 +589,8 @@ pub(super) fn InboxPanel(api: Api, nav: Navigation) -> impl IntoView {
                 <button class="link-button" disabled=busy on:click=move|_|select(panel.tab.get_untracked())>"Refresh inbox"</button>
             </div>
             <Show when=move||!panel.notice.get().is_empty()><p class="success-message" role="status">{move||panel.notice.get()}</p></Show>
-            <Show when=move||panel.tab.get()==Tab::Alerts>{move||view!{<Alerts panel=panel data=panel.data.get() />}}</Show>
-            <Show when=move||panel.tab.get()==Tab::Settings>{move||view!{<Settings panel=panel data=panel.data.get() />}}</Show>
+            <Show when=move||panel.tab.get()==Tab::Alerts>{move||view!{<Alerts panel=panel data=panel.data.get() nav=nav />}}</Show>
+            <Show when=move||panel.tab.get()==Tab::Settings>{move||{settings.track(); view!{<Settings panel=panel data=panel.data.get_untracked() teacher=teacher />}}}</Show>
             <Show when=move||panel.tab.get()==Tab::Messages>
                 {move||panel.conversation.get().map(|v|view!{<ConversationView panel=panel conversation=v />})}
                 <Show when=move||panel.data.with(|v|v.courses.is_empty())><p>"No courses available for messaging."</p></Show>
@@ -389,7 +610,7 @@ fn course_name(courses: &[Course], id: i64) -> String {
 }
 
 #[component]
-fn Alerts(panel: Panel, data: Inbox) -> impl IntoView {
+fn Alerts(panel: Panel, data: Inbox, nav: Navigation) -> impl IntoView {
     let items = data
         .alerts
         .iter()
@@ -404,13 +625,18 @@ fn Alerts(panel: Panel, data: Inbox) -> impl IntoView {
         })}
         <div class="inbox-list">
             {data.alerts.into_iter().map(|alert|{
-                let title=course_name(&data.courses,alert.course_id);
+                let title=alert.context(&data.courses);
+                let link=alert.link();
+                let action=alert.action();
                 view!{
                     <article class="alert-row" class:unread=alert.unread>
                         <div><strong>{alert.label}</strong><small>{format!("{title} · {}",local_time(alert.occurred))}</small></div>
                         <div class="course-actions">
-                            {alert.thread.map(|thread|view!{
-                                <button class="link-button" disabled=busy on:click=move|_|panel.open(alert.course_id,thread.clone(),None)>"Open thread"</button>
+                            {link.map(|target|view!{
+                                <button class="link-button" on:click=move|_|nav.open_check(target)>{action}</button>
+                            })}
+                            {alert.thread.zip(alert.course_id).map(|(thread,course)|view!{
+                                <button class="link-button" disabled=busy on:click=move|_|panel.open(course,thread.clone(),None)>"Open thread"</button>
                             })}
                             {alert.unread.then(||view!{
                                 <button class="link-button" disabled=busy on:click=move|_|panel.run(Action::Update(json!({"action":"read","items":[alert.item]})))>"Mark read"</button>
@@ -424,17 +650,21 @@ fn Alerts(panel: Panel, data: Inbox) -> impl IntoView {
 }
 
 #[component]
-fn Settings(panel: Panel, data: Inbox) -> impl IntoView {
+fn Settings(panel: Panel, data: Inbox, teacher: bool) -> impl IntoView {
     let messages = RwSignal::new(data.messages);
     let activity = RwSignal::new(data.activity);
+    let pronunciation = RwSignal::new(data.pronunciation);
     let busy = move || panel.busy.get();
     view! {
         <div class="account-form">
             <h3>"In-app notifications"</h3>
             <label class="toggle"><input type="checkbox" prop:checked=data.messages on:change=move|e|messages.set(event_target_checked(&e)) />"Messages and discussions"</label>
             <label class="toggle"><input type="checkbox" prop:checked=data.activity on:change=move|e|activity.set(event_target_checked(&e)) />"Assignments, grades and calendar reminders"</label>
+            {teacher.then(||view!{
+                <label class="toggle"><input type="checkbox" prop:checked=data.pronunciation on:change=move|e|pronunciation.set(event_target_checked(&e)) />"Pronunciation assessments"</label>
+            })}
             <small>"Turning off a category hides its alerts and unread count. You can still open conversations."</small>
-            <button class="secondary-button" disabled=busy on:click=move|_|panel.run(Action::Update(json!({"action":"preferences","messages":messages.get_untracked(),"activity":activity.get_untracked()})))>"Save preferences"</button>
+            <button class="secondary-button" disabled=busy on:click=move|_|panel.run(Action::Update(json!({"action":"preferences","messages":messages.get_untracked(),"activity":activity.get_untracked(),"pronunciation":teacher.then(||pronunciation.get_untracked())})))>"Save preferences"</button>
             <h3>"Blocked senders"</h3>
             {data.blocks.is_empty().then(||view!{<small>"No blocked senders."</small>})}
             {data.blocks.into_iter().map(|block|view!{
@@ -658,6 +888,16 @@ pub(super) fn Moderation(api: Api) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pronunciation_group_summarizes_success_failure_and_mixed_outcomes() {
+        assert_eq!(group_title(2, 0), "2 pronunciation assessments ready");
+        assert_eq!(group_title(2, 2), "2 pronunciation checks failed");
+        assert_eq!(
+            group_title(3, 1),
+            "Pronunciation assessments · 2 ready, 1 failed"
+        );
+    }
 
     #[test]
     fn background_and_abandoned_tabs_stop_refreshing_until_active() {
