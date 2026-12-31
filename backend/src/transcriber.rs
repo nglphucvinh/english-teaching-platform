@@ -174,6 +174,8 @@ pub(super) async fn list(
     let items: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',r.file_id,'student',u.display_name,'title',r.title,
          'version',CASE WHEN r.teacher_id=$2 THEN r.version END,
+         'pronunciation_state',CASE WHEN r.teacher_id=$2 AND r.released IS NULL THEN
+             (SELECT state FROM pronunciation_job_status WHERE file_id=r.file_id AND enrollment=COALESCE(e.version,0)) END,
          'saved_at',CASE WHEN r.course_id IS NULL THEN extract(epoch FROM r.saved_at)::bigint END,
          'part',r.part,'requested',r.permission_requested,'allowed',r.allow_transcription,
          'ai_status',CASE WHEN r.teacher_id=$2 THEN CASE WHEN r.ai_status='working'
@@ -205,6 +207,10 @@ pub(super) async fn detail(
     let data: Value = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',r.file_id,'student',u.display_name,'title',r.title,
          'pronunciation',jsonb_build_object('enabled',$4::bool,
+           'job',CASE WHEN r.teacher_id=$3 AND r.released IS NULL THEN
+             (SELECT jsonb_build_object('id',j.id,'state',j.state,'start_ms',j.start_ms,'end_ms',j.end_ms,
+                  'error_status',j.error_status,'elapsed',greatest(0,extract(epoch FROM now()-j.started_at)::int))
+              FROM pronunciation_job_status j WHERE j.file_id=r.file_id AND j.enrollment=COALESCE(e.version,0)) END,
            'start_ms',CASE WHEN r.teacher_id=$3 AND r.az_enrollment=COALESCE(e.version,0) THEN r.az_start_ms END,
            'end_ms',CASE WHEN r.teacher_id=$3 AND r.az_enrollment=COALESCE(e.version,0) THEN r.az_end_ms END,
            'stale',COALESCE(r.az_enrollment<>COALESCE(e.version,0),false),
@@ -589,6 +595,11 @@ pub(super) async fn release(
         }
     }
     let released = json!({"answers":c.answers,"feedback":c.feedback,"criteria":c.criteria,"assisted":assisted,"report":report});
+    sqlx::query("DELETE FROM pronunciation_jobs WHERE file_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
     sqlx::query("DELETE FROM pronunciation_results WHERE file_id=$1")
         .bind(id)
         .execute(&mut *tx)

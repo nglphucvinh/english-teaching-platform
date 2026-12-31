@@ -398,7 +398,9 @@ For a course review, open **Grading → Speaking transcriber**, choose the cours
 
 To [delete a review](docs/speaking-transcriber.md#deleting-a-review), choose **Delete** beside **Open review**, check the student and exercise, then confirm with the red **Delete** button. Student access ends immediately. [R2 cleanup](deploy/render.md#staging-results-for-pr-84) starts after a five-minute grace period.
 
-For a [pronunciation assessment](docs/azure-pronunciation.md#detailed-assessment), choose **Load recording** and expand **Pronunciation · Private listening checks**. Select 1–180 seconds of learner speech. To check recognition before coaching, tick **Review words before sending examples to Groq** before choosing **Check with Azure**. Otherwise, eligible Groq reviews update untouched comments automatically.
+For a [pronunciation assessment](docs/azure-pronunciation.md#detailed-assessment), choose **Load recording** and expand **Pronunciation · Private listening checks**. Select 1–180 seconds of learner speech. To check recognition before coaching, tick **Review words before sending examples to Groq** before choosing **Check with Azure**. Otherwise, eligible Groq reviews update untouched comments automatically if the editor stays open.
+
+After **You can leave now** appears, you can close the tab. Check progress in review history. Reopen the review and choose **View saved assessment** to see the result and any suggested comments without changing your draft or spending Azure quota again.
 
 Use **Next** and **Previous** to replay 12 words per page. Choose **Exclude** on a misheard occurrence or **Restore** to undo that choice. **Generate Groq feedback** or **Update Groq feedback** saves the choices across all pages. Without Groq, use **Save word choices**. Check the [updated comments](docs/azure-pronunciation.md#automatic-ielts-feedback-refinement) under **IELTS Speaking feedback**. In manual reviews, edit the practice note and choose **Add to Pronunciation**.
 
@@ -440,7 +442,8 @@ All routes require bearer authentication. Use `/api/courses/{course}` for course
 | `GET /assignment-files/{id}` | Play a recording that the signed-in user can access. |
 | `POST /assignment-files?speaking=true` | Stage a teacher recording using the private upload headers and a unique retry key. |
 | `POST /transcriber` | Save `file_id`, `title`, `part` and `questions`. Course reviews require `student_id` and also allow `mock` as the part. Echo the advertised `speech_provider` (`Groq` or `OpenAI`). Use `ai_mode` of `private` or `manual`. Reuse the file ID for retries. |
-| `POST /transcriber/{id}/pronunciation` | Check a learner clip with `start_ms`, `end_ms` and the current `attempts` count. The clip must span 1,000–180,000 ms. See [saved word choices and feedback requests](docs/azure-pronunciation.md#api-and-privacy). |
+| `POST /transcriber/{id}/pronunciation` | Set `background: true` to start a check with `start_ms`, `end_ms` and the current `attempts` count. The clip must span 1,000–180,000 ms. See [saved word choices and feedback requests](docs/azure-pronunciation.md#api-and-privacy). |
+| `GET /transcriber/{id}/pronunciation?job={job}` | Read progress or the saved result using the job ID from HTTP 202 or the review detail. Requires [migration 0037](backend/migrations/0037_pronunciation_jobs.sql). |
 | `GET /transcriber` and `GET /transcriber/{id}` | List or open accessible reviews. Students see their own requests and returned results only. |
 | `DELETE /transcriber/{id}?version={version}&returned={returned}` | The owner can delete a standalone review or an active course review using the version and returned flag from the list. This revokes recording access immediately and queues the audio for storage cleanup after five minutes. |
 | `PUT /transcriber/{id}/consent` | Send `allow`, `speech_provider` and the consent `version`. Combined permission requires `feedback: true`. |

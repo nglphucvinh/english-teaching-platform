@@ -100,7 +100,7 @@ impl Api {
         }
         .map_err(|_| DISCONNECTED)?;
         match response.status() {
-            200 | 201 => Ok(response),
+            200..=202 => Ok(response),
             404 => Err(UNAVAILABLE),
             410 => Err(drafts::EXPIRED),
             412 => Err(drafts::CONFLICT),

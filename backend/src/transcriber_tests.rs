@@ -1529,14 +1529,21 @@ async fn run_classroom(pool: PgPool, mode: &str) {
         Some(crate::pronunciation::Provider::fake(180, gate.clone())),
     );
     let c = class_with_client(&pool, client).await;
-    gate.notify_one();
+    let mut app = c.client.0.clone();
+    if mode == "tools" {
+        app = app.route(
+            "/test/finish-pronunciation",
+            axum::routing::post(move || async move {
+                gate.notify_one();
+                StatusCode::OK
+            }),
+        );
+    } else {
+        gate.notify_one();
+    }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let app = c
-        .client
-        .0
-        .clone()
-        .layer(tower_http::cors::CorsLayer::permissive());
+    let app = app.layer(tower_http::cors::CorsLayer::permissive());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let status = tokio::process::Command::new("node")
         .arg("../tools/pronunciation/static/classroom-test.mjs")
@@ -1713,4 +1720,218 @@ async fn teacher_tools_reopen_pronunciation_checks(pool: PgPool) {
         )
         .await;
     assert_eq!(detail["pronunciation"]["saved"], json!([[1200, 181200]]));
+}
+
+async fn await_pronunciation(c: &Class, url: &str) -> Value {
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        loop {
+            let poll = c
+                .client
+                .call("GET", url, &c.teacher, Value::Null, 200)
+                .await;
+            if poll["state"] != "working" {
+                return poll;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[sqlx::test]
+async fn pronunciation_background_survives_departure_and_charges_once(pool: PgPool) {
+    let (c, gate) = pronunciation_class(&pool, 148).await;
+    let other = teacher(&c.client, &c.admin, "other@example.com").await;
+    let id = tool_recording(&c, "1", "manual").await;
+    let review = format!("{TOOLS}/{id}");
+    let path = format!("{review}/pronunciation");
+    let run = json!({"start_ms":0,"end_ms":147989,"attempts":0,"background":true});
+    let ack = c
+        .client
+        .call("POST", &path, &c.teacher, run.clone(), 202)
+        .await;
+    let url = format!("{path}?job={}", ack["job"]);
+    let pending = c
+        .client
+        .call("GET", &url, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(pending["state"], "working");
+    assert!(pending["result"].is_null());
+    c.client.call("GET", &url, &other, Value::Null, 409).await;
+    c.client
+        .call("GET", &url, &c.student, Value::Null, 403)
+        .await;
+    c.client
+        .call("POST", &path, &c.teacher, run.clone(), 409)
+        .await;
+    let detail = c
+        .client
+        .call("GET", &review, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(detail["pronunciation"]["job"]["id"], ack["job"]);
+    assert_eq!(detail["pronunciation"]["job"]["end_ms"], 147989);
+    // No browser or status polling is required to complete the job.
+    gate.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while sqlx::query_scalar::<_, bool>("SELECT finished_at IS NULL FROM pronunciation_jobs")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let history = c
+        .client
+        .call("GET", TOOLS, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(history["items"][0]["pronunciation_state"], "ready");
+    for _ in 0..2 {
+        let result = await_pronunciation(&c, &url).await;
+        assert_eq!(result["state"], "ready");
+        assert_eq!(result["result"]["evidence"]["accuracy"], 82.5);
+    }
+    let mut again = run;
+    again["attempts"] = json!(1);
+    let cached = c
+        .client
+        .call("POST", &path, &c.teacher, again.clone(), 200)
+        .await;
+    assert_eq!(cached["cached"], true);
+    again["end_ms"] = json!(1000);
+    let next = c.client.call("POST", &path, &c.teacher, again, 202).await;
+    assert_ne!(next["job"], ack["job"]);
+    c.client
+        .call("GET", &url, &c.teacher, Value::Null, 409)
+        .await;
+    let failed = await_pronunciation(&c, &format!("{path}?job={}", next["job"])).await;
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["error_status"], 429);
+    assert_eq!(
+        sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        148
+    );
+}
+
+#[sqlx::test]
+async fn pronunciation_background_release_removes_job_and_rejects_late_result(pool: PgPool) {
+    let (c, gate) = pronunciation_class(&pool, 180).await;
+    let (review, save, _) = c.audio_review(false).await;
+    let path = format!("{review}/pronunciation");
+    let ack = c
+        .client
+        .call(
+            "POST",
+            &path,
+            &c.teacher,
+            json!({"start_ms":0,"end_ms":1000,"attempts":0,"background":true}),
+            202,
+        )
+        .await;
+    let url = format!("{path}?job={}", ack["job"]);
+    c.client
+        .call("GET", &url, &c.student, Value::Null, 403)
+        .await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            == 0
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    c.client.call("PUT", &save, &c.teacher, draft(), 200).await;
+    c.client
+        .call(
+            "POST",
+            &review,
+            &c.teacher,
+            json!({"version":1,"share_transcript":false,"approved":true}),
+            200,
+        )
+        .await;
+    let student = c
+        .client
+        .call("GET", &review, &c.student, Value::Null, 200)
+        .await;
+    assert!(student["pronunciation"]["job"].is_null());
+    gate.notify_one();
+    c.client
+        .call("GET", &url, &c.teacher, Value::Null, 409)
+        .await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while sqlx::query_scalar::<_, bool>(
+            "SELECT busy_until IS NOT NULL FROM pronunciation_budget",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(sqlx::query_scalar::<_,bool>("SELECT NOT EXISTS(SELECT FROM pronunciation_jobs) AND NOT EXISTS(SELECT FROM pronunciation_results)").fetch_one(&pool).await.unwrap());
+}
+
+#[sqlx::test]
+async fn pronunciation_background_interruption_never_replays_audio(pool: PgPool) {
+    let (c, gate) = pronunciation_class(&pool, 180).await;
+    let id = tool_recording(&c, "1", "manual").await;
+    let path = format!("{TOOLS}/{id}/pronunciation");
+    let abandoned: i64 = sqlx::query_scalar(
+        "INSERT INTO pronunciation_jobs (file_id,enrollment,start_ms,end_ms,started_at)
+         VALUES ($1,0,0,1000,now()-interval '8 minutes') RETURNING id",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let stale = await_pronunciation(&c, &format!("{path}?job={abandoned}")).await;
+    assert_eq!(stale["state"], "failed");
+    assert!(stale["error_status"].is_null());
+    assert!(stale["result"].is_null());
+
+    // Only the teacher's explicit retry should dispatch the clip.
+    gate.notify_one();
+    let ack = c
+        .client
+        .call(
+            "POST",
+            &path,
+            &c.teacher,
+            json!({"start_ms":0,"end_ms":1000,"attempts":0,"background":true}),
+            202,
+        )
+        .await;
+    let url = format!("{path}?job={}", ack["job"]);
+    assert_eq!(await_pronunciation(&c, &url).await["state"], "ready");
+    // Simulate process loss after the Azure transaction but before coaching finishes.
+    sqlx::query(
+        "UPDATE pronunciation_jobs SET started_at=now()-interval '8 minutes', finished_at=NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let recovered = await_pronunciation(&c, &url).await;
+    assert_eq!(recovered["state"], "ready");
+    assert_eq!(recovered["result"]["evidence"]["accuracy"], 82.5);
+    assert_eq!(
+        sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
 }

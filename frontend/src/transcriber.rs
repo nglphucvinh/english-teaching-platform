@@ -41,6 +41,7 @@ struct Item {
     #[serde(default)]
     speech_provider: SpeechProvider,
     ai_status: Option<String>,
+    pronunciation_state: Option<pronunciation::JobState>,
     #[serde(default)]
     returned: bool,
 }
@@ -335,6 +336,52 @@ fn SpeakingParts(desk: Desk) -> impl IntoView {
 
 #[component]
 fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
+    use pronunciation::JobState;
+    let labels = |items: &[Item]| {
+        items
+            .iter()
+            .filter_map(|item| Some((item.id, item.pronunciation_state?)))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let states = RwSignal::new(labels(&items));
+    // Refresh only the labels so a focused row or open dialog stays intact.
+    if states.with_untracked(|s| s.values().any(|v| *v == JobState::Working)) {
+        spawn_local(async move {
+            let mut failures = 0;
+            loop {
+                gloo_timers::future::TimeoutFuture::new(4000).await;
+                if states.is_disposed() {
+                    return;
+                }
+                let visible = if desk.course.is_some() {
+                    desk.nav.page.get_untracked() == Page::Course
+                        && desk.nav.section.get_untracked() == "Speaking"
+                } else {
+                    desk.nav.page.get_untracked() == Page::Tools
+                };
+                if !visible || document().hidden() || desk.busy.get_untracked() {
+                    continue;
+                }
+                match desk
+                    .api
+                    .send::<Index>(Request::get(&desk.url()), None)
+                    .await
+                {
+                    Ok(index) => {
+                        let next = labels(&index.items);
+                        let working = next.values().any(|v| *v == JobState::Working);
+                        states.try_set(next);
+                        if !working {
+                            return;
+                        }
+                        failures = 0;
+                    }
+                    Err(_) if failures < 3 => failures += 1,
+                    Err(_) => return,
+                }
+            }
+        });
+    }
     view! {
         {desk.course.is_none().then(||view!{<SpeakingParts desk=desk />})}
         {desk.course.is_some().then(||view!{<p>{if desk.teacher{"Review recordings from class. Speaking homework stays in Assignments. Practice estimates are separate from course grades."}else{"Listen to your recordings and read feedback from your teacher."}}</p>})}
@@ -348,7 +395,11 @@ fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
             let status=item.status();
             view!{
                 <article class="voice-row">
-                    <div class="voice-summary"><small>{name}</small><h3>{item.title.clone()}</h3><span>{status}</span></div>
+                    <div class="voice-summary"><small>{name}</small><h3>{item.title.clone()}</h3><span>{status}</span>
+                        <span class="check-state" role="status" class:failed=move||states.with(|s|s.get(&id)==Some(&JobState::Failed))>
+                            {move||states.with(|s|s.get(&id).copied().map(JobState::label))}
+                        </span>
+                    </div>
                     <div class="course-actions">
                         <button class="secondary-button" disabled=move||desk.busy.get() on:click=move|_|desk.load(Some(id),None)>"Open review"</button>
                         {item.version.filter(|_|desk.teacher && desk.active).map(|version|view!{
@@ -856,6 +907,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
     let history = RwSignal::new(None::<ielts_feedback::refinement::Refinement>);
     let alternatives = RwSignal::new(<[Option<String>; 4]>::default());
     let checking = RwSignal::new(false);
+    let assessing = RwSignal::new(false);
     let pending_words = RwSignal::new(false);
     let reviewed = RwSignal::new(false);
     let answers = RwSignal::new(vec![Answer::default(); count]);
@@ -973,7 +1025,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
     view! {
         {draft.notice()}
         <div hidden=move||preview.get()>
-            <pronunciation::Panel desk=desk id=id status=detail.pronunciation audio=audio duration=duration remaining=remaining append=append refinement=refinement checking=checking pending=pending_words />
+            <pronunciation::Panel desk=desk id=id status=detail.pronunciation audio=audio duration=duration remaining=remaining append=append refinement=refinement checking=checking assessing=assessing pending=pending_words />
         </div>
         <fieldset class="voice-editor account-form" disabled=move||desk.busy.get()||!draft.editable() hidden=move||preview.get()>
             {assisted.then(||view!{
@@ -1040,7 +1092,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                 preview.set(true);
                 if private { desk.nav.go(Page::Tools); }
             }>{if private{"View saved review"}else{"Preview feedback"}}</button>
-            {private.then(||view!{<button type="button" class="secondary-button" disabled=move||!draft.ready()||checking.get()||pending_words.get()||desk.busy.get() on:click=move|_|desk.load(None,None)>"Assess another recording"</button>})}
+            {private.then(||view!{<button type="button" class="secondary-button" disabled=move||!draft.ready()||(checking.get()&&!assessing.get())||pending_words.get()||desk.busy.get() on:click=move|_|desk.leave_review(false)>"Assess another recording"</button>})}
         </fieldset>
         <Show when=move||preview.get()>
             <div class="voice-card">
