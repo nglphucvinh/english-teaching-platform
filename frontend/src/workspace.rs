@@ -15,10 +15,16 @@ pub(super) enum Page {
 }
 
 #[derive(Clone, Copy, PartialEq)]
+pub(super) enum ReviewTarget {
+    Pronunciation(i64),
+    Preview(i64),
+}
+
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct CheckLink {
     pub course: Option<i64>,
     pub review: i64,
-    pub job: i64,
+    pub target: ReviewTarget,
 }
 
 #[derive(Clone, Copy, PartialEq)]

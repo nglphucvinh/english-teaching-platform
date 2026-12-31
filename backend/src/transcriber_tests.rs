@@ -558,6 +558,12 @@ async fn save_automatically_creates_one_private_editable_preview(pool: PgPool) {
     let (c, calls, server) = preview_fixture(&pool, None, false).await;
     let (path, save, audio) = c.make_review(false, "private").await;
     wait_for(&c, &path, "ready").await;
+    let inbox = c
+        .client
+        .call("GET", NOTICES, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(inbox["alerts"][0]["course_id"], c.course);
+    assert_eq!(inbox["alerts"][0]["failed"], false);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     c.client
         .call("GET", &path, &c.student, Value::Null, 404)
@@ -611,6 +617,11 @@ async fn save_automatically_creates_one_private_editable_preview(pool: PgPool) {
     );
     assert!(result["released"]["report"].is_null());
     assert!(!result.to_string().contains("final sound"));
+    let inbox = c
+        .client
+        .call("GET", NOTICES, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(inbox["alerts"], json!([]));
     c.client.call("GET", &path, &c.peer, Value::Null, 404).await;
     server.abort();
 }
@@ -951,11 +962,28 @@ async fn mock_coach(
     counter: Arc<AtomicUsize>,
     scenario: Coach,
 ) -> (Provider, tokio::task::JoinHandle<()>) {
+    mock_coach_with_preview_gate(counter, scenario, None).await
+}
+
+async fn mock_coach_with_preview_gate(
+    counter: Arc<AtomicUsize>,
+    scenario: Coach,
+    preview_gate: Option<Arc<tokio::sync::Notify>>,
+) -> (Provider, tokio::task::JoinHandle<()>) {
     let app=Router::new()
         .route("/v1/audio/transcriptions",post(||async {Json(json!({"text":"A little. I wear jeans."}))}))
         .route("/v1/chat/completions",post(move |Json(body):Json<Value>| async move {
         let schema=&body["response_format"]["json_schema"];
         if schema["name"]=="speaking_preview" {
+            if let Some(gate) = preview_gate {
+                // Seed a failed course preview and a ready Tools draft. Hold the
+                // teacher's retry until the browser has switched to Calendar.
+                match counter.fetch_add(1, Ordering::SeqCst) {
+                    0 => return Json(json!({"choices":[{"finish_reason":"length"}]})).into_response(),
+                    2 => gate.notified().await,
+                    _ => {}
+                }
+            }
             return Json(json!({"choices":[{"finish_reason":"stop","message":{"content":suggestions().to_string()}}]})).into_response();
         }
         assert_eq!(schema["schema"]["required"],json!(["feedback","fluency"]));
@@ -1519,8 +1547,13 @@ async fn run_classroom(pool: PgPool, mode: &str) {
     } else {
         Coach::Success
     };
-    let (provider, coach) = mock_coach(Arc::new(AtomicUsize::new(0)), scenario).await;
     let gate = Arc::new(tokio::sync::Notify::new());
+    let (provider, coach) = mock_coach_with_preview_gate(
+        Arc::new(AtomicUsize::new(0)),
+        scenario,
+        (mode == "previews").then(|| gate.clone()),
+    )
+    .await;
     let client = Client::with_pronunciation(
         &pool,
         Some(provider),
@@ -1530,9 +1563,9 @@ async fn run_classroom(pool: PgPool, mode: &str) {
     );
     let c = class_with_client(&pool, client).await;
     let mut app = c.client.0.clone();
-    if mode == "tools" {
+    if matches!(mode, "tools" | "previews") {
         app = app.route(
-            "/test/finish-pronunciation",
+            "/test/finish-processing",
             axum::routing::post(move || async move {
                 gate.notify_one();
                 StatusCode::OK
@@ -1543,6 +1576,11 @@ async fn run_classroom(pool: PgPool, mode: &str) {
     }
     if mode == "notifications" {
         notification_pair(&c).await;
+    } else if mode == "previews" {
+        let (review, _, _) = c.make_with_provider(false, "private", "Groq").await;
+        wait_for(&c, &review, "failed").await;
+        let id = tool_recording_with_provider(&c, "1", "private", "Groq").await;
+        wait_for(&c, &format!("{TOOLS}/{id}"), "ready").await;
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -1567,6 +1605,10 @@ async fn run_classroom(pool: PgPool, mode: &str) {
 const TOOLS: &str = "/api/tools/transcriber";
 
 async fn tool_recording(c: &Class, part: &str, mode: &str) -> i64 {
+    tool_recording_with_provider(c, part, mode, "OpenAI").await
+}
+
+async fn tool_recording_with_provider(c: &Class, part: &str, mode: &str, provider: &str) -> i64 {
     let response = c
         .client
         .raw(
@@ -1580,7 +1622,7 @@ async fn tool_recording(c: &Class, part: &str, mode: &str) -> i64 {
     assert_eq!(response.status(), 201);
     let id: i64 =
         serde_json::from_slice(&to_bytes(response.into_body(), 100).await.unwrap()).unwrap();
-    let data = json!({"file_id":id,"part":part,"ai_mode":mode,"title":"Fashion",
+    let data = json!({"file_id":id,"part":part,"ai_mode":mode,"title":"Fashion","speech_provider":provider,
         "questions":["Are you interested in fashion?","What clothes do you wear?"]});
     for (field, value) in [
         ("student_id", json!(c.student_id)),
@@ -2128,4 +2170,144 @@ async fn pronunciation_notifications_expire_and_follow_enrollment(pool: PgPool) 
         .await
         .unwrap();
     assert_eq!(inbox().await["alerts"], json!([]));
+}
+
+#[sqlx::test]
+#[ignore = "requires trunk build, Chrome and the pilot's Playwright installation"]
+async fn private_preview_notifications_browser(pool: PgPool) {
+    run_classroom(pool, "previews").await;
+}
+
+#[sqlx::test]
+async fn private_preview_notifications_follow_retry_and_visibility(pool: PgPool) {
+    let (c, calls, server) = preview_fixture(&pool, None, true).await;
+    let other = teacher(&c.client, &c.admin, "other@example.com").await;
+    let id = tool_recording(&c, "1", "private").await;
+    let review = format!("{TOOLS}/{id}");
+    let failed = wait_for(&c, &review, "failed").await;
+    let inbox = |token| c.client.call("GET", NOTICES, token, Value::Null, 200);
+    let first = inbox(&c.teacher).await;
+    assert_eq!(first["private_previews"], true);
+    assert_eq!(first["unread"], 1);
+    let alert = &first["alerts"][0];
+    assert!(alert["course_id"].is_null() && alert["job_id"].is_null());
+    assert_eq!(alert["preview_generation"], 0);
+    assert_eq!(alert["failed"], true);
+    assert_eq!(failed["preview_item"], alert["item"]);
+    let items = json!([alert["item"]]);
+    for user in [&other, &c.student] {
+        assert_eq!(inbox(user).await["alerts"], json!([]));
+    }
+    assert_eq!(
+        c.client
+            .call("POST", ANNOUNCE, &other, items.clone(), 200)
+            .await,
+        json!([])
+    );
+    let claim = || {
+        c.client
+            .call("POST", ANNOUNCE, &c.teacher, items.clone(), 200)
+    };
+    let (a, b) = tokio::join!(claim(), claim());
+    assert!((a == items && b == json!([])) || (a == json!([]) && b == items));
+    c.client
+        .call(
+            "PATCH",
+            NOTICES,
+            &c.teacher,
+            json!({"action":"read","items":items}),
+            200,
+        )
+        .await;
+    assert_eq!(inbox(&c.teacher).await["unread"], 0);
+    c.client
+        .call(
+            "POST",
+            &format!("{review}/preview"),
+            &c.teacher,
+            json!({"generation":0,"retry":true}),
+            200,
+        )
+        .await;
+    let ready = wait_for(&c, &review, "ready").await;
+    assert_ne!(ready["preview_item"], failed["preview_item"]);
+    assert_eq!(claim().await, json!([]));
+    let second = inbox(&c.teacher).await;
+    assert_eq!(second["unread"], 1);
+    assert_eq!(second["alerts"].as_array().unwrap().len(), 1);
+    assert_eq!(second["alerts"][0]["preview_generation"], 1);
+    assert_eq!(second["alerts"][0]["announce"], true);
+    assert_eq!(second["alerts"][0]["failed"], false);
+    assert!(!second.to_string().contains("jeans"));
+    let prefs =
+        json!({"action":"preferences","messages":true,"activity":true,"private_previews":false});
+    c.client
+        .call("PATCH", NOTICES, &c.student, prefs.clone(), 403)
+        .await;
+    c.client
+        .call("PATCH", NOTICES, &c.teacher, prefs, 200)
+        .await;
+    c.client
+        .call(
+            "PATCH",
+            NOTICES,
+            &c.teacher,
+            json!({"action":"preferences","messages":true,"activity":true,"pronunciation":true}),
+            200,
+        )
+        .await;
+    let muted = inbox(&c.teacher).await;
+    assert_eq!(muted["alerts"], json!([]));
+    assert_eq!(muted["pronunciation"], true);
+    assert_eq!(muted["private_previews"], false);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    server.abort();
+}
+
+#[sqlx::test]
+async fn private_preview_notifications_ignore_cancellation_and_stale_enrollments(pool: PgPool) {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (c, calls, server) = preview_fixture(&pool, Some(gate.clone()), false).await;
+    let (review, _, _) = c.make_review(false, "private").await;
+    // Wait until the first worker is parked at the provider before cancelling.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while calls.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let inbox = || c.client.call("GET", NOTICES, &c.teacher, Value::Null, 200);
+    let running = inbox().await;
+    assert_eq!(running["checking"], true);
+    assert_eq!(running["alerts"], json!([]));
+    sqlx::query("UPDATE speaking_reviews SET draft_started_at=now()-interval '5 minutes'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let expired = inbox().await;
+    assert_eq!(expired["alerts"][0]["failed"], true);
+    c.client
+        .call(
+            "POST",
+            &format!("{review}/preview"),
+            &c.teacher,
+            json!({"generation":0,"retry":false}),
+            200,
+        )
+        .await;
+    gate.notify_one();
+    assert_eq!(inbox().await["alerts"], json!([]));
+    let (second, _, _) = c.make_review(false, "private").await;
+    gate.notify_one();
+    wait_for(&c, &second, "ready").await;
+    assert_eq!(inbox().await["unread"], 1);
+    sqlx::query("UPDATE enrollments SET version=version+1 WHERE course_id=$1 AND student_id=$2")
+        .bind(c.course)
+        .bind(c.student_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(inbox().await["alerts"], json!([]));
+    server.abort();
 }

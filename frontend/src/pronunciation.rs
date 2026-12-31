@@ -711,7 +711,7 @@ pub(super) fn Panel(
             && (job.start_ms, job.end_ms) == (start.get(), end.get())
         {
             acknowledged.set_value(Some(job.id));
-            communication::read_check(desk.api, desk.nav, job.id);
+            communication::read_item(desk.api, desk.nav, format!("pronunciation-{}", job.id));
         }
     });
     let compact = RwSignal::new(false);

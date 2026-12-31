@@ -1,6 +1,6 @@
 use super::*;
 use ielts_feedback::Released;
-use workspace::Icon;
+use workspace::{Icon, ReviewTarget};
 #[path = "pronunciation.rs"]
 mod pronunciation;
 #[path = "refinement.rs"]
@@ -113,6 +113,7 @@ struct Detail {
     pronunciation: pronunciation::CheckStatus,
     consent_version: i64,
     generation: Option<i64>,
+    preview_item: Option<String>,
     #[serde(default)]
     can_retry: bool,
     #[serde(default)]
@@ -171,7 +172,7 @@ impl Desk {
         self,
         id: Option<i64>,
         action: Option<(RequestBuilder, Value, Option<Attachment>)>,
-        job: Option<i64>,
+        target: Option<ReviewTarget>,
     ) {
         if self.busy.get_untracked() {
             return;
@@ -200,8 +201,12 @@ impl Desk {
                         .api
                         .send(Request::get(&format!("{}/{id}", self.url())), None)
                         .await?;
-                    if let Some(job) = job {
-                        data.pronunciation.follow(job)?;
+                    match target {
+                        Some(ReviewTarget::Pronunciation(job)) => data.pronunciation.follow(job)?,
+                        Some(ReviewTarget::Preview(generation)) if data.generation!=Some(generation) || data.preview_item.is_none() => {
+                            return Err("This preview notification is out of date. Open the latest review from history.");
+                        }
+                        _ => {}
                     }
                     Ok(Screen::Review(Box::new(data)))
                 } else {
@@ -222,7 +227,9 @@ impl Desk {
             self.busy.set(false);
             match result {
                 Ok(page) => {
-                    if matches!(&page,Screen::Review(d) if d.released.is_some()) && self.teacher {
+                    if matches!(&page,Screen::Review(d) if d.released.is_some() || d.item.ai_mode=="private")
+                        && self.teacher
+                    {
                         self.nav.refresh_checks();
                     }
                     self.show(page)
@@ -277,7 +284,7 @@ pub(crate) fn Reviews(api: Api, course: Option<i64>, teacher: bool, active: bool
                 && !desk.busy.get()
             {
                 desk.nav.check_target.set(None);
-                desk.load_review(Some(target.review), None, Some(target.job));
+                desk.load_review(Some(target.review), None, Some(target.target));
             }
         });
     }
@@ -379,18 +386,40 @@ fn SpeakingParts(desk: Desk) -> impl IntoView {
     }
 }
 
+#[derive(Clone, Copy)]
+struct HistoryStatus {
+    label: &'static str,
+    preview_working: bool,
+    pronunciation: Option<pronunciation::JobState>,
+}
+
+impl HistoryStatus {
+    fn working(&self) -> bool {
+        self.preview_working || self.pronunciation == Some(pronunciation::JobState::Working)
+    }
+}
+
 #[component]
 fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
     use pronunciation::JobState;
     let labels = |items: &[Item]| {
         items
             .iter()
-            .filter_map(|item| Some((item.id, item.pronunciation_state?)))
+            .map(|item| {
+                (
+                    item.id,
+                    HistoryStatus {
+                        label: item.status(),
+                        preview_working: item.ai_status.as_deref() == Some("working"),
+                        pronunciation: item.pronunciation_state,
+                    },
+                )
+            })
             .collect::<std::collections::BTreeMap<_, _>>()
     };
     let states = RwSignal::new(labels(&items));
     // Refresh only the labels so a focused row or open dialog stays intact.
-    if states.with_untracked(|s| s.values().any(|v| *v == JobState::Working)) {
+    if states.with_untracked(|s| s.values().any(HistoryStatus::working)) {
         spawn_local(async move {
             let mut failures = 0;
             loop {
@@ -414,7 +443,7 @@ fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
                 {
                     Ok(index) => {
                         let next = labels(&index.items);
-                        let working = next.values().any(|v| *v == JobState::Working);
+                        let working = next.values().any(HistoryStatus::working);
                         states.try_set(next);
                         if !working {
                             return;
@@ -440,9 +469,9 @@ fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
             let status=item.status();
             view!{
                 <article class="voice-row">
-                    <div class="voice-summary"><small>{name}</small><h3>{item.title.clone()}</h3><span>{status}</span>
-                        <span class="check-state" role="status" class:failed=move||states.with(|s|s.get(&id)==Some(&JobState::Failed))>
-                            {move||states.with(|s|s.get(&id).copied().map(JobState::label))}
+                    <div class="voice-summary"><small>{name}</small><h3>{item.title.clone()}</h3><span role="status">{move||states.with(|s|s.get(&id).map_or(status,|row|row.label))}</span>
+                        <span class="check-state" role="status" class:failed=move||states.with(|s|s.get(&id).and_then(|row|row.pronunciation)==Some(JobState::Failed))>
+                            {move||states.with(|s|s.get(&id).and_then(|row|row.pronunciation).map(JobState::label))}
                         </span>
                     </div>
                     <div class="course-actions">
@@ -724,6 +753,34 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
     }
 }
 
+// The workspace keeps hidden tools mounted. Only acknowledge the preview
+// once its draft or error is displayed on the active page.
+fn read_preview_when_visible(
+    desk: Desk,
+    item: Option<String>,
+    displayed: impl Fn() -> bool + 'static,
+) {
+    let Some(item) = item else {
+        return;
+    };
+    let visible = RwSignal::new(!document().hidden());
+    let listener =
+        leptos::leptos_dom::helpers::window_event_listener_untyped("visibilitychange", move |_| {
+            visible.set(!document().hidden())
+        });
+    on_cleanup(move || listener.remove());
+    let mut unread = Some(item);
+    Effect::new(move |_| {
+        if visible.get()
+            && desk.nav.speaking_visible(desk.course)
+            && displayed()
+            && let Some(item) = unread.take()
+        {
+            communication::read_item(desk.api, desk.nav, item);
+        }
+    });
+}
+
 #[component]
 fn Pending(desk: Desk, detail: Detail) -> impl IntoView {
     let id = detail.item.id;
@@ -731,7 +788,10 @@ fn Pending(desk: Desk, detail: Detail) -> impl IntoView {
     let waiting = detail.item.ai_status.as_deref() == Some("waiting");
     let failed = detail.item.ai_status.as_deref() == Some("failed");
     let provider = detail.item.speech_provider;
-    let retry = failed && detail.can_retry && desk.provider.get_value() == Some(provider);
+    let retry = failed && detail.can_retry;
+    if failed {
+        read_preview_when_visible(desk, detail.preview_item, || true);
+    }
     let stopped = RwSignal::new(false);
     // Keep the playback control mounted while waiting. Stop polling on navigation.
     if !failed {
@@ -763,6 +823,7 @@ fn Pending(desk: Desk, detail: Detail) -> impl IntoView {
                     && (value.item.ai_status != current || value.released.is_some())
                 {
                     if !desk.busy.get_untracked() {
+                        desk.nav.refresh_checks();
                         desk.page.set(Some(Screen::Review(Box::new(value))))
                     }
                     return;
@@ -990,6 +1051,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
             }
         },
     );
+    read_preview_when_visible(desk, detail.preview_item, move || draft.ready());
     let ready = move || {
         draft.ready()
             && !checking.get()

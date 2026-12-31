@@ -3,7 +3,7 @@ use accounts::Api;
 use assignments::local_time;
 use leptos::leptos_dom::helpers::window_event_listener_untyped;
 use serde_json::{Value, json};
-use workspace::{CheckLink, SpeakingView};
+use workspace::{CheckLink, ReviewTarget, SpeakingView};
 
 const INBOX: &str = "/api/inbox";
 const REPORTS: &str = "/api/admin/message-reports";
@@ -19,6 +19,7 @@ struct Alert {
     course_id: Option<i64>,
     review_id: Option<i64>,
     job_id: Option<i64>,
+    preview_generation: Option<i64>,
     #[serde(default)]
     failed: bool,
     #[serde(default)]
@@ -45,6 +46,8 @@ struct Inbox {
     activity: bool,
     #[serde(default)]
     pronunciation: bool,
+    #[serde(default)]
+    private_previews: bool,
     #[serde(default)]
     checking: bool,
 }
@@ -272,12 +275,18 @@ impl Alert {
         Some(CheckLink {
             course: self.course_id,
             review: self.review_id?,
-            job: self.job_id?,
+            target: match (self.job_id, self.preview_generation) {
+                (Some(job), None) => ReviewTarget::Pronunciation(job),
+                (None, Some(generation)) => ReviewTarget::Preview(generation),
+                _ => return None,
+            },
         })
     }
     fn action(&self) -> &'static str {
         if self.failed {
             "Review and retry"
+        } else if self.preview_generation.is_some() {
+            "Open preview"
         } else {
             "View results"
         }
@@ -289,12 +298,12 @@ impl Alert {
     }
 }
 
-pub(super) fn read_check(api: Api, nav: Navigation, job: i64) {
+pub(super) fn read_item(api: Api, nav: Navigation, item: String) {
     spawn_local(async move {
         if api
             .send::<bool>(
                 Request::patch(&format!("{API_BASE_URL}{INBOX}")),
-                Some(json!({"action":"read","items":[format!("pronunciation-{job}")]})),
+                Some(json!({"action":"read","items":[item]})),
             )
             .await
             .is_ok()
@@ -304,7 +313,7 @@ pub(super) fn read_check(api: Api, nav: Navigation, job: i64) {
     });
 }
 
-fn toast_candidates(panel: Panel, nav: Navigation, jobs: &[i64]) -> Vec<Alert> {
+fn toast_candidates(panel: Panel, nav: Navigation, jobs: &[String]) -> Vec<Alert> {
     if jobs.is_empty() || (nav.page.get() == Page::Inbox && panel.tab.get() == Tab::Alerts) {
         return Vec::new();
     }
@@ -315,7 +324,7 @@ fn toast_candidates(panel: Panel, nav: Navigation, jobs: &[i64]) -> Vec<Alert> {
                 let Some(link) = a.link() else {
                     return false;
                 };
-                if !a.unread || !jobs.contains(&link.job) {
+                if !a.unread || !jobs.contains(&a.item) {
                     return false;
                 }
                 if !nav.speaking_visible(link.course) {
@@ -332,7 +341,19 @@ fn toast_candidates(panel: Panel, nav: Navigation, jobs: &[i64]) -> Vec<Alert> {
     })
 }
 
-fn group_title(count: usize, failed: usize) -> String {
+fn group_title(count: usize, failed: usize, previews: usize) -> String {
+    if previews > 0 {
+        let category = if previews == count {
+            "private previews"
+        } else {
+            "speaking tasks"
+        };
+        return match failed {
+            0 => format!("{count} {category} ready"),
+            n if n == count => format!("{count} {category} failed"),
+            n => format!("{count} {category} · {} ready, {n} failed", count - n),
+        };
+    }
     match failed {
         0 => format!("{count} pronunciation assessments ready"),
         n if n == count => format!("{count} pronunciation checks failed"),
@@ -347,7 +368,7 @@ fn group_title(count: usize, failed: usize) -> String {
 // it from the current group without acknowledging other results.
 #[component]
 fn CheckToasts(panel: Panel, nav: Navigation) -> impl IntoView {
-    let ids = RwSignal::new(Vec::<i64>::new());
+    let ids = RwSignal::new(Vec::<String>::new());
     let visible = RwSignal::new(!document().hidden());
     let listener = window_event_listener_untyped("visibilitychange", move |_| {
         visible.set(!document().hidden())
@@ -361,7 +382,7 @@ fn CheckToasts(panel: Panel, nav: Navigation) -> impl IntoView {
             data.alerts
                 .iter()
                 .filter(|a| a.unread && a.announce)
-                .filter_map(|a| a.job_id)
+                .map(|a| a.item.clone())
                 .collect::<Vec<_>>()
         });
         if jobs.is_empty() {
@@ -370,7 +391,7 @@ fn CheckToasts(panel: Panel, nav: Navigation) -> impl IntoView {
         spawn_local(async move {
             if let Ok(claimed) = panel
                 .api
-                .send::<Vec<i64>>(
+                .send::<Vec<String>>(
                     Request::post(&format!("{API_BASE_URL}{INBOX}/announcements")),
                     Some(json!(jobs)),
                 )
@@ -381,14 +402,14 @@ fn CheckToasts(panel: Panel, nav: Navigation) -> impl IntoView {
                     return;
                 }
                 let display = untrack(|| toast_candidates(panel, nav, &claimed));
-                ids.update(|list| list.extend(display.iter().filter_map(|a| a.job_id)));
+                ids.update(|list| list.extend(display.iter().map(|a| a.item.clone())));
             }
         });
     });
     let group = Memo::new(move |_| ids.with(|current| toast_candidates(panel, nav, current)));
     // Suppressed items should not reappear after leaving the review or Inbox.
     Effect::new(move |_| {
-        let keep = group.with(|items| items.iter().filter_map(|a| a.job_id).collect::<Vec<_>>());
+        let keep = group.with(|items| items.iter().map(|a| a.item.clone()).collect::<Vec<_>>());
         if ids.with_untracked(|current| current != &keep) {
             ids.set(keep);
         }
@@ -399,11 +420,13 @@ fn CheckToasts(panel: Panel, nav: Navigation) -> impl IntoView {
                 let alerts=group.get();
                 let first=alerts.first()?;
                 let failed=alerts.iter().filter(|a|a.failed).count();
+                let previews=alerts.iter().filter(|a|a.preview_generation.is_some()).count();
+                let dismiss=if previews==0 {"Dismiss pronunciation notification"} else if previews==alerts.len() {"Dismiss private preview notification"} else {"Dismiss speaking notifications"};
                 let target=(alerts.len()==1).then(||first.link()).flatten();
                 let (title,action)=if target.is_some(){
                     (first.label.clone(),first.action())
                 } else {
-                    (group_title(alerts.len(),failed),"View notifications")
+                    (group_title(alerts.len(),failed,previews),"View notifications")
                 };
                 Some(view!{
                     <div class="check-toast" class:failed=(failed>0)>
@@ -415,7 +438,7 @@ fn CheckToasts(panel: Panel, nav: Navigation) -> impl IntoView {
                                 else { panel.tab.set(Tab::Alerts); nav.go(Page::Inbox); }
                             }>{action}</button>
                         </div>
-                        <button class="dismiss-check" type="button" aria-label="Dismiss pronunciation notification"
+                        <button class="dismiss-check" type="button" aria-label=dismiss
                             on:click=move |_|ids.set(Vec::new())>"×"</button>
                     </div>
                 })
@@ -547,6 +570,7 @@ pub(super) fn InboxPanel(api: Api, nav: Navigation, teacher: bool) -> impl IntoV
                 d.messages,
                 d.activity,
                 d.pronunciation,
+                d.private_previews,
                 d.blocks.clone(),
                 d.courses.clone(),
             )
@@ -654,6 +678,7 @@ fn Settings(panel: Panel, data: Inbox, teacher: bool) -> impl IntoView {
     let messages = RwSignal::new(data.messages);
     let activity = RwSignal::new(data.activity);
     let pronunciation = RwSignal::new(data.pronunciation);
+    let private_previews = RwSignal::new(data.private_previews);
     let busy = move || panel.busy.get();
     view! {
         <div class="account-form">
@@ -661,10 +686,11 @@ fn Settings(panel: Panel, data: Inbox, teacher: bool) -> impl IntoView {
             <label class="toggle"><input type="checkbox" prop:checked=data.messages on:change=move|e|messages.set(event_target_checked(&e)) />"Messages and discussions"</label>
             <label class="toggle"><input type="checkbox" prop:checked=data.activity on:change=move|e|activity.set(event_target_checked(&e)) />"Assignments, grades and calendar reminders"</label>
             {teacher.then(||view!{
+                <label class="toggle"><input type="checkbox" prop:checked=data.private_previews on:change=move|e|private_previews.set(event_target_checked(&e)) />"Private preview processing"</label>
                 <label class="toggle"><input type="checkbox" prop:checked=data.pronunciation on:change=move|e|pronunciation.set(event_target_checked(&e)) />"Pronunciation assessments"</label>
             })}
             <small>"Turning off a category hides its alerts and unread count. You can still open conversations."</small>
-            <button class="secondary-button" disabled=busy on:click=move|_|panel.run(Action::Update(json!({"action":"preferences","messages":messages.get_untracked(),"activity":activity.get_untracked(),"pronunciation":teacher.then(||pronunciation.get_untracked())})))>"Save preferences"</button>
+            <button class="secondary-button" disabled=busy on:click=move|_|panel.run(Action::Update(json!({"action":"preferences","messages":messages.get_untracked(),"activity":activity.get_untracked(),"pronunciation":teacher.then(||pronunciation.get_untracked()),"private_previews":teacher.then(||private_previews.get_untracked())})))>"Save preferences"</button>
             <h3>"Blocked senders"</h3>
             {data.blocks.is_empty().then(||view!{<small>"No blocked senders."</small>})}
             {data.blocks.into_iter().map(|block|view!{
@@ -890,11 +916,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn speaking_notifications_distinguish_preview_and_mixed_groups() {
+        assert_eq!(group_title(2, 0, 2), "2 private previews ready");
+        assert_eq!(group_title(2, 2, 2), "2 private previews failed");
+        assert_eq!(group_title(3, 1, 1), "3 speaking tasks · 2 ready, 1 failed");
+    }
+
+    #[test]
     fn pronunciation_group_summarizes_success_failure_and_mixed_outcomes() {
-        assert_eq!(group_title(2, 0), "2 pronunciation assessments ready");
-        assert_eq!(group_title(2, 2), "2 pronunciation checks failed");
+        assert_eq!(group_title(2, 0, 0), "2 pronunciation assessments ready");
+        assert_eq!(group_title(2, 2, 0), "2 pronunciation checks failed");
         assert_eq!(
-            group_title(3, 1),
+            group_title(3, 1, 0),
             "Pronunciation assessments · 2 ready, 1 failed"
         );
     }

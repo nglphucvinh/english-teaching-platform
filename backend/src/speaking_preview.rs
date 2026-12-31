@@ -289,7 +289,7 @@ impl Job {
         let mut tx = access(&state.database, user, self.course, true, false).await?;
         // Never replace a teacher edit or a released review with a late result.
         let saved = sqlx::query(
-            "UPDATE speaking_reviews r SET ai_status='ready',draft_started_at=NULL,
+            "UPDATE speaking_reviews r SET ai_status='ready',draft_started_at=NULL,preview_finished_at=clock_timestamp(),
                 content=$4,version=version+1,saved_at=clock_timestamp()
              WHERE r.file_id=$1 AND r.course_id IS NOT DISTINCT FROM $2 AND r.draft_generation=$3
                AND r.ai_status='working' AND r.released IS NULL AND r.content IS NULL
@@ -324,7 +324,7 @@ impl Job {
             if !matches!(result, Ok(Ok(()))) {
                 // No provider messages, audio, transcript or questions in logs or HTTP errors.
                 if sqlx::query(
-                    "UPDATE speaking_reviews SET ai_status='failed',draft_started_at=NULL
+                    "UPDATE speaking_reviews SET ai_status='failed',draft_started_at=NULL,preview_finished_at=clock_timestamp()
                     WHERE file_id=$1 AND draft_generation=$2 AND ai_status='working'",
                 )
                 .bind(self.id)
