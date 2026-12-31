@@ -22,6 +22,16 @@ pub(super) struct Navigation {
     pub unread: RwSignal<i64>,
     pub calendar_stale: RwSignal<bool>,
     pub calendar_day: RwSignal<Option<i64>>,
+    // Tools and Speaking can both stay mounted when switching workspace pages.
+    tools_check: RwSignal<bool>,
+    course_check: RwSignal<bool>,
+    leave_dialog: NodeRef<leptos::html::Dialog>,
+    pending_leave: RwSignal<Option<LeaveRequest>>,
+}
+
+struct LeaveRequest {
+    check: RwSignal<bool>,
+    proceed: Box<dyn FnOnce() + Send + Sync>,
 }
 
 impl Navigation {
@@ -33,10 +43,66 @@ impl Navigation {
             unread: RwSignal::new(0),
             calendar_stale: RwSignal::new(false),
             calendar_day: RwSignal::new(None),
+            tools_check: RwSignal::new(false),
+            course_check: RwSignal::new(false),
+            leave_dialog: NodeRef::new(),
+            pending_leave: RwSignal::new(None),
+        }
+    }
+
+    pub fn pronunciation_check(self, course: Option<i64>) -> RwSignal<bool> {
+        if course.is_some() {
+            self.course_check
+        } else {
+            self.tools_check
+        }
+    }
+
+    pub fn leave_review(self, proceed: impl FnOnce() + Send + Sync + 'static) {
+        match self.page.get_untracked() {
+            Page::Tools => self.confirm_check(self.tools_check, proceed),
+            Page::Course if self.section.get_untracked() == "Speaking" => {
+                self.confirm_check(self.course_check, proceed)
+            }
+            _ => proceed(),
+        }
+    }
+
+    fn confirm_check(self, check: RwSignal<bool>, proceed: impl FnOnce() + Send + Sync + 'static) {
+        if !check.get_untracked() {
+            proceed();
+        } else if let Some(dialog) = self.leave_dialog.get_untracked()
+            && dialog.show_modal().is_ok()
+        {
+            self.pending_leave.set(Some(LeaveRequest {
+                check,
+                proceed: Box::new(proceed),
+            }));
+        }
+    }
+
+    fn close_prompt(self, leave: bool) {
+        let request = self.pending_leave.try_update(Option::take).flatten();
+        if let Some(dialog) = self.leave_dialog.get_untracked() {
+            dialog.close();
+        }
+        if leave
+            && let Some(request) = request
+            && request.check.get_untracked()
+        {
+            (request.proceed)();
         }
     }
 
     pub fn go(self, page: Page) {
+        if page != self.page.get_untracked() {
+            self.leave_review(move || self.navigate(page));
+        } else {
+            self.navigate(page);
+        }
+    }
+
+    fn navigate(self, page: Page) {
         self.page.set(page);
         window().scroll_to_with_x_and_y(0., 0.);
         request_animation_frame(move || {
@@ -50,9 +116,40 @@ impl Navigation {
     }
 
     pub fn open(self, id: i64, section: &'static str) {
-        self.course.set(Some(id));
-        self.section.set(section);
-        self.go(Page::Course);
+        // Leaving Speaking already prompted before the course library or
+        // grading queue opened. Don't interrupt a confirmed switch twice.
+        self.leave_review(move || {
+            self.course.set(Some(id));
+            self.section.set(section);
+            self.navigate(Page::Course);
+        });
+    }
+}
+
+#[component]
+fn LeaveCheck(nav: Navigation) -> impl IntoView {
+    // A result may arrive while the teacher is deciding. Stay to show it.
+    Effect::new(move |_| {
+        if nav
+            .pending_leave
+            .with(|pending| pending.as_ref().is_some_and(|r| !r.check.get()))
+        {
+            nav.close_prompt(false);
+        }
+    });
+    view! {
+        <dialog class="voice-confirm check-leave" node_ref=nav.leave_dialog
+            aria-labelledby="leave-check-title" aria-describedby="leave-check-help"
+            on:cancel=move |_: web_sys::Event|nav.close_prompt(false)>
+            <h2 id="leave-check-title">"Leave this review?"</h2>
+            <p id="leave-check-help">"The pronunciation check is still running. If you leave now, the result may not be saved. This check may still count toward your Azure usage."</p>
+            <div class="course-actions">
+                <button type="button" class="primary-button" autofocus
+                    on:click=move |_|nav.close_prompt(false)>"Stay on this page"</button>
+                <button type="button" class="link-button"
+                    on:click=move |_|nav.close_prompt(true)>"Leave anyway"</button>
+            </div>
+        </dialog>
     }
 }
 
@@ -153,6 +250,7 @@ pub(super) fn Workspace(
     provide_context(board);
     view! {
         <div class="classroom" class:teacher-courses=teacher>
+            {teacher.then(||view!{<LeaveCheck nav=nav />})}
             <a class="skip-link" href="#workspace">"Skip to workspace"</a>
             <header class="masthead">
                 <div class="mast-inner">
@@ -175,7 +273,10 @@ pub(super) fn Workspace(
                     <div class="account-tools">
                         <button title="My profile" aria-label=format!("My profile · {initials}") class="avatar" aria-current=move ||(nav.page.get()==Page::Profile).then_some("page")
                             on:click=move |_|nav.go(Page::Profile)>{initials.clone()}</button>
-                        <button title="Sign out" aria-label="Sign out" on:click=move |_|{if drafts::can_leave(){clear_token();on_logout.run(());}}><Icon name="Sign out" /></button>
+                        <button title="Sign out" aria-label="Sign out" on:click=move |_|{
+                            let check=if nav.tools_check.get_untracked(){nav.tools_check}else{nav.course_check};
+                            nav.confirm_check(check, move ||if drafts::can_leave(){clear_token();on_logout.run(());});
+                        }><Icon name="Sign out" /></button>
                     </div>
                 </div>
             </header>
@@ -351,7 +452,9 @@ pub(super) fn CourseSections(
     view! {
         <nav class="course-tabs" aria-label="Course sections">
             {tabs.into_iter().map(|tab|view!{
-                <button aria-pressed=move ||(selected.get()==tab).to_string() on:click=move |_|selected.set(tab)>
+                <button aria-pressed=move ||(selected.get()==tab).to_string() on:click=move |_|{
+                    if selected.get_untracked()!=tab {nav.leave_review(move ||selected.set(tab));}
+                }>
                     <Icon name=tab />{tab}
                 </button>
             }).collect_view()}

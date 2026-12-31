@@ -138,6 +138,20 @@ struct Desk {
     error: RwSignal<&'static str>,
 }
 impl Desk {
+    fn leave_review(self, home: bool) {
+        self.nav.leave_review(move || {
+            if !drafts::can_leave() {
+                return;
+            }
+            if home {
+                self.error.set("");
+                self.show(Screen::Tools);
+            } else {
+                self.load(None, None);
+            }
+        });
+    }
+
     fn show(self, screen: Screen) {
         self.page.set(Some(screen));
         if self.course.is_none() && self.nav.page.get_untracked() == Page::Tools {
@@ -232,11 +246,10 @@ pub(crate) fn Reviews(api: Api, course: Option<i64>, teacher: bool, active: bool
                 <div class="tools-bar">
                     <div class="tools-trail">
                         <span class="eyebrow" hidden=move||!home()>"Teacher workspace"</span>
-                        <button class="link-button" hidden=home disabled=move||desk.busy.get() on:click=move|_|{
-                            if drafts::can_leave(){desk.error.set("");desk.show(Screen::Tools)}
-                        }><Icon name="Back" />"Tools"</button>
+                        <button class="link-button" hidden=home disabled=move||desk.busy.get()
+                            on:click=move|_|desk.leave_review(true)><Icon name="Back" />"Tools"</button>
                         <button class="link-button" hidden=move||home()||listing() disabled=move||desk.busy.get()
-                            on:click=move|_|if drafts::can_leave(){desk.load(None,None)}>"Speaking Assessment"</button>
+                            on:click=move|_|desk.leave_review(false)>"Speaking Assessment"</button>
                     </div>
                     <span class="tools-private"><Icon name="Lock" />"Only you"</span>
                 </div>
@@ -252,7 +265,7 @@ pub(crate) fn Reviews(api: Api, course: Option<i64>, teacher: bool, active: bool
             })}
             {(!private).then(||view!{<div class="side-heading">
                 <h2>{if teacher{"Speaking transcriber"}else{"Speaking reviews"}}</h2>
-                <button class="link-button" disabled=move||desk.busy.get() on:click=move|_|if drafts::can_leave(){desk.load(None,None)}>
+                <button class="link-button" disabled=move||desk.busy.get() on:click=move|_|desk.leave_review(false)>
                     {move||desk.page.with(|p|if matches!(p,None|Some(Screen::List(_))){"Refresh speaking"}else{"Back to reviews"})}
                 </button>
             </div>})}
