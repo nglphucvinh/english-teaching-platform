@@ -22,7 +22,7 @@ Select `etp-staging` in the [Neon console](https://console.neon.tech/). Its defa
 
 ### Create the first administrator
 
-**Staging is initialized.** The database has [34 successful migrations through 0035](#staging-results-for-pr-80). The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
+**Staging is initialized.** [Teacher Tools](#staging-results-for-pr-86) requires [migration 0036](../backend/migrations/0036_teacher_tools.sql). The last recorded [Neon checksum verification](#staging-results-for-pr-80) covered 34 migrations through 0035. The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
 
 For a fresh database, do this **before** publishing the API so the address is reserved. From the repository root on your Mac, use the same reviewed commit as the deployment. Replace the example email and display name. Paste the staging connection string and a unique administrator password only into the hidden prompts. The command applies migrations and creates the account. The subshell discards the variables on exit.
 
@@ -113,7 +113,7 @@ Use these two settings on the API service. Keep the repository root and native R
 | Build Command | `bash deploy/render-speech.sh install && cargo build --locked --release -p english-platform-backend` |
 | Start Command | `bash deploy/render-speech.sh start` |
 
-1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. For a new environment, deploy the API through [migration 0035](../backend/migrations/0035_pronunciation_feedback_rejections.sql) before the static site. See the [verified staging rollout](#staging-results-for-pr-80).
+1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. For a new environment, deploy the API through [migration 0036](../backend/migrations/0036_teacher_tools.sql) before the static site. See the [Teacher Tools rollout](#staging-results-for-pr-86).
 2. Look for `Speech runtime OK` in **both** build and startup logs. The [installer](render-speech.sh) uses [hash-locked Linux wheels](render-speech-requirements.txt) and sets `SPEECH_PYTHON` and `SPEECH_FFMPEG` automatically. The [offline check](check-speech.py) extracts exactly 32,000 PCM bytes with FFmpeg and creates the real SDK recognizer and push stream. It uses no key and sends no audio. An installation failure stops the build. A failed startup check disables Azure for that process and starts the API with its other services available.
 3. Check [API health](#check-a-staging-deployment), the Groq preview and manual editing. Deploy the static site. Use synthetic audio with Azure disabled or over budget to verify that **Check pauses with Praat** loads `/pronunciation/worker.js` and `/pronunciation/praat/dist/praat.wasm` from the site origin. Verify playback after a blocked worker download.
 4. Keep `SPEAKING_PROVIDER=groq`. Load the synthetic recording, select 1–180 seconds and verify that **Check with Azure** sends one check directly. Check accuracy, fluency and the Groq practice note. Reopen the same interval and verify no further Azure usage. Try a fourth distinct clip within budget. Confirm that a failed or quota-limited check offers Praat again. Local and staging budgets are independent and Azure counts both. Compare [Azure Monitor readings](../docs/azure-pronunciation.md#integrated-f0-test) before and after two-role checks. Verify private visibility, stale requests and release. Monitor memory and cold starts.
@@ -253,6 +253,12 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 ### Optional speaking provider
 
 With the current API migrations applied, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
+
+### Staging results for PR 86
+
+[PR #86](https://github.com/nglphucvinh/english-teaching-platform/pull/86) merged into `main` at [`70f655a`](https://github.com/nglphucvinh/english-teaching-platform/commit/70f655a55a7d35c758463e4b7f0ddecf50d19793) on 31 December 2026. The owner deployed it to Render staging and checked [Tools → Speaking Assessment](../docs/speaking-transcriber.md#private-assessments-in-tools). Writing Assessment remains **Coming soon**.
+
+[Migration 0036](../backend/migrations/0036_teacher_tools.sql) lets a teacher own a recording and review without an enrollment. To repeat the check, sign in as a teacher, choose a speaking part and save a synthetic recording. Reopen it from **Private review history** and check the saved edits. A standalone review has no **Return feedback** action. Use the [course walkthrough](#verify-speaking-previews-with-two-roles) to check student access and release.
 
 ### Staging results for PR 84
 

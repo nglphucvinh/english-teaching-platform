@@ -7,9 +7,9 @@
 **Progress tracker:** [Implementation checklist](checklist.md)<br>
 **Agreed roadmap:** [Release priorities](BRD.md#next-release-priorities) · [Steps 19–29](checklist.md#ielts-learning-roadmap)<br>
 **Technology direction:** Rust application with optional speech tools<br>
-**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice and the [Speaking Transcriber through PR #84](deploy/render.md#staging-results-for-pr-84) are on Render staging. Next, verify [word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) remains a separate public demo. Physical mobile and Step 18 launch checks remain open. Production remains disabled.
+**Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Render staging includes Reading and Writing practice, the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools](deploy/render.md#staging-results-for-pr-86). Next, verify [word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) remains a separate public demo. Physical mobile and Step 18 launch checks remain open. Production remains disabled.
 
-**Local development** · [Teacher Tools](docs/speaking-transcriber.md#private-assessments-in-tools) adds private, course-independent Speaking Parts 1–3 and a Writing Assessment placeholder. [Migration 0036](backend/migrations/0036_teacher_tools.sql) is required. Staging verification is pending.
+**Teacher Tools** · The owner checked [Speaking Assessment on Render staging](deploy/render.md#staging-results-for-pr-86). Keep Parts 1–3 private to the teacher. Writing Assessment stays **Coming soon**.
 
 This document records the project decisions and implementation context established so far.
 
@@ -39,7 +39,7 @@ On 23 December 2026 the owner agreed to an IELTS-first roadmap for one independe
 | 20 | [Personalized home pages and grading](README.md#personalized-dashboards-and-centralized-grading) use existing course permissions, audio, drafts and correction history. | Deployed to Render. Neon confirmed migration 0023. |
 | 21 | [IELTS rubrics and feedback](README.md#ielts-rubrics-and-feedback) are live on staging. | Neon confirmed migration 0024. |
 | 22 | The [teaching library](README.md#teaching-resources) combines versioned questions, materials and existing curricula. | Deployed to Render. Neon confirmed migration 0025. |
-| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice) and [Speaking Transcriber with detailed pronunciation feedback](README.md#speaking-transcriber) are on staging. | Verify [word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then validate with the tutor before Listening. Preserve the [remaining Step 23 work](#remaining-step-23-work). |
+| 23 | [Reading and Writing](README.md#ielts-simulator-and-practice), [course reviews](README.md#speaking-transcriber) and [private speaking assessments](#teacher-tools) are on staging. | Verify [word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then validate with the tutor before Listening. Preserve the [remaining Step 23 work](#remaining-step-23-work). |
 | 24–25 | Profiles store goals and bands. Progress reports include missed questions and private vocabulary notes. | Use diagnostic evidence, study time and an optional exam date for weekly plans. Turn released errors and vocabulary into scheduled revision. |
 | 26–27 | Class reports and in-app notifications already exist. | Add skill trends, exports, portfolios, private tutor notes, lesson planning, safe copying, bulk actions and configurable reminders. |
 | 28 | F26 transcription and the Speaking portion of F27 shipped in [Steps 23A and 23B](#step-23b-provider-switch). | Add other drafting, spending controls and practice assistance under the [AI limits](BRD.md#ai-scope). |
@@ -501,6 +501,8 @@ cargo fmt --all
 
 ## 11. Current Git Context
 
+[PR #86](https://github.com/nglphucvinh/english-teaching-platform/pull/86) merged into `main` at `70f655a` on 31 December 2026. The owner deployed [Teacher Tools](#teacher-tools) to [Render staging](deploy/render.md#staging-results-for-pr-86) and checked the feature.
+
 [PR #84](https://github.com/nglphucvinh/english-teaching-platform/pull/84) merged at `0c59f0c` on 31 December 2026. The owner deployed it to [Render staging](deploy/render.md#staging-results-for-pr-84) and confirmed that deleting a speaking review removed its database row and, after a delay, its R2 recording. No new migration was needed.
 
 [PR #80](https://github.com/nglphucvinh/english-teaching-platform/pull/80) merged at `a73c621` on 31 December 2026. Both [Render staging services](deploy/render.md#staging-results-for-pr-80) went live on that commit with [feedback validation](#groq-feedback-validation) and [backend logging](#backend-logging-policy). The owner updated `RUST_LOG`. Startup logs confirmed `INFO` events outside the coaching module. Both health checks passed and Neon migration history matches the repository through 0035.
@@ -634,9 +636,15 @@ Step 23B brings the Speaking portion of F27 forward for teacher-reviewed feedbac
 
 The staging migration and frontend are verified. Test both roles on staging and settle recording and backup retention before production.
 
+### Teacher Tools
+
+- Use [Tools → Speaking Assessment](docs/speaking-transcriber.md#private-assessments-in-tools) for ad-hoc grading. Teachers choose Part 1, 2 or 3, upload audio and use the existing transcriber, pronunciation checks and optional teacher-entered bands. Keep **Writing Assessment** marked **Coming soon**. Existing student Writing practice stays available.
+- [Migration 0036](backend/migrations/0036_teacher_tools.sql) binds each standalone review to its teacher’s private audio. No course or student is attached. Only the owner can play, edit or delete it from **Private review history**. No release, student notification, progress update or grade is created. Use the course transcriber for feedback a student should receive.
+- Local verification passed 133 workspace tests and five Chrome walkthroughs using synthetic audio and simulated providers. The Tools walkthrough covered widths from 320 to 1280 CSS pixels. The [student Speaking simulator](#remaining-step-23-work) and live pronunciation checks remain separate.
+
 ### Speaking review deletion
 
-- The active course teacher can [delete a private or returned review](docs/speaking-transcriber.md#deleting-a-review). If another tab saved edits or returned feedback, refresh the list and confirm again. Speaking homework and course grades are separate.
+- The active course teacher can [delete a course draft or returned review](docs/speaking-transcriber.md#deleting-a-review). If another tab saved edits or returned feedback, refresh the list and confirm again. Speaking homework and course grades are separate.
 - A successful deletion revokes access immediately. The [cleanup worker](backend/src/materials.rs) waits at least five minutes for existing downloads, then deletes the audio and checks that it is gone. A visible R2 object during that window is expected. Check [the queue and retry deadline](deploy/render.md#staging-results-for-pr-84) before intervening.
 - Local verification passed 130 workspace tests, the Chrome walkthrough at desktop and mobile widths and two disposable storage tests. A simulated storage failure left the job queued. The retry removed the selected object and preserved the other recording. Recovery across a Render restart remains open.
 

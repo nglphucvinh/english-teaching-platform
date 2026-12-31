@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50) and the [Speaking Transcriber through PR #84](deploy/render.md#staging-results-for-pr-84) are on Render staging. Next, verify [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools](deploy/render.md#staging-results-for-pr-86) are on Render staging. Next, verify [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -277,6 +277,12 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Verify [deletion on Render staging](deploy/render.md#staging-results-for-pr-84). The review row disappeared first and Cloudflare later confirmed that the recording was gone.
 - [x] Simulate a storage permission failure in a [disposable bucket](deploy/test-storage.sh). Verify the retry removes only the selected object and clears the job.
 - [ ] Verify both roles on staging with synthetic audio. Include [deleting returned feedback](deploy/render.md#verify-speaking-previews-with-two-roles) and checking that the student loses access.
+
+#### Teacher Tools
+
+- [x] Add [Tools → Speaking Assessment](docs/speaking-transcriber.md#private-assessments-in-tools) for teachers in [PR #86](https://github.com/nglphucvinh/english-teaching-platform/pull/86). Offer Parts 1–3 without a course or student. Leave Writing Assessment marked **Coming soon**.
+- [x] Verify private playback, automatic previews, manual drafts, pronunciation checks, teacher-entered scores, reopening and deletion locally. Confirm students and other teachers cannot access the recording or draft. [Local test results](PROJECT_STATUS.md#teacher-tools)
+- [x] Deploy to [Render staging](deploy/render.md#staging-results-for-pr-86). The owner checked Tools on 31 December 2026.
 
 #### Step 23B — Speaking feedback
 
