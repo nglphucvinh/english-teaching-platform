@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50) and the [Speaking Transcriber through PR #79](deploy/render.md#staging-results-for-pr-79) are on Render staging. Next, deploy the feedback validation update. Verify [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50) and the [Speaking Transcriber through PR #80](deploy/render.md#staging-results-for-pr-80) are on Render staging. Next, verify [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -371,7 +371,7 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Save exclusions privately per interval with [migration 0034](backend/migrations/0034_pronunciation_review.sql). Reject stale choices, clear outdated suggestions and keep feedback retries independent of Azure. Show quota use before rechecking an older truncated result.
 - [x] Verify locally with simulated providers, including 26 candidates over three pages, a 375 px viewport, repeated words, failed coaching, reopening and teacher edits.
 - [x] Confirm both Render services live at `18fdbd3`, both offline speech checks, both health endpoints and the new controls in the deployed WebAssembly bundle.
-- [ ] Independently confirm that migrations 0030–0034 succeeded on Neon staging. The last independent check covered [0029](deploy/render.md#staging-results-for-pr-52).
+- [x] Independently confirm migrations 0030–0034 on Neon staging as part of the [PR #80 migration check](deploy/render.md#staging-results-for-pr-80).
 - [ ] Run the [staging word review checks](deploy/render.md#verify-pronunciation-word-review) with synthetic audio. Check saved choices, Groq regeneration, Azure usage, teacher edits and student visibility.
 
 #### Groq pronunciation feedback reliability
@@ -385,8 +385,10 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Allow practice counts and durations, normalize whitespace and reject score and band references. Log [fixed reasons](deploy/render.md#validation-reasons-after-migration-0035) by field without logging learner or provider content.
 - [x] Test targeted automatic and manual retries with simulated providers. Preserve valid comments across reopen, reset reasons when choices change and verify that retries spend no Azure quota.
 - [x] Apply the [backend logging policy](deploy/render.md#backend-log-levels) in [PR #80](https://github.com/nglphucvinh/english-teaching-platform/pull/80). Keep busy and rate-limited calls at `WARN`, log recovery at `INFO` and escalate exhausted retries and credential failures to `ERROR`. Avoid duplicate HTTP alerts.
-- [ ] After deployment, confirm the API log filter covers all backend modules. Check the next Groq retry by reference and verify that a rate limit stays at `WARN`.
-- [ ] Merge and deploy the API with [migration 0035](backend/migrations/0035_pronunciation_feedback_rejections.sql), verify staging migration history and deploy the frontend. Check the new diagnostic fields on the next validation failure and verify coaching with synthetic speech.
+- [x] Merge [PR #80](https://github.com/nglphucvinh/english-teaching-platform/pull/80) at `a73c621` on 31 December 2026. Confirm [both Render services](deploy/render.md#staging-results-for-pr-80), speech runtime checks, health endpoints and frontend reason fields.
+- [x] Verify all 34 Neon migration checksums through [0035](backend/migrations/0035_pronunciation_feedback_rejections.sql) and the private JSONB column with its empty default.
+- [x] Record the owner's `RUST_LOG` update and confirm API startup `INFO` messages outside the coaching module.
+- [ ] Verify coaching with synthetic speech. On the next validation failure, compare the browser reference with the API reason and severity. Check for `INFO` on recovery, `ERROR` on exhausted validation retries and `WARN` on rate limits.
 
 **Follow-up phases**
 
