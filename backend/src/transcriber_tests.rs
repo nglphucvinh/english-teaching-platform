@@ -1506,6 +1506,12 @@ async fn pronunciation_browser_keeps_partial_feedback(pool: PgPool) {
     run_classroom(pool, "partial").await;
 }
 
+#[sqlx::test]
+#[ignore = "requires trunk build, Chrome and the pilot's Playwright installation"]
+async fn teacher_tools_browser(pool: PgPool) {
+    run_classroom(pool, "tools").await;
+}
+
 async fn run_classroom(pool: PgPool, mode: &str) {
     // One 180-second clip fits. The next check must offer the local fallback.
     let scenario = if mode == "partial" {
@@ -1546,4 +1552,165 @@ async fn run_classroom(pool: PgPool, mode: &str) {
     server.abort();
     coach.abort();
     assert!(status.success());
+}
+
+const TOOLS: &str = "/api/tools/transcriber";
+
+async fn tool_recording(c: &Class, part: &str, mode: &str) -> i64 {
+    let response = c
+        .client
+        .raw(
+            "POST",
+            "/api/tools/assignment-files?speaking=true",
+            &c.teacher,
+            Body::from(AUDIO),
+            Some(("X-Material-Name", "name.wav")),
+        )
+        .await;
+    assert_eq!(response.status(), 201);
+    let id: i64 =
+        serde_json::from_slice(&to_bytes(response.into_body(), 100).await.unwrap()).unwrap();
+    let data = json!({"file_id":id,"part":part,"ai_mode":mode,"title":"Fashion",
+        "questions":["Are you interested in fashion?","What clothes do you wear?"]});
+    for (field, value) in [
+        ("student_id", json!(c.student_id)),
+        ("permission_requested", json!(true)),
+        ("part", json!("mock")),
+    ] {
+        let mut invalid = data.clone();
+        invalid[field] = value;
+        c.client.call("POST", TOOLS, &c.teacher, invalid, 422).await;
+    }
+    let mut course = data.clone();
+    course["student_id"] = json!(c.student_id);
+    c.client
+        .call("POST", &c.reviews(), &c.teacher, course, 409)
+        .await;
+    for _ in 0..2 {
+        assert_eq!(
+            c.client
+                .call("POST", TOOLS, &c.teacher, data.clone(), 201)
+                .await,
+            id
+        );
+    }
+    id
+}
+
+#[sqlx::test]
+async fn teacher_tools_keep_audio_drafts_and_scores_private(pool: PgPool) {
+    let c = class(&pool).await;
+    let other = teacher(&c.client, &c.admin, "another@example.com").await;
+    c.client
+        .call("GET", TOOLS, &c.student, Value::Null, 403)
+        .await;
+    let id = tool_recording(&c, "1", "manual").await;
+    let review = format!("{TOOLS}/{id}");
+    let save = format!("/api/tools/drafts/transcriber/{id}");
+    let audio = format!("/api/tools/assignment-files/{id}");
+    let list = c
+        .client
+        .call("GET", TOOLS, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(list["items"][0]["id"], id);
+    assert!(list["items"][0]["student"].is_null());
+    for (path, viewer) in [
+        (TOOLS.to_owned(), &other),
+        (c.reviews(), &c.teacher),
+        (c.reviews(), &c.student),
+    ] {
+        assert_eq!(
+            c.client.call("GET", &path, viewer, Value::Null, 200).await["items"],
+            json!([])
+        );
+    }
+    for path in [&review, &save, &audio] {
+        c.client
+            .call("GET", path, &c.student, Value::Null, 403)
+            .await;
+        c.client.call("GET", path, &other, Value::Null, 404).await;
+        c.client
+            .call(
+                "GET",
+                &path.replace("/tools/", &format!("/courses/{}/", c.course)),
+                &c.teacher,
+                Value::Null,
+                404,
+            )
+            .await;
+    }
+    assert_eq!(
+        c.client
+            .raw("GET", &audio, &c.teacher, Body::empty(), None)
+            .await
+            .status(),
+        200
+    );
+    assert_eq!(
+        c.client
+            .raw("POST", &review, &c.teacher, Body::empty(), None)
+            .await
+            .status(),
+        405
+    );
+    c.client.call("PUT", &save, &other, draft(), 404).await;
+    c.client.call("PUT", &save, &c.teacher, draft(), 200).await;
+    let saved = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(
+        saved["content"]["marking"]["speaking"],
+        json!([6.0, 6.5, 6.0, 5.5])
+    );
+    let delete = format!("{review}?version=1&returned=false");
+    c.client
+        .call("DELETE", &delete, &other, Value::Null, 404)
+        .await;
+    c.client
+        .call("DELETE", &delete, &c.teacher, Value::Null, 200)
+        .await;
+    c.client
+        .call("GET", &audio, &c.teacher, Value::Null, 404)
+        .await;
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM material_cleanup WHERE course_id IS NULL AND uploader_id IS NOT NULL").fetch_one(&pool).await.unwrap(),1);
+}
+
+#[sqlx::test]
+async fn teacher_tools_create_an_editable_private_preview(pool: PgPool) {
+    let (c, calls, server) = preview_fixture(&pool, None, false).await;
+    let id = tool_recording(&c, "2", "private").await;
+    wait_for(&c, &format!("{TOOLS}/{id}"), "ready").await;
+    let save = format!("/api/tools/drafts/transcriber/{id}");
+    let saved = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(
+        saved["content"]["answers"][1]["transcript"],
+        "I wear jeans."
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    server.abort();
+}
+
+#[sqlx::test]
+async fn teacher_tools_reopen_pronunciation_checks(pool: PgPool) {
+    let (c, gate) = pronunciation_class(&pool, 180).await;
+    let id = tool_recording(&c, "3", "manual").await;
+    let path = format!("{TOOLS}/{id}/pronunciation");
+    let run = json!({"start_ms":1200,"end_ms":181200,"attempts":0});
+    gate.notify_one();
+    c.client.call("POST", &path, &c.teacher, run, 200).await;
+    let detail = c
+        .client
+        .call(
+            "GET",
+            &format!("{TOOLS}/{id}"),
+            &c.teacher,
+            Value::Null,
+            200,
+        )
+        .await;
+    assert_eq!(detail["pronunciation"]["saved"], json!([[1200, 181200]]));
 }

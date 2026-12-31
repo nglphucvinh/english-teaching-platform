@@ -4,7 +4,7 @@ use super::*;
 mod preview;
 use accounts::database_error;
 use axum::extract::Query;
-use courses::access;
+use courses::{ItemPath, WorkspacePath, workspace_access as access};
 use ielts_feedback::{Marking, refinement::Refinement};
 use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
@@ -13,7 +13,7 @@ use sqlx::types::Json as DbJson;
 #[serde(deny_unknown_fields)]
 pub(super) struct New {
     file_id: i64,
-    student_id: i64,
+    student_id: Option<i64>,
     title: String,
     part: String,
     questions: Vec<String>,
@@ -35,7 +35,7 @@ fn valid(text: &str, limit: usize) -> bool {
 pub(super) async fn create(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Path(course): Path<i64>,
+    Path(WorkspacePath { course }): Path<WorkspacePath>,
     Json(new): Json<New>,
 ) -> Result<(StatusCode, Json<i64>), StatusCode> {
     require_role(&user, "teacher")?;
@@ -57,7 +57,9 @@ pub(super) async fn create(
         ("request", true, false) => "waiting",
         _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
     };
-    if new.storage_confirmed == Some(false)
+    if course.is_some() != new.student_id.is_some()
+        || (course.is_none() && (new.permission_requested || new.part == "mock"))
+        || new.storage_confirmed == Some(false)
         || !matches!(new.part.as_str(), "1" | "2" | "3" | "mock")
         || new.title.trim().is_empty()
         || !valid(&new.title, 200)
@@ -70,21 +72,23 @@ pub(super) async fn create(
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
     let mut tx = access(&state.database, &user, course, true, true).await?;
-    sqlx::query(
-        "SELECT 1 FROM enrollments e JOIN app_users u ON u.id=e.student_id
+    if course.is_some() {
+        sqlx::query(
+            "SELECT 1 FROM enrollments e JOIN app_users u ON u.id=e.student_id
         WHERE e.course_id=$1 AND e.student_id=$2 AND e.status='active' AND u.is_active
         FOR SHARE OF e,u",
-    )
-    .bind(course)
-    .bind(new.student_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(database_error)?
-    .ok_or(StatusCode::NOT_FOUND)?;
+        )
+        .bind(course)
+        .bind(new.student_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(database_error)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    }
     // The staged file is the retry key. Never reassign it to another learner.
     let prior: Option<bool> = sqlx::query_scalar(
-        "SELECT student_id=$3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8 AND speech_provider=$9
-         FROM speaking_reviews WHERE file_id=$1 AND course_id=$2",
+        "SELECT student_id IS NOT DISTINCT FROM $3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8 AND speech_provider=$9
+         FROM speaking_reviews WHERE file_id=$1 AND course_id IS NOT DISTINCT FROM $2 AND teacher_id=$10",
     )
     .bind(new.file_id)
     .bind(course)
@@ -95,6 +99,7 @@ pub(super) async fn create(
     .bind(new.permission_requested)
     .bind(mode)
     .bind(provider)
+    .bind(user.id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -163,19 +168,20 @@ pub(super) async fn create(
 pub(super) async fn list(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Path(course): Path<i64>,
+    Path(WorkspacePath { course }): Path<WorkspacePath>,
 ) -> Result<Json<Value>, StatusCode> {
     let mut tx = access(&state.database, &user, course, false, false).await?;
     let items: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',r.file_id,'student',u.display_name,'title',r.title,
          'version',CASE WHEN r.teacher_id=$2 THEN r.version END,
+         'saved_at',CASE WHEN r.course_id IS NULL THEN extract(epoch FROM r.saved_at)::bigint END,
          'part',r.part,'requested',r.permission_requested,'allowed',r.allow_transcription,
          'ai_status',CASE WHEN r.teacher_id=$2 THEN CASE WHEN r.ai_status='working'
              AND r.draft_started_at<now()-interval '4 minutes' THEN 'failed' ELSE r.ai_status END END,
          'ai_mode',r.ai_mode,'speech_provider',r.speech_provider,'returned',r.released IS NOT NULL)
-         FROM speaking_reviews r JOIN app_users u ON u.id=r.student_id
-         JOIN enrollments e USING(course_id,student_id)
-         WHERE r.course_id=$1 AND e.status='active' AND u.is_active
+         FROM speaking_reviews r LEFT JOIN app_users u ON u.id=r.student_id
+         LEFT JOIN enrollments e ON e.course_id=r.course_id AND e.student_id=r.student_id
+         WHERE r.course_id IS NOT DISTINCT FROM $1 AND (r.course_id IS NULL OR (e.status='active' AND u.is_active))
            AND (r.teacher_id=$2 OR (r.student_id=$2
             AND (r.permission_requested OR r.released IS NOT NULL)))
          ORDER BY r.file_id DESC",
@@ -193,19 +199,19 @@ pub(super) async fn list(
 pub(super) async fn detail(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Path((course, id)): Path<(i64, i64)>,
+    Path(ItemPath { course, id }): Path<ItemPath>,
 ) -> Result<Json<Value>, StatusCode> {
     let mut tx = access(&state.database, &user, course, false, false).await?;
     let data: Value = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',r.file_id,'student',u.display_name,'title',r.title,
          'pronunciation',jsonb_build_object('enabled',$4::bool,
-           'start_ms',CASE WHEN r.teacher_id=$3 AND r.az_enrollment=e.version THEN r.az_start_ms END,
-           'end_ms',CASE WHEN r.teacher_id=$3 AND r.az_enrollment=e.version THEN r.az_end_ms END,
-           'stale',COALESCE(r.az_enrollment<>e.version,false),
+           'start_ms',CASE WHEN r.teacher_id=$3 AND r.az_enrollment=COALESCE(e.version,0) THEN r.az_start_ms END,
+           'end_ms',CASE WHEN r.teacher_id=$3 AND r.az_enrollment=COALESCE(e.version,0) THEN r.az_end_ms END,
+           'stale',COALESCE(r.az_enrollment<>COALESCE(e.version,0),false),
            'attempts',CASE WHEN r.teacher_id=$3 THEN r.az_tries END,
            'groq',($5::bool AND r.speech_provider='Groq' AND
              (NOT r.permission_requested OR (r.ai_mode='request' AND r.allow_transcription))),
-           'saved',CASE WHEN r.teacher_id=$3 AND r.released IS NULL AND r.az_enrollment=e.version
+           'saved',CASE WHEN r.teacher_id=$3 AND r.released IS NULL AND r.az_enrollment=COALESCE(e.version,0)
              THEN (SELECT jsonb_agg(jsonb_build_array(p.start_ms,p.end_ms) ORDER BY p.start_ms,p.end_ms)
                    FROM pronunciation_results p WHERE p.file_id=r.file_id) END),
          'part',r.part,'questions',r.questions,'requested',r.permission_requested,'allowed',r.allow_transcription,
@@ -216,9 +222,9 @@ pub(super) async fn detail(
          'cancelled',r.ai_status='cancelled',
          'can_retry',r.teacher_id=$3 AND r.ai_tries<3 AND (r.allow_transcription OR r.ai_mode='private'),
          'generated',CASE WHEN r.teacher_id=$3 THEN r.draft_transcript END)
-         FROM speaking_reviews r JOIN app_users u ON u.id=r.student_id
-         JOIN enrollments e USING(course_id,student_id)
-         WHERE r.course_id=$1 AND r.file_id=$2 AND e.status='active' AND u.is_active
+         FROM speaking_reviews r LEFT JOIN app_users u ON u.id=r.student_id
+         LEFT JOIN enrollments e ON e.course_id=r.course_id AND e.student_id=r.student_id
+         WHERE r.course_id IS NOT DISTINCT FROM $1 AND r.file_id=$2 AND (r.course_id IS NULL OR (e.status='active' AND u.is_active))
          AND (r.teacher_id=$3 OR (r.student_id=$3
             AND (r.permission_requested OR r.released IS NOT NULL)))",
     )
@@ -251,7 +257,7 @@ pub(super) async fn consent(
     Json(input): Json<Consent>,
 ) -> Result<Json<i64>, StatusCode> {
     require_role(&user, "student")?;
-    let mut tx = access(&state.database, &user, course, true, false).await?;
+    let mut tx = access(&state.database, &user, Some(course), true, false).await?;
     // Invalidate in-flight generation even if permission is later restored.
     let (generation, working): (i64, bool) = sqlx::query_as(
         "UPDATE speaking_reviews SET allow_transcription=$4,consent_version=consent_version+1,
@@ -281,7 +287,7 @@ pub(super) async fn consent(
     tx.commit().await.map_err(database_error)?;
     if working {
         preview::Job {
-            course,
+            course: Some(course),
             id,
             generation,
         }
@@ -300,12 +306,12 @@ pub(super) struct PreviewAction {
 pub(super) async fn preview_action(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Path((course, id)): Path<(i64, i64)>,
+    Path(ItemPath { course, id }): Path<ItemPath>,
     Json(action): Json<PreviewAction>,
 ) -> Result<Json<i64>, StatusCode> {
     require_role(&user, "teacher")?;
     let mut tx = access(&state.database, &user, course, true, false).await?;
-    locked(&mut tx, course, id).await?;
+    locked(&mut tx, course, id, user.id).await?;
     if action.retry && state.transcriber.is_none() {
         tracing::warn!(code = "not_configured", "speaking preview unavailable");
         return Err(StatusCode::SERVICE_UNAVAILABLE);
@@ -315,7 +321,7 @@ pub(super) async fn preview_action(
          draft_started_at=CASE WHEN $3 THEN now() END,
          ai_status=CASE WHEN $3 THEN 'working' ELSE 'cancelled' END,
          ai_tries=ai_tries+CASE WHEN $3 THEN 1 ELSE 0 END
-         WHERE course_id=$1 AND file_id=$2 AND released IS NULL AND content IS NULL
+         WHERE course_id IS NOT DISTINCT FROM $1 AND file_id=$2 AND released IS NULL AND content IS NULL
            AND draft_generation=$4 AND ai_status IN ('waiting','working','failed')
            AND (NOT $3 OR ((ai_status='failed' OR draft_started_at<now()-interval '4 minutes')
                 AND speech_provider=$5 AND ai_tries<3 AND (ai_mode='private' OR allow_transcription)))
@@ -381,21 +387,47 @@ struct Stored {
     release_request: Option<Value>,
 }
 
-async fn locked(tx: &mut sqlx::PgConnection, course: i64, id: i64) -> Result<Stored, StatusCode> {
+// Keep enrollment and ownership stable for the whole edit or pronunciation check.
+// Standalone reviews have no enrollment to invalidate, so use a stable revision of zero.
+pub(super) async fn lock_owner(
+    tx: &mut sqlx::PgConnection,
+    course: Option<i64>,
+    id: i64,
+    teacher: i64,
+) -> Result<i64, StatusCode> {
+    let version = if let Some(course) = course {
+        sqlx::query_scalar(
+            "SELECT e.version FROM speaking_reviews r JOIN enrollments e USING(course_id,student_id)
+             JOIN app_users u ON u.id=r.student_id
+             WHERE r.course_id=$1 AND r.file_id=$2 AND r.teacher_id=$3 AND e.status='active' AND u.is_active
+             FOR SHARE OF e,u FOR UPDATE OF r",
+        ).bind(course).bind(id).bind(teacher).fetch_optional(tx).await
+    } else {
+        sqlx::query_scalar(
+            "SELECT 0::bigint FROM speaking_reviews WHERE file_id=$1 AND private_owner=$2 FOR UPDATE",
+        ).bind(id).bind(teacher).fetch_optional(tx).await
+    };
+    version
+        .map_err(database_error)?
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn locked(
+    tx: &mut sqlx::PgConnection,
+    course: Option<i64>,
+    id: i64,
+    teacher: i64,
+) -> Result<Stored, StatusCode> {
+    lock_owner(tx, course, id, teacher).await?;
     sqlx::query_as(
-        "SELECT jsonb_array_length(r.questions) AS count,r.version,r.ai_status,r.speech_provider,
-        extract(epoch FROM r.saved_at)::bigint AS saved_at,r.content,r.release_request
-        FROM speaking_reviews r JOIN enrollments e USING(course_id,student_id)
-        JOIN app_users u ON u.id=r.student_id
-        WHERE r.course_id=$1 AND r.file_id=$2 AND e.status='active' AND u.is_active
-        FOR SHARE OF e,u FOR UPDATE OF r",
+        "SELECT jsonb_array_length(questions) AS count,version,ai_status,speech_provider,
+        extract(epoch FROM saved_at)::bigint AS saved_at,content,release_request
+        FROM speaking_reviews WHERE file_id=$1",
     )
-    .bind(course)
     .bind(id)
-    .fetch_optional(tx)
+    .fetch_one(tx)
     .await
-    .map_err(database_error)?
-    .ok_or(StatusCode::NOT_FOUND)
+    .map_err(database_error)
 }
 
 #[derive(Deserialize)]
@@ -407,12 +439,12 @@ pub(super) struct DeleteReview {
 pub(super) async fn remove(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Path((course, id)): Path<(i64, i64)>,
+    Path(ItemPath { course, id }): Path<ItemPath>,
     Query(input): Query<DeleteReview>,
 ) -> Result<Json<i64>, StatusCode> {
     require_role(&user, "teacher")?;
     let mut tx = access(&state.database, &user, course, true, true).await?;
-    let row = locked(&mut tx, course, id).await?;
+    let row = locked(&mut tx, course, id, user.id).await?;
     // Returning feedback changes student access without bumping the draft version.
     if input.version != row.version || input.returned != row.release_request.is_some() {
         return Err(StatusCode::CONFLICT);
@@ -425,10 +457,10 @@ pub(super) async fn remove(
     // Revoke downloads now and give already authorized reads time to finish.
     sqlx::query(
         "WITH removed AS (
-            DELETE FROM assignment_files WHERE id=$1 RETURNING object_key,course_id,size_bytes
+            DELETE FROM assignment_files WHERE id=$1 RETURNING object_key,course_id,size_bytes,private_owner
          )
-         INSERT INTO material_cleanup (object_key,course_id,size_bytes,delete_after)
-         SELECT object_key,course_id,size_bytes,NOW()+INTERVAL '5 minutes' FROM removed",
+         INSERT INTO material_cleanup (object_key,course_id,size_bytes,uploader_id,delete_after)
+         SELECT object_key,course_id,size_bytes,private_owner,NOW()+INTERVAL '5 minutes' FROM removed",
     )
     .bind(id)
     .execute(&mut *tx)
@@ -442,11 +474,11 @@ pub(super) async fn remove(
 pub(super) async fn read(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Path((course, id)): Path<(i64, i64)>,
+    Path(ItemPath { course, id }): Path<ItemPath>,
 ) -> Result<Json<Value>, StatusCode> {
     require_role(&user, "teacher")?;
     let mut tx = access(&state.database, &user, course, true, false).await?;
-    let row = locked(&mut tx, course, id).await?;
+    let row = locked(&mut tx, course, id, user.id).await?;
     if row.release_request.is_some() {
         return Err(StatusCode::CONFLICT);
     }
@@ -470,12 +502,12 @@ pub(super) async fn read(
 pub(super) async fn save(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
-    Path((course, id)): Path<(i64, i64)>,
+    Path(ItemPath { course, id }): Path<ItemPath>,
     Json(input): Json<Save>,
 ) -> Result<Json<Value>, StatusCode> {
     require_role(&user, "teacher")?;
     let mut tx = access(&state.database, &user, course, true, false).await?;
-    let row = locked(&mut tx, course, id).await?;
+    let row = locked(&mut tx, course, id, user.id).await?;
     if row.release_request.is_some() {
         return Err(StatusCode::CONFLICT);
     }
@@ -529,8 +561,8 @@ pub(super) async fn release(
     Json(input): Json<Release>,
 ) -> Result<Json<i64>, StatusCode> {
     require_role(&user, "teacher")?;
-    let mut tx = access(&state.database, &user, course, true, false).await?;
-    let row = locked(&mut tx, course, id).await?;
+    let mut tx = access(&state.database, &user, Some(course), true, false).await?;
+    let row = locked(&mut tx, Some(course), id, user.id).await?;
     let request = json!(input);
     if let Some(previous) = row.release_request {
         return if previous == request {

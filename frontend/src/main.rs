@@ -28,6 +28,13 @@ const API_BASE_URL: &str = if option_env!("PLATFORM_SAME_ORIGIN").is_some() {
 } else {
     "http://localhost:3000"
 };
+fn workspace_url(course: Option<i64>) -> String {
+    match course {
+        Some(id) => format!("{API_BASE_URL}/api/courses/{id}"),
+        None => format!("{API_BASE_URL}/api/tools"),
+    }
+}
+
 const AUTH_TOKEN_KEY: &str = "auth_token";
 const STYLES: &str = include_str!("base.css");
 

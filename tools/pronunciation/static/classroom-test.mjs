@@ -53,6 +53,7 @@ async function open(token) {
   });
   await p.addInitScript(token=>localStorage.setItem("auth_token",token),token);
   await p.goto(origin);
+  if (mode === "tools") return p;
   await p.locator('.course-tile[data-course-id="'+course+'"] .tile-main').first().click();
   await button(p,"Speaking").click();
   await button(p,"New speaking review").click();
@@ -66,7 +67,94 @@ async function open(token) {
   await button(p,manual ? "Save private review" : "Save private preview").click();
   return p;
 }
+async function checkTools() {
+  const t = await open(teacher);
+  const tools = t.locator(".teacher-tools");
+  const requests = [];
+  t.on("request", request => requests.push(request.url()));
+  async function checkWidth(name) {
+    for (const width of [320, 480, 768, 1050, 1101, 1280]) {
+      await t.setViewportSize({width, height:900});
+      assert.ok(await t.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth), name + " at " + width);
+      assert.ok(await t.locator(".mast-inner nav button").evaluateAll(buttons =>
+        buttons.every(b=>b.scrollWidth<=b.clientWidth && getComputedStyle(b).whiteSpace==="nowrap")));
+      if (name==="review") {
+        // The flex row stretches to fit the criterion label. Measure the score text alone.
+        const scoreLines=await tools.locator("dd:visible").evaluateAll(scores => scores.map(score=>{
+          const range=document.createRange();
+          range.selectNodeContents(score);
+          return range.getClientRects().length;
+        }));
+        assert.deepEqual(scoreLines,[1,1,1,1],"Score text should stay on one line at "+width);
+      }
+      if (process.env.TEST_SCREENSHOTS && [320,1280].includes(width)) {
+        await t.screenshot({path:process.env.TEST_SCREENSHOTS + "/" + name + "-" + width + ".png",fullPage:true});
+      }
+    }
+  }
+  await button(t,"Tools").click();
+  await tools.getByText("Coming soon").waitFor();
+  await checkWidth("tools");
+  const speaking=tools.getByRole("button",{name:/Speaking Assessment/});
+  await speaking.click();
+  await tools.getByText("Private review history").waitFor();
+  await checkWidth("parts");
+  for (const n of [2,3,1]) {
+    await tools.getByRole("button",{name:new RegExp("Speaking Part "+n)}).click();
+    await tools.getByLabel(n===2?"Cue card":"Exercise questions").waitFor();
+    assert.equal(await tools.getByLabel("Student").count(),0);
+    if(n!==1) await speaking.click();
+  }
+  await tools.getByLabel("Exercise title").fill("Synthetic sample");
+  await tools.getByLabel("Exercise questions").fill("Are you interested in fashion?\nWhat clothes do you wear?");
+  await tools.locator('input[type="file"]').setInputFiles({name:"test.wav",mimeType:"audio/wav",buffer:Buffer.from(wav)});
+  await checkWidth("setup");
+  await button(tools,"Save private preview").click();
+  await tools.locator(".voice-editor").waitFor();
+  await tools.getByText(/Draft restored/).waitFor();
+  await button(tools,"Load recording").click();
+  await tools.locator("audio").waitFor();
+  await tools.locator(".pronunciation summary").click();
+  await tools.getByLabel("End (seconds)").fill("180");
+  await button(tools,"Check with Azure").click();
+  await tools.getByText("82.5/100").waitFor();
+  await tools.locator(".pronunciation > summary").click();
+  const transcript=tools.getByLabel("Transcript",{exact:true}).first();
+  assert.equal(await transcript.inputValue(),"A little.");
+  await transcript.fill("A little, yes.");
+  await tools.getByLabel("Speaking",{exact:true}).check();
+  await tools.locator(".criteria select").last().waitFor();
+  for (const select of await tools.locator(".criteria select").all()) await select.selectOption("6.5");
+  await button(tools,"View saved review").click();
+  await tools.getByText("A little, yes.",{exact:true}).waitFor();
+  await tools.locator(".estimate:visible").filter({hasText:"Speaking 6.5"}).waitFor();
+  assert.equal(await tools.getByText(/Return feedback|for release|share them/).count(),0);
+  await checkWidth("review");
+  await button(tools,"Assess another recording").click();
+  await button(tools,"Open review").click();
+  await tools.getByText(/Draft restored/).waitFor();
+  assert.equal(await transcript.inputValue(),"A little, yes.");
+  await speaking.click();
+  await button(tools,"Delete").click();
+  await button(tools.getByRole("dialog"),"Delete").click();
+  await tools.getByText("No speaking reviews yet.").waitFor();
+  assert.ok(!requests.some(url=>url.includes("/enrollments")));
+  const learnerPage=await open(student);
+  await button(learnerPage,"Courses").waitFor();
+  assert.equal(await button(learnerPage,"Tools").count(),0);
+  assert.deepEqual(errors,[]);
+  console.log("Teacher tools, private preview, scoring, history, deletion and student navigation passed");
+}
+
 try {
+  if(mode==="tools") await checkTools();
+  else await checkClassroom();
+} finally {
+  await browser.close();
+  server.close();
+}
+
+async function checkClassroom() {
   const t=await open(teacher);
   const diagnostics=[];
   t.on("console", msg=>{
@@ -255,7 +343,4 @@ try {
   }
   assert.deepEqual(errors,[]);
   console.log(mode, "three-minute assessment, private feedback, saved intervals, reload and Praat fallback passed");
-} finally {
-  await browser.close();
-  server.close();
 }

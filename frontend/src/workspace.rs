@@ -5,6 +5,7 @@ use accounts::Api;
 pub(super) enum Page {
     Courses,
     Grading,
+    Tools,
     Calendar,
     Inbox,
     Resources,
@@ -64,6 +65,11 @@ pub(super) fn Icon(name: &'static str) -> impl IntoView {
         }
         "Inbox" => "M3 5H21V19H3ZM3 6L12 13L21 6",
         "Resources" => "M3 3H8V21H3ZM8 6H13V21H8ZM14 5L18 4L22 20L18 21ZM4 16H7",
+        "Tools" => "M21 4L17 8L14 5L18 1A6 6 0 0 0 10 9L2 17A3 3 0 0 0 6 21L14 13A6 6 0 0 0 21 4Z",
+        "Writing" => "M4 16L16 4L20 8L8 20L3 21ZM13 7L17 11M13 21H21",
+        "Interview" => "M3 4H17V14H9L5 18V14H3ZM19 9H21V19H18V22L14 19H10",
+        "Discussion" => "M2 5H22V17H14L9 22V17H2ZM7 11H7.2M12 11H12.2M17 11H17.2",
+        "Lock" => "M5 10H19V21H5ZM8 10V7A4 4 0 0 1 16 7V10M12 15V17",
         "Search" => "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10ZM15 15L21 21",
         "Add" => "M12 4V20M4 12H20",
         "Next" => "M4 12H20M14 6L20 12L14 18",
@@ -135,6 +141,7 @@ pub(super) fn Workspace(
     let pages = [
         (Page::Courses, "Courses"),
         (Page::Grading, "Grading"),
+        (Page::Tools, "Tools"),
         (Page::Calendar, "Calendar"),
         (Page::Inbox, "Inbox"),
         (Page::Resources, "Resources"),
@@ -151,7 +158,7 @@ pub(super) fn Workspace(
                 <div class="mast-inner">
                     <Brand />
                     <nav aria-label="Workspace">
-                        {pages.into_iter().filter(move |(page,_)|teacher || !matches!(page,Page::Resources|Page::Grading)).map(|(page,label)|{
+                        {pages.into_iter().filter(move |(page,_)|teacher || !matches!(page,Page::Resources|Page::Grading|Page::Tools)).map(|(page,label)|{
                             let active = move || nav.page.get()==page || (page==Page::Courses && matches!(nav.page.get(),Page::Course|Page::Create));
                             view! {
                                 <button aria-current=move || active().then_some("page") on:click=move |_|nav.go(page)>
@@ -190,6 +197,11 @@ pub(super) fn Workspace(
                         <Tool visible=Signal::derive(move ||nav.page.get()==Page::Profile)>
                             <profile::ProfilePanel session=profile.get_value() on_logout=on_logout />
                         </Tool>
+                        {teacher.then(||view!{
+                            <Tool visible=Signal::derive(move ||nav.page.get()==Page::Tools)>
+                                <assignments::transcriber::Reviews api=api course=None teacher=true active=true />
+                            </Tool>
+                        })}
                         {on_course.map(|changed|view!{
                             <Tool visible=Signal::derive(move ||nav.page.get()==Page::Resources)>
                                 <library::Hub api=api>
@@ -350,7 +362,7 @@ pub(super) fn CourseSections(
         })}
         {(!draft).then(||view!{
             <Tool visible=Signal::derive(move ||selected.get()=="Assignments")><assignments::Assignments api=api course=id teacher=teacher active=active /></Tool>
-            <Tool visible=Signal::derive(move ||selected.get()=="Speaking")><assignments::transcriber::Reviews api=api course=id teacher=teacher active=active /></Tool>
+            <Tool visible=Signal::derive(move ||selected.get()=="Speaking")><assignments::transcriber::Reviews api=api course=Some(id) teacher=teacher active=active /></Tool>
             <Tool visible=Signal::derive(move ||selected.get()=="Practice")><assessments::practice::Practice api=api course=id teacher=teacher active=active /></Tool>
             <Tool visible=Signal::derive(move ||selected.get()=="Assessments")><assessments::Assessments api=api course=id teacher=teacher active=active /></Tool>
             <Tool visible=Signal::derive(move ||selected.get()=="Progress")><progress::Progress api=api course=id teacher=teacher active=active /></Tool>

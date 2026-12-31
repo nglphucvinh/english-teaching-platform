@@ -53,12 +53,17 @@ fn estimates(e: &Estimates) -> String {
 }
 
 #[component]
-pub(super) fn Rubrics(editor: Editor, writing: bool, speaking: bool) -> impl IntoView {
+pub(super) fn Rubrics(
+    editor: Editor,
+    writing: bool,
+    speaking: bool,
+    #[prop(optional)] private: bool,
+) -> impl IntoView {
     let marking = editor.marking;
     view! {
         <fieldset class="ielts">
             <legend>"IELTS practice estimates (optional)"</legend>
-            <small>"Choose the tasks you assessed. Each criterion has equal weight. Course points stay separate."</small>
+            <small>{if private{"Enter your own scores. Each criterion has equal weight."}else{"Choose the tasks you assessed. Each criterion has equal weight. Course points stay separate."}}</small>
             {Rubric::ALL.into_iter().filter(|kind|if *kind==Rubric::Speaking{speaking}else{writing}).map(|kind|{
                 let enabled=move||marking.with(|m|m.scores(kind).is_some());
                 view!{
@@ -96,24 +101,24 @@ pub(super) fn Rubrics(editor: Editor, writing: bool, speaking: bool) -> impl Int
                     <small>"Writing combines both tasks. Task 2 counts twice."</small>
                 </Show>
                 <div class="estimate" role="status">{move||marking.with(|m|estimates(&m.estimates()))}</div>
-                <label class="toggle"><input type="checkbox" disabled=move||!marking.with(Marking::complete)
+                {(!private).then(||view!{<label class="toggle"><input type="checkbox" disabled=move||!marking.with(Marking::complete)
                     prop:checked=move||editor.approved.get() on:change=move|e|editor.approved.set(event_target_checked(&e)) />
-                    "I approve these practice estimates for release."</label>
+                    "I approve these practice estimates for release."</label>})}
             </Show>
             <Show when=move||!marking.with(Marking::complete)>
-                <small role="status">"Complete all selected criteria and inline comments before returning feedback."</small>
+                <small role="status">{if private{"Complete all four scores for a practice estimate."}else{"Complete all selected criteria and inline comments before returning feedback."}}</small>
             </Show>
         </fieldset>
     }
 }
 
 #[component]
-pub(super) fn Results(released: Released) -> impl IntoView {
+pub(super) fn Results(released: Released, #[prop(optional)] private: bool) -> impl IntoView {
     let marking = released.marking;
     view! {
         {marking.has_rubric().then(||view!{
             <section class="ielts">
-                <strong>"Teacher-approved IELTS practice estimates"</strong>
+                <strong>{if private{"IELTS practice estimate"}else{"Teacher-approved IELTS practice estimates"}}</strong>
                 <div class="estimate">{estimates(&released.estimates)}</div>
                 {Rubric::ALL.into_iter().filter_map(|kind|marking.scores(kind).map(|scores|view!{
                     <strong>{kind.label()}</strong>

@@ -587,6 +587,35 @@ fn router(app_state: AppState) -> Router {
             axum::routing::patch(communication::resolve),
         )
         .route("/api/student/dashboard", get(dashboard::student))
+        // Standalone assessments have no release, student consent or sharing routes.
+        .route(
+            "/api/tools/assignment-files",
+            post(assignments::files::upload),
+        )
+        .route(
+            "/api/tools/assignment-files/{id}",
+            get(assignments::files::download),
+        )
+        .route(
+            "/api/tools/transcriber",
+            get(transcriber::list).post(transcriber::create),
+        )
+        .route(
+            "/api/tools/transcriber/{id}",
+            get(transcriber::detail).delete(transcriber::remove),
+        )
+        .route(
+            "/api/tools/transcriber/{id}/pronunciation",
+            post(pronunciation::assess),
+        )
+        .route(
+            "/api/tools/transcriber/{id}/preview",
+            post(transcriber::preview_action),
+        )
+        .route(
+            "/api/tools/drafts/transcriber/{id}",
+            get(transcriber::read).put(transcriber::save),
+        )
         .route(
             "/api/courses/{course}/transcriber",
             get(transcriber::list).post(transcriber::create),

@@ -185,7 +185,7 @@ impl Panel {
         self.notice.set("");
         spawn_local(async move {
             if let Some(file) = upload {
-                let result = file.stage(self.api, self.course, id, false).await;
+                let result = file.stage(self.api, Some(self.course), id, false).await;
                 if self.busy.is_disposed() {
                     return;
                 }
@@ -448,7 +448,7 @@ impl Attachment {
     async fn stage(
         self,
         api: Api,
-        course: i64,
+        course: Option<i64>,
         id: Option<i64>,
         teacher_audio: bool,
     ) -> Result<Option<i64>, &'static str> {
@@ -472,18 +472,16 @@ impl Attachment {
                 key
             }
         };
-        let mut request = Request::post(&format!(
-            "{API_BASE_URL}/api/courses/{course}/assignment-files"
-        ))
-        .header("Idempotency-Key", &key)
-        .header(
-            "X-Material-Name",
-            &percent_encoding::utf8_percent_encode(
-                &file.name(),
-                percent_encoding::NON_ALPHANUMERIC,
-            )
-            .to_string(),
-        );
+        let mut request = Request::post(&format!("{}/assignment-files", workspace_url(course)))
+            .header("Idempotency-Key", &key)
+            .header(
+                "X-Material-Name",
+                &percent_encoding::utf8_percent_encode(
+                    &file.name(),
+                    percent_encoding::NON_ALPHANUMERIC,
+                )
+                .to_string(),
+            );
         if let Some(assignment) = id {
             request = request.query([("assignment_id", assignment.to_string())]);
         }
@@ -793,7 +791,7 @@ fn AttemptCard(
             {(!annotate).then(||view!{<feedback::ReturnedText text=item.answer.clone() answer=0 released=item.ielts_feedback.clone() />})}
             {item.ielts_feedback.map(|released|view!{<feedback::Results released=released />})}
             {item.file.map(|file|view!{
-                {speaking.then(||view!{<speaking::Playback api=panel.api course=panel.course id=file.id attempt=item.attempt />})}
+                {speaking.then(||view!{<speaking::Playback api=panel.api course=Some(panel.course) id=file.id attempt=item.attempt />})}
                 <Download file=file api=panel.api assignment_course=panel.course />
             })}
             {item.transcript.map(|text|view!{

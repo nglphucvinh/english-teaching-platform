@@ -9,6 +9,8 @@
 **Technology direction:** Rust application with optional speech tools<br>
 **Current phase:** [Step 23](checklist.md#step-23--ielts-simulator-and-practice) is in progress. Reading and Writing practice and the [Speaking Transcriber through PR #84](deploy/render.md#staging-results-for-pr-84) are on Render staging. Next, verify [word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. [Pause Lab](https://nglphucvinh-ielts-pause-lab.static.hf.space/) remains a separate public demo. Physical mobile and Step 18 launch checks remain open. Production remains disabled.
 
+**Local development** · [Teacher Tools](docs/speaking-transcriber.md#private-assessments-in-tools) adds private, course-independent Speaking Parts 1–3 and a Writing Assessment placeholder. [Migration 0036](backend/migrations/0036_teacher_tools.sql) is required. Staging verification is pending.
+
 This document records the project decisions and implementation context established so far.
 
 ## 1. Product Direction

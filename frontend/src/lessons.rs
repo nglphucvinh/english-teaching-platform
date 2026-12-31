@@ -27,16 +27,8 @@ pub(super) struct Material {
     size_bytes: u64,
 }
 
-pub(super) async fn file_blob(
-    api: Api,
-    id: i64,
-    assignment_course: Option<i64>,
-) -> Result<Blob, &'static str> {
-    let path = match assignment_course {
-        Some(course) => format!("/api/courses/{course}/assignment-files/{id}"),
-        None => format!("/api/materials/{id}"),
-    };
-    let request = Request::get(&format!("{API_BASE_URL}{path}"));
+pub(super) async fn file_blob(api: Api, url: &str) -> Result<Blob, &'static str> {
+    let request = Request::get(url);
     let response: web_sys::Response = api.fetch(request, None).await?.into();
     let failed = |_| "Download failed. Please try again.";
     let blob: Blob = JsFuture::from(response.blob().map_err(failed)?)
@@ -52,7 +44,11 @@ async fn download(
     filename: &str,
     assignment_course: Option<i64>,
 ) -> Result<(), &'static str> {
-    let blob = file_blob(api, id, assignment_course).await?;
+    let url = match assignment_course {
+        Some(course) => format!("{}/assignment-files/{id}", workspace_url(Some(course))),
+        None => format!("{API_BASE_URL}/api/materials/{id}"),
+    };
+    let blob = file_blob(api, &url).await?;
     let failed = |_| "Download failed. Please try again.";
     let link: HtmlAnchorElement = document()
         .create_element("a")

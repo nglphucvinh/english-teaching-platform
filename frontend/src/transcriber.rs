@@ -1,5 +1,6 @@
 use super::*;
 use ielts_feedback::Released;
+use workspace::Icon;
 #[path = "pronunciation.rs"]
 mod pronunciation;
 #[path = "refinement.rs"]
@@ -29,7 +30,8 @@ pub(crate) fn Shortcut(open: Callback<(i64, &'static str)>) -> impl IntoView {
 struct Item {
     id: i64,
     version: Option<i64>,
-    student: String,
+    student: Option<String>,
+    saved_at: Option<i64>,
     title: String,
     part: String,
     requested: bool,
@@ -70,7 +72,13 @@ impl Item {
         } else {
             format!("Part {}", self.part)
         };
-        format!("{} · {part}", self.student)
+        match &self.student {
+            Some(name) => format!("{name} · {part}"),
+            None => self
+                .saved_at
+                .map(|at| format!("{part} · {}", local_time(at)))
+                .unwrap_or(part),
+        }
     }
 }
 #[derive(Clone, Deserialize)]
@@ -113,13 +121,15 @@ struct Detail {
 #[derive(Clone)]
 enum Screen {
     List(Vec<Item>),
-    New,
+    Tools,
+    New(Option<&'static str>),
     Review(Box<Detail>),
 }
 #[derive(Clone, Copy)]
 struct Desk {
+    nav: Navigation,
     api: Api,
-    course: i64,
+    course: Option<i64>,
     teacher: bool,
     active: bool,
     provider: StoredValue<Option<SpeechProvider>>,
@@ -128,8 +138,15 @@ struct Desk {
     error: RwSignal<&'static str>,
 }
 impl Desk {
+    fn show(self, screen: Screen) {
+        self.page.set(Some(screen));
+        if self.course.is_none() && self.nav.page.get_untracked() == Page::Tools {
+            self.nav.go(Page::Tools);
+        }
+    }
+
     fn url(self) -> String {
-        format!("{API_BASE_URL}/api/courses/{}/transcriber", self.course)
+        format!("{}/transcriber", workspace_url(self.course))
     }
     fn load(self, id: Option<i64>, action: Option<(RequestBuilder, Value, Option<Attachment>)>) {
         if self.busy.get_untracked() {
@@ -177,15 +194,16 @@ impl Desk {
             }
             self.busy.set(false);
             match result {
-                Ok(page) => self.page.set(Some(page)),
+                Ok(page) => self.show(page),
                 Err(e) => self.error.set(e),
             }
         })
     }
 }
 #[component]
-pub(crate) fn Reviews(api: Api, course: i64, teacher: bool, active: bool) -> impl IntoView {
+pub(crate) fn Reviews(api: Api, course: Option<i64>, teacher: bool, active: bool) -> impl IntoView {
     let desk = Desk {
+        nav: expect_context::<Navigation>(),
         api: api
             .with_conflict("This review changed. Refresh Speaking and reopen it.")
             .with_validation("Check the questions, answers and selected criteria."),
@@ -197,20 +215,53 @@ pub(crate) fn Reviews(api: Api, course: i64, teacher: bool, active: bool) -> imp
         busy: RwSignal::new(false),
         error: RwSignal::new(""),
     };
-    desk.load(None, None);
+    let private = course.is_none();
+    if private {
+        desk.page.set(Some(Screen::Tools));
+    } else {
+        desk.load(None, None);
+    }
+    let home = move || desk.page.with(|p| matches!(p, Some(Screen::Tools)));
+    let listing = move || {
+        desk.page
+            .with(|p| matches!(p, None | Some(Screen::List(_))))
+    };
     view! {
-        <section class="assignments voice">
-            <div class="side-heading">
+        <section class="assignments voice" class:teacher-tools=private>
+            {private.then(||view!{
+                <div class="tools-bar">
+                    <div class="tools-trail">
+                        <span class="eyebrow" hidden=move||!home()>"Teacher workspace"</span>
+                        <button class="link-button" hidden=home disabled=move||desk.busy.get() on:click=move|_|{
+                            if drafts::can_leave(){desk.error.set("");desk.show(Screen::Tools)}
+                        }><Icon name="Back" />"Tools"</button>
+                        <button class="link-button" hidden=move||home()||listing() disabled=move||desk.busy.get()
+                            on:click=move|_|if drafts::can_leave(){desk.load(None,None)}>"Speaking Assessment"</button>
+                    </div>
+                    <span class="tools-private"><Icon name="Lock" />"Only you"</span>
+                </div>
+                <h1>{move||desk.page.with(|p|match p {
+                    Some(Screen::Tools)=>"Tools".to_owned(),
+                    Some(Screen::New(Some(n)))=>format!("Speaking Part {n} · {}",part_name(n)),
+                    Some(Screen::Review(detail))=>format!("Speaking Part {}",detail.item.part),
+                    _=>"Speaking Assessment".to_owned(),
+                })}</h1>
+                <Show when=move||!desk.error.get().is_empty() && (listing() || home())>
+                    <button class="link-button" disabled=move||desk.busy.get() on:click=move|_|desk.load(None,None)>"Retry"</button>
+                </Show>
+            })}
+            {(!private).then(||view!{<div class="side-heading">
                 <h2>{if teacher{"Speaking transcriber"}else{"Speaking reviews"}}</h2>
                 <button class="link-button" disabled=move||desk.busy.get() on:click=move|_|if drafts::can_leave(){desk.load(None,None)}>
                     {move||desk.page.with(|p|if matches!(p,None|Some(Screen::List(_))){"Refresh speaking"}else{"Back to reviews"})}
                 </button>
-            </div>
+            </div>})}
             <Show when=move||desk.busy.get()><p role="status">"Working…"</p></Show>
             <Show when=move||!desk.error.get().is_empty()><p role="alert" class="error-message">{move||desk.error.get()}</p></Show>
             {move||desk.page.get().map(|screen|match screen{
                 Screen::List(items)=>view!{<History desk=desk items=items />}.into_any(),
-                Screen::New=>view!{<Upload desk=desk />}.into_any(),
+                Screen::Tools=>view!{<Tools desk=desk />}.into_any(),
+                Screen::New(part)=>view!{<Upload desk=desk selected_part=part />}.into_any(),
                 Screen::Review(detail)=>view!{<Review desk=desk detail=*detail />}.into_any(),
             })}
         </section>
@@ -218,11 +269,64 @@ pub(crate) fn Reviews(api: Api, course: i64, teacher: bool, active: bool) -> imp
 }
 
 #[component]
+fn Tools(desk: Desk) -> impl IntoView {
+    view! {
+        <p class="subtitle">"Assess work privately without choosing a course or student."</p>
+        <div class="tools-grid">
+            <button class="card tool-option" disabled=move||desk.busy.get() on:click=move|_|desk.load(None,None)>
+                <span class="tool-icon"><Icon name="Speaking" /></span>
+                <strong>"Speaking Assessment"</strong>
+                <span>"Transcribe a recording and review each answer against the IELTS speaking criteria."</span>
+                <b>"Choose a speaking part"<Icon name="Next" /></b>
+            </button>
+            <div class="card tool-option upcoming-tool">
+                <span class="tool-icon"><Icon name="Writing" /></span>
+                <strong>"Writing Assessment"</strong>
+                <span>"Review a written response against the IELTS writing criteria."</span>
+                <b>"Coming soon"</b>
+            </div>
+        </div>
+    }
+}
+
+fn part_name(part: &str) -> &'static str {
+    match part {
+        "1" => "Interview",
+        "2" => "Long turn",
+        _ => "Discussion",
+    }
+}
+
+#[component]
+fn SpeakingParts(desk: Desk) -> impl IntoView {
+    view! {
+        <p class="subtitle">"Which part would you like to assess?"</p>
+        <div class="tools-grid speaking-parts">
+            {[("1","Interview","Interview about familiar topics"),("2","Assessments","Long turn with a cue card"),("3","Discussion","Discussion and follow-up questions")].into_iter().map(|(n,icon,description)|view!{
+                <button class="card tool-option" disabled=move||desk.busy.get() on:click=move|_|{
+                    desk.error.set("");desk.show(Screen::New(Some(n)))
+                }>
+                    <span class="tool-icon"><Icon name=icon /></span>
+                    <strong>{format!("Speaking Part {n}")}</strong>
+                    <span>{description}</span>
+                    <b>{format!("Start Part {n}")}<Icon name="Next" /></b>
+                </button>
+            }).collect_view()}
+        </div>
+        <div class="side-heading">
+            <h2>"Private review history"</h2>
+            <button class="link-button" disabled=move||desk.busy.get() on:click=move|_|desk.load(None,None)>"Refresh history"</button>
+        </div>
+    }
+}
+
+#[component]
 fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
     view! {
-        <p>{if desk.teacher{"Review recordings from class. Speaking homework stays in Assignments. Practice estimates are separate from course grades."}else{"Listen to your recordings and read feedback from your teacher."}}</p>
-        {(desk.teacher&&desk.active).then(||view!{
-            <button class="primary-button" disabled=move||desk.busy.get() on:click=move|_|{desk.error.set("");desk.page.set(Some(Screen::New))}>"New speaking review"</button>
+        {desk.course.is_none().then(||view!{<SpeakingParts desk=desk />})}
+        {desk.course.is_some().then(||view!{<p>{if desk.teacher{"Review recordings from class. Speaking homework stays in Assignments. Practice estimates are separate from course grades."}else{"Listen to your recordings and read feedback from your teacher."}}</p>})}
+        {(desk.course.is_some()&&desk.teacher&&desk.active).then(||view!{
+            <button class="primary-button" disabled=move||desk.busy.get() on:click=move|_|{desk.error.set("");desk.page.set(Some(Screen::New(None)))}>"New speaking review"</button>
         })}
         {items.is_empty().then(||view!{<p class="empty-state">"No speaking reviews yet."</p>})}
         {items.into_iter().map(|item|{
@@ -332,11 +436,11 @@ fn questions(text: &str) -> Vec<String> {
 }
 
 #[component]
-fn Upload(desk: Desk) -> impl IntoView {
+fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
     let students = RwSignal::new(Vec::<Member>::new());
     let student = RwSignal::new(None::<i64>);
     let title = RwSignal::new(String::new());
-    let part = RwSignal::new("1".to_owned());
+    let part = RwSignal::new(selected_part.unwrap_or("1").to_owned());
     let prompts = RwSignal::new(Vec::<String>::new());
     let file = Attachment::new();
     let provider = desk.provider.get_value().unwrap_or_default();
@@ -346,31 +450,36 @@ fn Upload(desk: Desk) -> impl IntoView {
     } else {
         "manual"
     });
-    spawn_local(async move {
-        let url = format!("{API_BASE_URL}/api/courses/{}/enrollments", desk.course);
-        let result = desk.api.send::<Roster>(Request::get(&url), None).await;
-        if students.is_disposed() {
-            return;
-        }
-        match result {
-            Ok(data) => students.set(
-                data.students
-                    .into_iter()
-                    .filter(|m| m.eligible && m.status == "active")
-                    .collect(),
-            ),
-            Err(e) => desk.error.set(e),
-        }
-    });
+    if let Some(course) = desk.course {
+        spawn_local(async move {
+            let url = format!("{API_BASE_URL}/api/courses/{course}/enrollments");
+            let result = desk.api.send::<Roster>(Request::get(&url), None).await;
+            if students.is_disposed() {
+                return;
+            }
+            match result {
+                Ok(data) => students.set(
+                    data.students
+                        .into_iter()
+                        .filter(|m| m.eligible && m.status == "active")
+                        .collect(),
+                ),
+                Err(e) => desk.error.set(e),
+            }
+        });
+    }
     let submit = move |e: SubmitEvent| {
         e.prevent_default();
-        let data = json!({"student_id":student.get_untracked(),"title":title.get_untracked().trim(),"part":part.get_untracked(),
+        let mut data = json!({"title":title.get_untracked().trim(),"part":part.get_untracked(),
             "questions":prompts.get_untracked(),
             "ai_mode":mode.get_untracked(),"speech_provider":provider});
+        if let Some(id) = student.get_untracked() {
+            data["student_id"] = json!(id);
+        }
         desk.load(None, Some((Request::post(&desk.url()), data, Some(file))))
     };
     let ready = move || {
-        student.get().is_some()
+        (desk.course.is_none() || student.get().is_some())
             && file.audio.with(Option::is_some)
             && !title.with(|t| t.trim().is_empty())
             && prompts.with(|v| {
@@ -381,18 +490,22 @@ fn Upload(desk: Desk) -> impl IntoView {
         <form class="account-form" on:submit=submit>
             <fieldset disabled=move||desk.busy.get()>
                 <legend>"New speaking review"</legend>
-                <label>"Student"<select required on:change=move|e|{student.set(event_target_value(&e).parse().ok());}>
+                {desk.course.is_some().then(||view!{<label>"Student"<select required on:change=move|e|{student.set(event_target_value(&e).parse().ok());}>
                     <option value="">"Choose an enrolled student"</option>
                     {move||students.with(|v|v.iter().map(|m|view!{<option value=m.student_id.to_string()>{format!("{} · {}",m.display_name,m.email)}</option>}).collect_view())}
-                </select></label>
-                <div class="voice-grid">
+                </select></label>})}
+                <div class:voice-grid=desk.course.is_some()>
                     <label>"Exercise title"<input required maxlength="200" placeholder="Exercise 5 · Fashion" on:input=move|e|title.set(event_target_value(&e)) /></label>
-                    <label>"Speaking part"<select on:change=move|e|part.set(event_target_value(&e))>
+                    {desk.course.is_some().then(||view!{<label>"Speaking part"<select on:change=move|e|part.set(event_target_value(&e))>
                         <option value="1">"Part 1 · Interview"</option><option value="2">"Part 2 · Long turn"</option>
                         <option value="3">"Part 3 · Discussion"</option><option value="mock">"Full mock"</option>
-                    </select></label>
+                    </select></label>})}
                 </div>
-                <label>"Exercise questions"<textarea required rows="4" placeholder="1. Are you interested in fashion?\n2. What kind of clothes do you usually wear?"
+                <label>{if selected_part==Some("2"){"Cue card"}else{"Exercise questions"}}<textarea required rows="4" placeholder=match selected_part {
+                    Some("2")=>"Describe an item of clothing you often wear.",
+                    Some("3")=>"How has fashion changed over the last decade?",
+                    _=>"1. Are you interested in fashion?\n2. What kind of clothes do you usually wear?"
+                }
                     on:input=move|e|prompts.set(questions(&event_target_value(&e)))></textarea>
                     <small>"One question or cue per line, up to 30. Each can have up to 2,000 characters."</small>
                 </label>
@@ -407,7 +520,7 @@ fn Upload(desk: Desk) -> impl IntoView {
                             <option value="manual">"Manual review"</option>
                         </select></label>
                         <Show when=move||mode.get()=="private">
-                            <small>{provider.preview_info()}" Saving starts processing immediately and may incur charges. The preview stays private until you return feedback."</small>
+                            <small>{provider.preview_info()}" Saving starts processing immediately and may incur charges. "{if desk.course.is_none(){"Only you can access the review."}else{"The preview stays private until you return feedback."}}</small>
                         </Show>
                         <Show when=move||mode.get()=="manual"><small>"Saving a manual review keeps the recording and questions on the platform."</small></Show>
                     </div>}.into_any()
@@ -469,7 +582,7 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
         }
     };
     view! {
-        <small class="eyebrow">{detail.item.label()}</small>
+        {desk.course.is_some().then(||view!{<small class="eyebrow">{detail.item.label()}</small>})}
         <h3>{detail.item.title.clone()}</h3>
         <speaking::Playback api=desk.api course=desk.course id=id attempt=0 node=audio />
         {if let Some(result)=detail.released{
@@ -509,7 +622,7 @@ fn Pending(desk: Desk, detail: Detail) -> impl IntoView {
     let stopped = RwSignal::new(false);
     // Keep the playback control mounted while waiting. Stop polling on navigation.
     if !failed {
-        let nav = expect_context::<Navigation>();
+        let nav = desk.nav;
         let current = detail.item.ai_status;
         spawn_local(async move {
             for _ in 0..80 {
@@ -517,11 +630,13 @@ fn Pending(desk: Desk, detail: Detail) -> impl IntoView {
                 if stopped.is_disposed() {
                     return;
                 }
-                if document().hidden()
-                    || nav.page.get_untracked() != Page::Course
-                    || nav.section.get_untracked() != "Speaking"
-                    || desk.busy.get_untracked()
-                {
+                let visible = if desk.course.is_none() {
+                    nav.page.get_untracked() == Page::Tools
+                } else {
+                    nav.page.get_untracked() == Page::Course
+                        && nav.section.get_untracked() == "Speaking"
+                };
+                if document().hidden() || !visible || desk.busy.get_untracked() {
                     continue;
                 }
                 let result = desk
@@ -582,6 +697,7 @@ fn Summary(
     questions: Vec<String>,
     result: ResultView,
     audio: Audio,
+    #[prop(optional)] private: bool,
 ) -> impl IntoView {
     view! {
         {questions.into_iter().zip(result.answers).enumerate().map(|(i,(q,a))|view!{
@@ -596,8 +712,8 @@ fn Summary(
         {ielts_feedback::Rubric::Speaking.criteria().into_iter().zip(result.criteria).filter(|(_,v)|!v.trim().is_empty()).map(|(name,v)|view!{
             <article class="voice-card"><h4>{name}</h4><p class="task-copy">{v}</p></article>
         }).collect_view()}
-        <h4>"Teacher feedback"</h4><p class="task-copy">{result.feedback}</p>
-        {result.report.map(|released|view!{<feedback::Results released=released />})}
+        {(!result.feedback.is_empty()).then(||view!{<h4>"Teacher feedback"</h4><p class="task-copy">{result.feedback}</p>})}
+        {result.report.map(|released|view!{<feedback::Results released=released private=private />})}
     }
 }
 
@@ -688,7 +804,7 @@ fn Generated(
     view! {
         <div class="transcript-editor">
             <strong>"Transcript"</strong>
-            <small>"Check the recording and keep only the student’s words. Correct each answer below."</small>
+            <small>"Check the recording and keep only the speaker’s answers. Correct each answer below."</small>
             <Show when=move||text.with(Option::is_some)>
                 <label>"Private generated draft"<textarea node_ref=area readonly rows="6" prop:value=move||text.get().unwrap_or_default()></textarea></label>
                 <small>"Select an answer in the draft and copy it to a question. The original draft stays private."</small>
@@ -715,6 +831,7 @@ fn Generated(
 
 #[component]
 fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
+    let private = desk.course.is_none();
     let id = detail.item.id;
     let count = detail.questions.len();
     let assisted = detail.item.ai_status.as_deref() == Some("ready");
@@ -764,13 +881,17 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
             && !checking.get()
             && !pending_words.get()
             && !desk.busy.get()
-            && editor.ready()
-            && (!assisted || reviewed.get())
-            && !message.with(|s| s.trim().is_empty())
+            && (if private {
+                editor.marking.with(|m| m.complete())
+            } else {
+                editor.ready()
+            })
+            && (private || !assisted || reviewed.get())
+            && (private || !message.with(|s| s.trim().is_empty()))
             && (!share.get() || answers.with(|v| v.iter().any(|a| !a.transcript.trim().is_empty())))
     };
     let release = move |_| {
-        if !ready() || !preview.get_untracked() {
+        if private || !ready() || !preview.get_untracked() {
             return;
         }
         if window().confirm_with_message("Return this feedback and recording to the student? This is final. Unshared drafts will be discarded.").unwrap_or(false){
@@ -781,7 +902,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
     let prompts = StoredValue::new(detail.questions.clone());
     let summary = move || {
         let mut rows = answers.get();
-        if !share.get() {
+        if !private && !share.get() {
             for a in &mut rows {
                 a.transcript.clear();
             }
@@ -795,7 +916,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
             answers: rows,
             feedback: message.get(),
             criteria: criteria.get(),
-            assisted,
+            assisted: assisted && !private,
             report,
         }
     };
@@ -848,7 +969,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
                 </div>
             })}
             {(assisted&&provider==SpeechProvider::Groq).then(||view!{
-                <p>"The first draft uses the transcript. A pronunciation check can update feedback on pacing and pronunciation. Listen before sharing."</p>
+                <p>"The first draft uses the transcript. A pronunciation check can update feedback on pacing and pronunciation. Listen to verify the suggestions."</p>
                 <details><summary>"Original Whisper transcript"</summary><p class="task-copy">{detail.generated.clone().unwrap_or_default()}</p></details>
             })}
             {(legacy || (detail.cancelled && detail.generated.is_some())).then(||view!{<Generated provider=provider desk=desk id=id allowed=legacy&&detail.item.allowed requested=legacy initial=detail.generated answers=answers share=share editor=editor />})}
@@ -868,7 +989,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
                             <button class="link-button" disabled=move||audio.get().is_none()||seconds().is_none()
                                 on:click=move|_|if let Some(s)=seconds(){play_at(audio,s)}>"Play answer"</button>
                         </div>
-                        <label>"Student transcript"<textarea rows="4" maxlength="50000"
+                        <label>{if private{"Transcript"}else{"Student transcript"}}<textarea rows="4" maxlength="50000"
                             prop:value=move||answers.with(|a|a[i].transcript.clone())
                             on:input=move|e|{invalidate();answers.update(|a|a[i].transcript=event_target_value(&e))}></textarea></label>
                         <label>"Feedback on this answer"<textarea rows="2" maxlength="2000"
@@ -885,30 +1006,38 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
                     {refinement.actions(i,name)}
                 }).collect_view()}
             </article>
-            <label>"Overall feedback (required)"<textarea rows="4" maxlength="5000" prop:value=move||message.get()
+            <label>{if private{"Overall feedback and practice goal"}else{"Overall feedback (required)"}}<textarea rows="4" maxlength="5000" prop:value=move||message.get()
                 on:input=move|e|{invalidate();message.set(event_target_value(&e))}></textarea></label>
             <small>"Listen before scoring pronunciation and fluency. Leave Speaking unchecked for short samples or insufficient evidence."</small>
-            <feedback::Rubrics editor=editor writing=false speaking=true />
-            {assisted.then(||view!{
+            <feedback::Rubrics editor=editor writing=false speaking=true private=private />
+            {(assisted && !private).then(||view!{
                 <label class="toggle"><input type="checkbox" prop:checked=move||reviewed.get() on:change=move|e|reviewed.set(event_target_checked(&e)) />
                     "I checked the transcript and feedback against the recording."</label>
             })}
-            <label class="toggle"><input type="checkbox" prop:checked=move||share.get()
+            {(!private).then(||view!{<label class="toggle"><input type="checkbox" prop:checked=move||share.get()
                 disabled=move||answers.with(|a|a.iter().all(|v|v.transcript.trim().is_empty()))
                 on:change=move|e|share.set(event_target_checked(&e)) />"I reviewed the transcripts and want to share them."</label>
-            <small>"Only the selected student will receive this recording, the exercise, timestamps and feedback. Sharing transcripts and estimates is optional."</small>
+            <small>"Only the selected student will receive this recording, the exercise, timestamps and feedback. Sharing transcripts and estimates is optional."</small>})}
             <Show when=move||pending_words.get()>
                 <small>"Save or discard your word choices in Pronunciation before previewing feedback."</small>
             </Show>
-            <button type="button" class="primary-button" disabled=move||!ready() on:click=move|_|preview.set(true)>"Preview feedback"</button>
+            <button type="button" class="primary-button" disabled=move||!ready() on:click=move|_|{
+                preview.set(true);
+                if private { desk.nav.go(Page::Tools); }
+            }>{if private{"View saved review"}else{"Preview feedback"}}</button>
+            {private.then(||view!{<button type="button" class="secondary-button" disabled=move||!draft.ready()||checking.get()||pending_words.get()||desk.busy.get() on:click=move|_|desk.load(None,None)>"Assess another recording"</button>})}
         </fieldset>
         <Show when=move||preview.get()>
             <div class="voice-card">
-                <h3>"Student preview"</h3>
-                <Summary provider=provider questions=prompts.get_value() result=summary() audio=audio />
+                <h3>{if private{"Private review"}else{"Student preview"}}</h3>
+                <Summary provider=provider questions=prompts.get_value() result=summary() audio=audio private=private />
                 <div class="course-actions">
                     <button class="secondary-button" disabled=move||desk.busy.get() on:click=move|_|preview.set(false)>"Edit review"</button>
-                    <button class="primary-button" disabled=move||!ready() on:click=release>"Return feedback"</button>
+                    {if private {
+                        view!{<button class="primary-button" disabled=move||!ready() on:click=move|_|desk.load(None,None)>"Assess another recording"</button>}.into_any()
+                    } else {
+                        view!{<button class="primary-button" disabled=move||!ready() on:click=release>"Return feedback"</button>}.into_any()
+                    }}
                 </div>
             </div>
         </Show>
