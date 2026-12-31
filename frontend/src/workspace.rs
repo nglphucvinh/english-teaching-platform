@@ -128,7 +128,7 @@ impl Navigation {
 
 #[component]
 fn LeaveCheck(nav: Navigation) -> impl IntoView {
-    // A result may arrive while the teacher is deciding. Stay to show it.
+    // The server can confirm the check while the teacher is deciding.
     Effect::new(move |_| {
         if nav
             .pending_leave
@@ -142,7 +142,7 @@ fn LeaveCheck(nav: Navigation) -> impl IntoView {
             aria-labelledby="leave-check-title" aria-describedby="leave-check-help"
             on:cancel=move |_: web_sys::Event|nav.close_prompt(false)>
             <h2 id="leave-check-title">"Leave this review?"</h2>
-            <p id="leave-check-help">"The pronunciation check is still running. If you leave now, the result may not be saved. This check may still count toward your Azure usage."</p>
+            <p id="leave-check-help">"The server hasn’t confirmed your pronunciation check yet. Wait for confirmation so you can return to the result later."</p>
             <div class="course-actions">
                 <button type="button" class="primary-button" autofocus
                     on:click=move |_|nav.close_prompt(false)>"Stay on this page"</button>

@@ -274,6 +274,8 @@ impl Provider {
 #[serde(deny_unknown_fields)]
 pub(super) struct Check {
     #[serde(default)]
+    background: bool,
+    #[serde(default)]
     retry_feedback: bool,
     #[serde(default)]
     defer_feedback: bool,
@@ -428,12 +430,57 @@ async fn reserve(
       })
 }
 
+#[derive(Deserialize)]
+pub(super) struct JobQuery {
+    job: i64,
+}
+
+// Polling is strictly read-only. In particular a cache miss here can never
+// start another Azure check or regenerate feedback.
+pub(super) async fn status(
+    Extension(user): Extension<AuthenticatedUser>,
+    State(state): State<AppState>,
+    Path(ItemPath { course, id }): Path<ItemPath>,
+    axum::extract::Query(query): axum::extract::Query<JobQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    require_role(&user, "teacher")?;
+    let review = Review {
+        course,
+        id,
+        user: &user,
+    };
+    let mut tx = access(&state.database, &user, course, true, false).await?;
+    let clip = review.authorized(&mut tx, None).await?;
+    let data = sqlx::query_scalar(
+        "SELECT jsonb_build_object('state',j.state,'error_status',j.error_status,
+           'result',CASE WHEN j.state='ready' THEN jsonb_build_object(
+               'cached',false,'revision',p.revision,'excluded',p.excluded,
+               'evidence',p.evidence,'suggestion',p.suggestion,
+               'fluency_suggestion',p.fluency_suggestion,'feedback_issue',j.feedback_issue) END)
+         FROM pronunciation_job_status j LEFT JOIN pronunciation_results p USING(file_id,start_ms,end_ms)
+         WHERE j.file_id=$1 AND j.id=$2 AND j.enrollment=$3"
+    ).bind(id).bind(query.job).bind(clip.enrollment)
+     .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(CONFLICT)?;
+    Ok(Json(data))
+}
+
+// The review row is locked by authorized() before testing/replacing its job.
+async fn active_job(tx: &mut sqlx::PgConnection, id: i64) -> Result<Option<i64>, StatusCode> {
+    sqlx::query_scalar(
+        "SELECT id FROM pronunciation_job_status WHERE file_id=$1 AND state='working'",
+    )
+    .bind(id)
+    .fetch_optional(tx)
+    .await
+    .map_err(database_error)
+}
+
 pub(super) async fn assess(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
     Path(ItemPath { course, id }): Path<ItemPath>,
     Json(input): Json<Check>,
-) -> Result<Json<Value>, StatusCode> {
+) -> Result<(StatusCode, Json<Value>), StatusCode> {
     require_role(&user, "teacher")?;
     if input.attempts < 0
         || input.start_ms < 0
@@ -450,6 +497,9 @@ pub(super) async fn assess(
     };
     let mut tx = access(&state.database, &user, course, true, false).await?;
     let clip = review.authorized(&mut tx, Some(input.attempts)).await?;
+    if active_job(&mut tx, id).await?.is_some() {
+        return Err(CONFLICT);
+    }
     let saved: Option<Assessment> = sqlx::query_as(
         "SELECT evidence,revision,excluded,suggestion,fluency_suggestion,feedback_rejections FROM pronunciation_results
          WHERE file_id=$1 AND start_ms=$2 AND end_ms=$3",
@@ -504,76 +554,215 @@ pub(super) async fn assess(
                 result.feedback_rejections = Default::default();
             }
         }
-        tx.commit().await.map_err(database_error)?;
         let generate = input.retry_feedback || input.selection.is_some();
-        return review.respond(&state, &input, result, true, generate).await;
+        if generate {
+            // Previous coaching diagnostics no longer describe the requested update.
+            sqlx::query(
+                "UPDATE pronunciation_jobs SET feedback_issue=NULL
+                WHERE file_id=$1 AND start_ms=$2 AND end_ms=$3 AND feedback_issue IS NOT NULL",
+            )
+            .bind(id)
+            .bind(input.start_ms)
+            .bind(input.end_ms)
+            .execute(&mut *tx)
+            .await
+            .map_err(database_error)?;
+        }
+        tx.commit().await.map_err(database_error)?;
+        return Ok((
+            StatusCode::OK,
+            review
+                .respond(&state, &input, result, true, generate)
+                .await?,
+        ));
     } else if input.retry_feedback || input.selection.is_some() {
         // A feedback change must never send audio, even on a cache miss.
         return Err(CONFLICT);
     }
-    tx.commit().await.map_err(database_error)?;
     let provider = state.pronunciation.as_ref().ok_or_else(|| {
         tracing::warn!(code = "not_configured", "pronunciation unavailable");
         UNAVAILABLE
     })?;
-    let slot = provider.slot.try_acquire().map_err(|_| {
+    let slot = provider.slot.clone().try_acquire_owned().map_err(|_| {
         tracing::warn!(code = "busy", "pronunciation capacity reached");
         StatusCode::TOO_MANY_REQUESTS
     })?;
-    let bytes = state
-        .materials
-        .recording(clip.object_key.clone(), clip.size_bytes)
-        .await?;
-    let pcm = provider
-        .decode(&clip, &input, bytes)
+    if input.background {
+        let job: i64 = sqlx::query_scalar(
+            "INSERT INTO pronunciation_jobs(file_id,enrollment,start_ms,end_ms)
+             VALUES($1,$2,$3,$4)
+             ON CONFLICT(file_id) DO UPDATE SET id=DEFAULT,enrollment=excluded.enrollment,
+                 start_ms=excluded.start_ms,end_ms=excluded.end_ms,assessment_saved=false,
+                 started_at=clock_timestamp(),finished_at=NULL,error_status=NULL,feedback_issue=NULL
+             RETURNING id",
+        )
+        .bind(id)
+        .bind(clip.enrollment)
+        .bind(input.start_ms)
+        .bind(input.end_ms)
+        .fetch_one(&mut *tx)
         .await
-        .inspect_err(|status| {
-            if status.is_server_error() {
-                tracing::error!(http_status = status.as_u16(), "audio decoding failed");
+        .map_err(database_error)?;
+        tx.commit().await.map_err(database_error)?;
+        // The task owns its permit and inputs. Disconnecting the HTTP client
+        // after acceptance cannot cancel the work or its database writes.
+        tokio::spawn(async move {
+            let review = Review {
+                course,
+                id,
+                user: &user,
+            };
+            let outcome = timeout(
+                Duration::from_secs(405),
+                review.run(&state, &input, clip, slot, Some(job)),
+            )
+            .await
+            .unwrap_or(Err(FAILED));
+            let (error, issue) = match outcome {
+                Ok(Json(data)) => (None, data.get("feedback_issue").cloned()),
+                Err(status) => {
+                    tracing::warn!(
+                        http_status = status.as_u16(),
+                        "background pronunciation check failed"
+                    );
+                    (Some(i32::from(status.as_u16())), None)
+                }
+            };
+            // Release, deletion and a newer job invalidate late completions.
+            if sqlx::query(
+                "UPDATE pronunciation_jobs SET finished_at=clock_timestamp(),
+                error_status=$2,feedback_issue=$3 WHERE id=$1",
+            )
+            .bind(job)
+            .bind(error)
+            .bind(issue)
+            .execute(&state.database)
+            .await
+            .is_err()
+            {
+                tracing::error!("failed to finish background pronunciation check");
             }
-        })?;
-    let mut tx = access(&state.database, &user, course, true, false).await?;
-    if review
-        .authorized(&mut tx, Some(input.attempts))
-        .await?
-        .enrollment
-        != clip.enrollment
-    {
-        return Err(CONFLICT);
+        });
+        return Ok((StatusCode::ACCEPTED, Json(json!({"job":job}))));
     }
-    let lease = reserve(
-        &mut tx,
-        (input.end_ms - input.start_ms + 999) / 1000,
-        provider.budget,
-    )
-    .await?;
-    sqlx::query(
-        "UPDATE speaking_reviews SET az_tries=az_tries+1,
-        az_start_ms=$2,az_end_ms=$3,az_enrollment=$4 WHERE file_id=$1",
-    )
-    .bind(id)
-    .bind(input.start_ms)
-    .bind(input.end_ms)
-    .bind(clip.enrollment)
-    .execute(&mut *tx)
-    .await
-    .map_err(database_error)?;
     tx.commit().await.map_err(database_error)?;
-    let call = diagnostics::ProviderCall::new("pronunciation", "Azure");
-    let result = timeout(Duration::from_secs(240), provider.recognize(pcm)).await;
-    // Keep the shared lease until the cache entry is committed. Release the
-    // lease on failures too, including malformed worker responses.
-    let saved: Result<Assessment, StatusCode> = async {
-        let mut evidence = result.unwrap_or(Err("timeout")).map_err(|code| {
-            let status = call.failed(code);
-            if code == "worker_unavailable" { UNAVAILABLE } else { status }
-        })?;
-        evidence.validate(&input).map_err(|_| call.failed("invalid_response"))?;
-        call.success();
+    Ok((
+        StatusCode::OK,
+        review.run(&state, &input, clip, slot, None).await?,
+    ))
+}
+
+impl Review<'_> {
+    async fn run(
+        &self,
+        state: &AppState,
+        input: &Check,
+        clip: Clip,
+        slot: tokio::sync::OwnedSemaphorePermit,
+        job: Option<i64>,
+    ) -> Result<Json<Value>, StatusCode> {
+        let provider = state.pronunciation.as_ref().ok_or(UNAVAILABLE)?;
+        let id = self.id;
+        let bytes = state
+            .materials
+            .recording(clip.object_key.clone(), clip.size_bytes)
+            .await?;
+        let pcm = provider
+            .decode(&clip, input, bytes)
+            .await
+            .inspect_err(|status| {
+                if status.is_server_error() {
+                    tracing::error!(http_status = status.as_u16(), "audio decoding failed");
+                }
+            })?;
+        let mut tx = access(&state.database, self.user, self.course, true, false).await?;
+        if self
+            .authorized(&mut tx, Some(input.attempts))
+            .await?
+            .enrollment
+            != clip.enrollment
+        {
+            return Err(CONFLICT);
+        }
+        if active_job(&mut tx, id).await? != job {
+            return Err(CONFLICT);
+        }
+        let lease = reserve(
+            &mut tx,
+            (input.end_ms - input.start_ms + 999) / 1000,
+            provider.budget,
+        )
+        .await?;
+        if job.is_none() {
+            sqlx::query("DELETE FROM pronunciation_jobs WHERE file_id=$1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(database_error)?;
+        }
+        sqlx::query(
+            "UPDATE speaking_reviews SET az_tries=az_tries+1,
+        az_start_ms=$2,az_end_ms=$3,az_enrollment=$4 WHERE file_id=$1",
+        )
+        .bind(id)
+        .bind(input.start_ms)
+        .bind(input.end_ms)
+        .bind(clip.enrollment)
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        tx.commit().await.map_err(database_error)?;
+        let call = diagnostics::ProviderCall::new("pronunciation", "Azure");
+        let result = timeout(Duration::from_secs(240), provider.recognize(pcm)).await;
+        // Keep the shared lease until the cache entry is committed. Release the
+        // lease on failures too, including malformed worker responses.
+        let saved = async {
+            let mut evidence = result.unwrap_or(Err("timeout")).map_err(|code| {
+                let status = call.failed(code);
+                if code == "worker_unavailable" {
+                    UNAVAILABLE
+                } else {
+                    status
+                }
+            })?;
+            evidence
+                .validate(input)
+                .map_err(|_| call.failed("invalid_response"))?;
+            call.success();
+            self.save_assessment(state, input, job, evidence).await
+        }
+        .await;
+        sqlx::query("UPDATE pronunciation_budget SET busy_until=NULL WHERE lease=$1")
+            .bind(lease)
+            .execute(&state.database)
+            .await
+            .map_err(database_error)?;
+        drop(slot);
+        self.respond(
+            state,
+            input,
+            saved?,
+            false,
+            input.refresh_revision.is_none(),
+        )
+        .await
+    }
+
+    async fn save_assessment(
+        &self,
+        state: &AppState,
+        input: &Check,
+        job: Option<i64>,
+        evidence: Evidence,
+    ) -> Result<Assessment, StatusCode> {
+        let id = self.id;
         // Save the Azure result before contacting Groq so feedback failures never
         // require resending audio. A release invalidates all in-flight writes.
-        let mut tx = access(&state.database, &user, course, true, false).await?;
-        review.authorized(&mut tx, Some(input.attempts + 1)).await?;
+        let mut tx = access(&state.database, self.user, self.course, true, false).await?;
+        self.authorized(&mut tx, Some(input.attempts + 1)).await?;
+        if active_job(&mut tx, id).await? != job {
+            return Err(CONFLICT);
+        }
         let revision: i32 = sqlx::query_scalar(
             "INSERT INTO pronunciation_results(file_id,start_ms,end_ms,evidence) VALUES ($1,$2,$3,$4)
              ON CONFLICT (file_id,start_ms,end_ms) DO UPDATE SET evidence=excluded.evidence,
@@ -587,25 +776,25 @@ pub(super) async fn assess(
         .bind(sqlx::types::Json(&evidence))
         .bind(input.refresh_revision)
         .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(CONFLICT)?;
+        if let Some(job) = job {
+            // Publish the evidence and its job marker atomically. An older
+            // result for the same interval cannot mask an interrupted recheck.
+            sqlx::query("UPDATE pronunciation_jobs SET assessment_saved=true WHERE id=$1")
+                .bind(job)
+                .execute(&mut *tx)
+                .await
+                .map_err(database_error)?;
+        }
         tx.commit().await.map_err(database_error)?;
-        Ok(Assessment { evidence, revision, excluded: vec![], suggestion: None, fluency_suggestion: None, feedback_rejections: Default::default() })
+        Ok(Assessment {
+            evidence,
+            revision,
+            excluded: vec![],
+            suggestion: None,
+            fluency_suggestion: None,
+            feedback_rejections: Default::default(),
+        })
     }
-    .await;
-    sqlx::query("UPDATE pronunciation_budget SET busy_until=NULL WHERE lease=$1")
-        .bind(lease)
-        .execute(&state.database)
-        .await
-        .map_err(database_error)?;
-    drop(slot);
-    review
-        .respond(
-            &state,
-            &input,
-            saved?,
-            false,
-            input.refresh_revision.is_none(),
-        )
-        .await
 }
 
 #[cfg(test)]

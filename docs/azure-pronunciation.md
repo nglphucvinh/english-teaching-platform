@@ -7,10 +7,11 @@
 1. For a [private assessment](speaking-transcriber.md#private-assessments-in-tools), open **Tools → Speaking Assessment** and choose a part or reopen a review. For a [course review](speaking-transcriber.md#current-teacher-workflow), open the transcriber and choose an existing draft or **New speaking review**. For a new AI draft, choose **Save private preview**. Groq transcribes and drafts feedback. OpenAI stays selectable. Azure never runs automatically.
 2. Choose **Load recording** and expand **Pronunciation · Private listening checks**. Listen first to exclude other speakers. For a learner-only recording of 1–180 seconds, choose **Use whole recording**. This sets both times without seeking or sending audio. For longer recordings or individual answers, enter the start and end in seconds or choose **Use current time** under each field. **Play selection** previews the clip.
 3. To delay Groq coaching, tick **Review words before sending examples to Groq**. Choose **Check with Azure**. The platform agreement covers processing. This action sends only the selected audio, with no student request or confirmation dialog. Tools reviews stay private to the teacher. In a new course review, the learner receives the recording and questions only when the teacher returns feedback. Click a suggested word to replay it in context. Listen before writing any comment.
-4. Keep the review open during an Azure check or recheck. The timer shows elapsed time. You can listen and edit feedback while you wait. If you scroll away or collapse the panel, select the compact **Checking pronunciation** indicator to return to the check.
-5. If a check fails, read the red alert below the check buttons. A collapsed panel shows **Error** until you reopen it to read the details. Your selection stays in place. You can change the clip, retry the check or choose **Check pauses with Praat** when available.
+4. Wait for **You can leave now** before navigating away or closing the tab. The server finishes the assessment even with the browser closed. If you stay, the timer and compact **Checking pronunciation** indicator track progress.
+5. Check the original review in Tools or the course speaking list. Reopening while the check is running resumes the timer. When the assessment is ready, expand **Pronunciation** and choose **View saved assessment**. You only need to load the recording again for playback or a new clip. Returned suggestions leave your draft intact.
+6. If a check fails, read the red alert below the check buttons. A collapsed panel shows **Error** until you reopen it to read the details. Your selection stays in place. You can change the clip, retry the check or choose **Check pauses with Praat** when available.
 
-If you try to navigate away during a check, choose **Stay on this page** to keep the review open. **Leave anyway** proceeds even though the result might not be saved and the check may count toward Azure usage. The browser may also warn you before reloading or closing the tab. If you left early, look under **Saved clips** before starting another check.
+The leave warning applies while the server is confirming the request. If you leave before confirmation, reopen the review and check its status and **Saved clips** before trying again. An accepted request may already count toward Azure usage. Normal draft saving and unsaved edit warnings still apply. Returning course feedback or deleting the review clears private results and ends access to any pending check.
 
 Praat is also available when Azure is disabled or its quota is exhausted. It runs in a browser worker using the same [pause detector](../tools/pronunciation/static/src/analysis.js) as Pause Lab. It loads about 25 MB on first use, decodes recordings up to 20 minutes locally and marks internal quiet intervals of at least 0.25 seconds. Unsupported codecs, silence or worker failures leave playback and editing available. No classroom recording goes to Hugging Face or Docker.
 
@@ -62,7 +63,7 @@ In [API logs](../deploy/render.md#backend-log-levels), an automatic retry starts
 
 ## Automatic IELTS feedback refinement
 
-**Automatic refinement requires a successful Azure check.** Leave the review-first option unchecked for the [automatic workflow introduced in PR #74](../deploy/render.md#staging-results-for-pr-74). Open a private Groq preview, load the recording, select the learner’s answer and choose **Check with Azure**. Keep the editor open until the check finishes. Review the status message and scroll to **IELTS Speaking feedback**.
+**Automatic refinement requires a successful Azure check.** Leave the review-first option unchecked for the [automatic workflow introduced in PR #74](../deploy/render.md#staging-results-for-pr-74). Open a private Groq preview, load the recording, select the learner’s answer and choose **Check with Azure**. Keep the editor open for automatic updates to untouched comments. If you leave and return, you can review each saved suggestion before applying it. Review the status message and scroll to **IELTS Speaking feedback**.
 
 | Criterion | What changes in an untouched Groq draft |
 | --- | --- |
@@ -150,11 +151,16 @@ In a separate terminal run `cd frontend && trunk serve`. Stop the API to end the
 
 ## API and privacy
 
-For [Teacher Tools](speaking-transcriber.md#private-assessments-in-tools), use `POST /api/tools/transcriber/{id}/pronunciation` with the same request and response as the course endpoint below. Read `pronunciation.attempts` from the teacher review. Send the selected times in milliseconds and the current attempt count.
+For [Teacher Tools](speaking-transcriber.md#private-assessments-in-tools), use `/api/tools/transcriber/{id}/pronunciation` with the same request and response as the course endpoint below. Read `pronunciation.attempts` from the teacher review. Send the selected times in milliseconds and the current attempt count.
 
 | Action | Method and path | JSON body | Success |
 | --- | --- | --- | --- |
-| Teacher checks the clip | `POST /api/courses/{course}/transcriber/{id}/pronunciation` | `{"start_ms":1200,"end_ms":181200,"attempts":0}` | HTTP 200 with `cached`, `evidence`, `revision`, `excluded` and optional `suggestion` and `fluency_suggestion` |
+| Start a check | `POST /api/courses/{course}/transcriber/{id}/pronunciation` | `{"start_ms":1200,"end_ms":181200,"attempts":0,"background":true}` | HTTP 202 with `{"job":42}` for new work. Cached assessments return HTTP 200 immediately. |
+| Read progress or results | `GET /api/courses/{course}/transcriber/{id}/pronunciation?job=42` | None | HTTP 200 with `state` (`working`, `ready` or `failed`), optional `error_status` and the saved `result` when ready. |
+
+The teacher list includes `pronunciation_state`. The detail response includes the latest `pronunciation.job` with its ID, interval, elapsed seconds, state and error status. Reading progress never starts another check. Requests without `background` retain the synchronous HTTP 200 response with `cached`, `evidence`, `revision`, `excluded` and optional coaching. After HTTP 202, failures such as 422 and 429 appear in `error_status`.
+
+[Migration 0037](../backend/migrations/0037_pronunciation_jobs.sql) keeps the latest job per review. Each accepted check runs in the API process with a 405-second deadline. If the process stops, the job expires after seven minutes from acceptance. Saved Azure evidence remains available even if coaching was interrupted. Otherwise the teacher can retry explicitly. No worker automatically resends audio after a restart.
 
 - [Axum](../backend/src/pronunciation.rs) checks the clip length, active teacher, ownership, attempt count and unreleased review. Course reviews also require an active student and enrollment. It rechecks access before dispatch and before returning cues. Release clears the interval and invalidates late responses.
 - FFmpeg reads a temporary file and extracts [16 kHz mono signed 16-bit PCM](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-use-audio-input-streams) from WAV, MP3, M4A or WebM. If the decoded audio falls short of the selected interval by up to 50 ms, the API appends silence to preserve the requested duration. Only that PCM goes to the [Python worker](../backend/src/azure_speech.py). It uses [continuous recognition](https://learn.microsoft.com/en-us/python/api/azure-cognitiveservices-speech/azure.cognitiveservices.speech.speechrecognizer?view=azure-python) for unscripted `en-US` with phoneme detail and prosody disabled.

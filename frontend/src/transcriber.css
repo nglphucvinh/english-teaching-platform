@@ -32,6 +32,12 @@
 .voice .voice-mode select { max-width:100%; min-width:0; }
 .voice .pronunciation { background:var(--action-faint); }
 .voice .pronunciation summary { font-weight:700; cursor:pointer; color:var(--brand); }
+.check-state {
+    display:inline-block; justify-self:start; padding:2px 8px; border-radius:6px;
+    background:var(--action-faint); color:var(--action); font-size:.875rem; font-weight:600;
+}
+.pronunciation[open] .check-state, .check-state:empty { display:none; }
+.check-state.failed { background:#fee2e2; color:#991b1b; }
 .pronunciation[open] .check-error-flag, .check-error-flag:empty { display:none; }
 .check-error-flag {
     margin-left:8px; padding:2px 8px; border-radius:6px;

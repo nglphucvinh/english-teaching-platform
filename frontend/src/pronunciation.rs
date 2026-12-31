@@ -19,12 +19,71 @@ extern "C" {
 #[derive(Clone, Default, Deserialize)]
 pub(super) struct CheckStatus {
     enabled: bool,
+    job: Option<Job>,
     start_ms: Option<i32>,
     end_ms: Option<i32>,
     stale: bool,
     attempts: Option<i32>,
     groq: bool,
     saved: Option<Vec<[i32; 2]>>,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum JobState {
+    Working,
+    Ready,
+    Failed,
+}
+
+impl JobState {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Working => "Checking pronunciation…",
+            Self::Ready => "Pronunciation assessment ready",
+            Self::Failed => "Pronunciation check failed",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+struct Job {
+    id: i64,
+    state: JobState,
+    start_ms: i32,
+    end_ms: i32,
+    elapsed: u32,
+    error_status: Option<u16>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Submission {
+    Accepted { job: i64 },
+    Complete(Box<Findings>),
+}
+
+#[derive(Deserialize)]
+struct Poll {
+    state: JobState,
+    error_status: Option<u16>,
+    result: Option<Findings>,
+}
+
+const INVALID_CLIP: &str = "Could not read speech from this clip. Check that it plays, then try an earlier end time or a different section.";
+const LIMIT: &str = "The service is busy or its usage limit was reached. Try again later or check pauses with Praat.";
+const FAILED: &str = "The Azure check couldn’t finish. Try again later or use Praat to check pauses in this browser.";
+const STATUS_UNKNOWN: &str =
+    "Reopen the review to check progress before starting another assessment.";
+
+fn failure(status: Option<u16>) -> &'static str {
+    match status {
+        Some(422) => INVALID_CLIP,
+        Some(429) => LIMIT,
+        Some(409) => "The review changed. Reopen it to see the latest results.",
+        None => "The check was interrupted. Check saved clips before trying again.",
+        _ => FAILED,
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -149,6 +208,7 @@ fn play(audio: Audio, start: i32, end: i32) {
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
     Check,
+    Resume(i64),
     Update,
     Refresh,
 }
@@ -184,6 +244,7 @@ struct PanelState {
     refinement: refinement::Controls,
     busy: RwSignal<bool>,
     assessing: RwSignal<bool>,
+    submitting: RwSignal<bool>,
     azure_failed: RwSignal<bool>,
     note: RwSignal<Notice>,
     updating: RwSignal<bool>,
@@ -243,6 +304,7 @@ impl PanelState {
         if self.busy.is_disposed() {
             return;
         }
+        self.submitting.set(false);
         self.assessing.set(false);
         self.busy.set(false);
         let (notice, cues) = match result {
@@ -253,15 +315,33 @@ impl PanelState {
         self.cues.set(cues);
     }
 
+    async fn poll(self, api: Api, url: &str, job: i64) -> Result<Findings, &'static str> {
+        let path = format!("{url}/pronunciation?job={job}");
+        let mut failures = 0;
+        loop {
+            if self.busy.is_disposed() {
+                return Err(STATUS_UNKNOWN);
+            }
+            match api.send::<Poll>(Request::get(&path), None).await {
+                Ok(poll) => match poll.state {
+                    JobState::Ready => return poll.result.ok_or(STATUS_UNKNOWN),
+                    JobState::Failed => return Err(failure(poll.error_status)),
+                    JobState::Working => failures = 0,
+                },
+                Err(accounts::DISCONNECTED | accounts::BUSY) if failures < 3 => failures += 1,
+                Err(_) => return Err(STATUS_UNKNOWN),
+            }
+            gloo_timers::future::TimeoutFuture::new(2000).await;
+        }
+    }
+
     fn azure(self, desk: Desk, id: i64, start_ms: i32, end_ms: i32, action: Action) {
         if self.busy.get_untracked() {
             return;
         }
         let current = self.status.get_untracked();
         let url = format!("{}/{id}", desk.url());
-        let api = desk.api.with_validation(
-            "Could not read speech from this clip. Check that it plays, then try an earlier end time or a different section.",
-        );
+        let api = desk.api.with_validation(INVALID_CLIP);
         let update = action == Action::Update;
         let refresh = action == Action::Refresh;
         let reopening = action == Action::Check
@@ -290,6 +370,7 @@ impl PanelState {
             self.start("Opening saved assessment…");
         } else {
             self.start("");
+            self.submitting.set(!matches!(action, Action::Resume(_)));
             self.assessing.set(true);
         }
         let selection_changed = self.pending.get_untracked();
@@ -297,17 +378,45 @@ impl PanelState {
         let selection =
             update.then(|| json!({"revision":revision,"excluded":self.excluded.get_untracked()}));
         spawn_local(async move {
-            let body = json!({
-                "attempts": current.attempts,
-                "selection":selection,
-                "refresh_revision":refresh.then_some(revision),
-                "defer_feedback":defer,
-                "start_ms": start_ms,
-                "end_ms": end_ms
-            });
-            let response = api
-                .send::<Findings>(Request::post(&format!("{url}/pronunciation")), Some(body))
-                .await;
+            let existing = match action {
+                Action::Resume(job) => Some(job),
+                _ if reopening => current
+                    .job
+                    .filter(|j| {
+                        j.state == JobState::Ready && (j.start_ms, j.end_ms) == (start_ms, end_ms)
+                    })
+                    .map(|j| j.id),
+                _ => None,
+            };
+            let submission = if let Some(job) = existing {
+                Ok(Submission::Accepted { job })
+            } else {
+                let body = json!({
+                    "attempts": current.attempts,
+                    "selection":selection,
+                    "refresh_revision":refresh.then_some(revision),
+                    "defer_feedback":defer,
+                    "background": !update && !reopening,
+                    "start_ms": start_ms,
+                    "end_ms": end_ms
+                });
+                api.send::<Submission>(Request::post(&format!("{url}/pronunciation")), Some(body))
+                    .await
+            };
+            if self.busy.is_disposed() {
+                return;
+            }
+            let mut polled = None;
+            let response = match submission {
+                Ok(Submission::Complete(data)) => Ok(*data),
+                Ok(Submission::Accepted { job }) => {
+                    // Only the short handoff needs a navigation guard.
+                    self.submitting.set(false);
+                    polled = Some(job);
+                    self.poll(api, &url, job).await
+                }
+                Err(message) => Err(message),
+            };
             if self.busy.is_disposed() {
                 return;
             }
@@ -331,8 +440,9 @@ impl PanelState {
             let latest = detail.pronunciation;
             let groq = latest.groq;
             let stale = latest.stale;
+            let replaced = polled.is_some_and(|id| latest.job.is_none_or(|job| job.id != id));
             self.status.set(latest);
-            if detail.released.is_some() || stale {
+            if detail.released.is_some() || stale || replaced {
                 self.pending.set(false);
                 self.evidence.set(None);
                 self.finish(
@@ -349,7 +459,10 @@ impl PanelState {
                 "Pronunciation check failed"
             };
             self.finish(failure_title, match response {
-                Ok(data) => {
+                Ok(mut data) => {
+                    // A returning teacher gets suggestions, never an unsolicited
+                    // overwrite of a restored or still-loading draft.
+                    if existing.is_some() { data.cached = true; }
                     self.revision.set_value(data.revision);
                     self.original.set_value(data.excluded.clone());
                     self.excluded.set(data.excluded);
@@ -409,12 +522,8 @@ impl PanelState {
                 Err(_) if update => {
                     Err("Try again, or discard changes and reopen the saved assessment.")
                 }
-                Err(accounts::USAGE_LIMIT) if !reopening => Err(
-                    "The service is busy or its usage limit was reached. Try again later or check pauses with Praat.",
-                ),
-                Err(accounts::EXTERNAL_FAILURE) if !reopening => Err(
-                    "The Azure check couldn’t finish. Try again later or use Praat to check pauses in this browser.",
-                ),
+                Err(accounts::USAGE_LIMIT) if !reopening => Err(LIMIT),
+                Err(accounts::EXTERNAL_FAILURE) if !reopening => Err(FAILED),
                 Err(message) => Err(message),
             });
         });
@@ -465,6 +574,7 @@ pub(super) fn Panel(
     append: Callback<String>,
     refinement: refinement::Controls,
     checking: RwSignal<bool>,
+    assessing: RwSignal<bool>,
     pending: RwSignal<bool>,
 ) -> impl IntoView {
     let guidance_id = if desk.course.is_none() {
@@ -472,14 +582,15 @@ pub(super) fn Panel(
     } else {
         "clip-guidance"
     };
-    let assessing = desk.nav.pronunciation_check(desk.course);
+    let submitting = desk.nav.pronunciation_check(desk.course);
     on_cleanup(move || {
-        assessing.try_set(false);
+        submitting.try_set(false);
     });
     let state = PanelState {
         status: RwSignal::new(status.clone()),
         busy: checking,
         assessing,
+        submitting,
         refinement,
         azure_failed: RwSignal::new(false),
         note: RwSignal::new(Notice::Status(String::new())),
@@ -497,12 +608,30 @@ pub(super) fn Panel(
         generated: RwSignal::new(false),
         retry: RwSignal::new(None),
     };
-    let start = RwSignal::new(status.start_ms.unwrap_or(0));
-    let end = RwSignal::new(status.end_ms.unwrap_or(0));
+    let job = status.job.filter(|_| !status.stale);
+    let start = RwSignal::new(job.map(|j| j.start_ms).or(status.start_ms).unwrap_or(0));
+    let end = RwSignal::new(job.map(|j| j.end_ms).or(status.end_ms).unwrap_or(0));
+    let mut previous = 0;
+    if let Some(job) = job {
+        match job.state {
+            JobState::Working => {
+                previous = job.elapsed;
+                state.azure(desk, id, job.start_ms, job.end_ms, Action::Resume(job.id));
+            }
+            JobState::Failed => {
+                state.azure_failed.set(true);
+                state.note.set(Notice::Failure {
+                    title: "Pronunciation check failed",
+                    detail: failure(job.error_status),
+                });
+            }
+            JobState::Ready => {}
+        }
+    }
     let details = NodeRef::<leptos::html::Details>::new();
     let progress = NodeRef::<leptos::html::Div>::new();
     let compact = RwSignal::new(false);
-    let seconds = RwSignal::new(0u32);
+    let seconds = RwSignal::new(previous);
     let elapsed = move || {
         let s = seconds.get();
         format!("{:02}:{:02}", s / 60, s % 60)
@@ -532,7 +661,7 @@ pub(super) fn Panel(
         // Background tabs throttle timers. Measure elapsed time independently of ticks.
         let clock = window().performance();
         let now = move || clock.as_ref().map_or_else(js_sys::Date::now, |p| p.now());
-        let started = now();
+        let started = now() - seconds.get_untracked() as f64 * 1000.;
         position();
         if let Ok(interval) = set_interval_with_handle(
             move || {
@@ -545,16 +674,17 @@ pub(super) fn Panel(
         }
         let scroll = window_event_listener_untyped("scroll", move |_| position());
         let resize = window_event_listener_untyped("resize", move |_| position());
-        let leave = window_event_listener_untyped("beforeunload", move |event| {
-            if assessing.get_untracked() {
-                event.prevent_default();
-            }
-        });
         on_cleanup(move || {
             scroll.remove();
             resize.remove();
-            leave.remove();
         });
+    });
+    Effect::new(move |_| {
+        if submitting.get() {
+            let leave =
+                window_event_listener_untyped("beforeunload", move |event| event.prevent_default());
+            on_cleanup(move || leave.remove());
+        }
     });
     let return_to_check = move |_| {
         if let Some(el) = details.get_untracked() {
@@ -680,6 +810,11 @@ pub(super) fn Panel(
     view! {
         <details node_ref=details class="voice-card pronunciation" on:toggle=move |_|position()>
             <summary>"Pronunciation · Private listening checks"
+                <span class="check-state">{move||{
+                    if assessing.get() {Some(JobState::Working.label())}
+                    else if saved() && state.status.with(|p|p.job.is_some_and(|j|j.state==JobState::Ready)) {Some("Assessment ready")}
+                    else {None}
+                }}</span>
                 <span class="check-error-flag">{move || state.note.with(|n| matches!(n, Notice::Failure {..}).then_some("Error"))}</span>
             </summary>
             <p>"Select 1–180 seconds of learner speech. Listen first to exclude other speakers. Only you can see these results. Scores never change grades."</p>
@@ -716,7 +851,9 @@ pub(super) fn Panel(
                     </div>
                 </div>
                 <p id=guidance_id class="clip-guidance" role="status">{move || {
-                    if pending.get() {
+                    if assessing.get() {
+                        ""
+                    } else if pending.get() {
                         "Save or discard your word choices below before changing clips."
                     } else if desk.busy.get() {
                         "Wait for the review to finish updating."
@@ -763,7 +900,8 @@ pub(super) fn Panel(
                             let duration = (end.get() - start.get() + 999) / 1000;
                             format!("Analyzing a {}:{:02} clip. This may take a few minutes.",duration / 60,duration % 60)
                         }}</div>
-                        "Keep this review open until the assessment is saved."
+                        {move||if submitting.get() {"Starting the check. Keep this review open for a moment."}
+                            else {"You can leave now. Reopen this review later to see the result."}}
                     </div>
                     <span class="check-clock" role="timer">"Elapsed "{elapsed}</span>
                 </div>
