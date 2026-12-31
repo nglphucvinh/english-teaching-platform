@@ -569,6 +569,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn router(app_state: AppState) -> Router {
     let protected_routes = Router::new()
         .route("/api/auth/me", get(current_user))
+        .route("/api/inbox/announcements", post(communication::announce))
         .route(
             "/api/inbox",
             get(communication::inbox).patch(communication::update),

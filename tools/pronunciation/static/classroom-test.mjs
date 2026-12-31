@@ -41,6 +41,7 @@ const origin="http://127.0.0.1:"+server.address().port;
 const browser=await chromium.launch({channel:"chrome"});
 const errors=[];
 let expectingReload = false;
+let expectingDraftWarning = false;
 const button=(p,name)=>p.getByRole("button",{name,exact:true});
 const leaveDialog = page => page.getByRole("dialog", {name:"Leave this review?"});
 const unloadBlocked = page => page.evaluate(() =>
@@ -114,7 +115,9 @@ async function open(token) {
   const p=await browser.newPage();
   p.setDefaultTimeout(18000);
   p.on("dialog",d=>{
-    if (!expectingReload || d.type() !== "beforeunload") errors.push("Unexpected confirmation dialog");
+    if (expectingDraftWarning && d.type()==="confirm" && d.message().includes("unsaved")) {
+      expectingDraftWarning=false;
+    } else if (!expectingReload || d.type() !== "beforeunload") errors.push("Unexpected confirmation dialog");
     return d.dismiss();
   });
   p.on("pageerror",e=>{console.log(e.message); errors.push(e.message);});
@@ -128,7 +131,7 @@ async function open(token) {
   });
   await p.addInitScript(token=>localStorage.setItem("auth_token",token),token);
   await p.goto(origin);
-  if (mode === "tools") return p;
+  if (mode === "tools" || mode === "notifications") return p;
   await p.locator('.course-tile[data-course-id="'+course+'"] .tile-main').first().click();
   await button(p,"Speaking").click();
   await button(p,"New speaking review").click();
@@ -283,12 +286,13 @@ async function checkTools() {
   assert.equal(await unloadBlocked(t),false);
   await button(tools,"Assess another recording").click();
   await badge.filter({hasText:"Checking pronunciation…"}).waitFor();
+  await button(t,"Calendar").click();
   assert.ok((await fetch(api+"/test/finish-pronunciation",{method:"POST"})).ok);
-  await badge.filter({hasText:"Pronunciation assessment ready"}).waitFor();
-  await button(tools,"Open review").click();
+  const toast=t.locator(".check-toast");
+  await toast.getByText(/Pronunciation assessment ready/).waitFor();
+  await button(toast,"View results").click();
+  await toast.waitFor({state:"hidden"});
   await tools.getByText(/Draft restored/).waitFor();
-  await panel.locator("summary").click();
-  await button(tools,"View saved assessment").click();
   await tools.getByText("82.5/100").waitFor();
   assert.equal(submissions,0);
   assert.equal(await panel.locator(".check-error").count(), 0);
@@ -305,6 +309,7 @@ async function checkTools() {
   assert.equal(await tools.getByText(/Return feedback|for release|share them/).count(),0);
   await checkWidth("review");
   await button(tools,"Assess another recording").click();
+  await badge.filter({hasText:"Pronunciation assessment ready"}).waitFor();
   await button(tools,"Open review").click();
   await tools.getByText(/Draft restored/).waitFor();
   assert.equal(await transcript.inputValue(),"A little, yes.");
@@ -336,10 +341,86 @@ async function checkTools() {
 
 try {
   if(mode==="tools") await checkTools();
+  else if(mode==="notifications") await checkNotifications();
   else await checkClassroom();
 } finally {
   await browser.close();
   server.close();
+}
+
+async function checkNotifications() {
+  const page=await open(teacher);
+  const toast=page.locator(".check-toast");
+  const inbox=page.locator(".inbox");
+  const goInbox=()=>page.locator(".mast-inner nav").getByRole("button",{name:/Inbox/}).click();
+  await toast.getByText(/1 ready, 1 failed/).waitFor();
+  assert.equal(await toast.count(),1);
+  for (const width of [320,1280]) {
+    await page.setViewportSize({width,height:800});
+    assert.ok(await toast.evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth));
+    if(process.env.TEST_SCREENSHOTS) await toast.screenshot({path:process.env.TEST_SCREENSHOTS+"/notice-"+width+".png"});
+  }
+  await button(toast,"View notifications").click();
+  await inbox.getByText("2 unread").waitFor();
+  await toast.waitFor({state:"hidden"});
+  await button(inbox,"Settings").click();
+  const preference=inbox.getByLabel("Pronunciation assessments");
+  assert.ok(await preference.isChecked());
+  await preference.uncheck();
+  await button(inbox,"Save preferences").click();
+  await inbox.getByText("0 unread").waitFor();
+  await preference.check();
+  await button(inbox,"Save preferences").click();
+  await inbox.getByText("2 unread").waitFor();
+  await button(inbox,"Notifications").click();
+  await button(inbox,"View results").click();
+  await page.getByText("82.5/100").waitFor();
+  assert.equal(await page.locator(".course-detail .pronunciation[open]").count(),1);
+  await goInbox();
+  await inbox.getByText("1 unread").waitFor();
+  // A deep link must respect work held in another mounted tool.
+  await button(page,"Tools").click();
+  const tools=page.locator(".teacher-tools");
+  await tools.getByRole("button",{name:/Speaking Assessment/}).click();
+  await tools.getByRole("button",{name:/Speaking Part 1/}).click();
+  const title=tools.getByLabel("Exercise title");
+  await title.fill("Unfinished review");
+  await goInbox();
+  expectingDraftWarning=true;
+  await button(inbox,"Review and retry").click();
+  assert.equal(expectingDraftWarning,false);
+  await inbox.getByText("1 unread").waitFor();
+  await button(page,"Tools").click();
+  assert.equal(await title.inputValue(),"Unfinished review");
+  await title.fill("");
+  await goInbox();
+  await button(inbox,"Review and retry").click();
+  await page.locator(".teacher-tools .check-error").getByText(/usage limit/).waitFor();
+  await goInbox();
+  await inbox.getByText("0 unread").waitFor();
+  await page.reload();
+  await goInbox();
+  await inbox.getByText("0 unread").waitFor();
+  await button(inbox,"View results").waitFor();
+  assert.equal(await toast.count(),0);
+  // A failed retry on the same review has its own identity and dismissing
+  // its toast must leave an unread Inbox item, including after reload.
+  const headers={Authorization:"Bearer "+teacher,"Content-Type":"application/json"};
+  const {alerts}=await (await fetch(api+"/api/inbox",{headers})).json();
+  const failed=alerts.find(a=>a.failed);
+  const retry=api+"/api/tools/transcriber/"+failed.review_id+"/pronunciation";
+  const request=await fetch(retry,{method:"POST",headers,body:JSON.stringify({background:true,start_ms:0,end_ms:1000,attempts:0})});
+  assert.equal(request.status,202);
+  await page.reload();
+  await button(toast,"Review and retry").waitFor();
+  await button(toast,"Dismiss pronunciation notification").press("Enter");
+  await toast.waitFor({state:"hidden"});
+  await page.reload();
+  await goInbox();
+  await inbox.getByText("1 unread").waitFor();
+  assert.equal(await toast.count(),0);
+  assert.deepEqual(errors,[]);
+  console.log("Grouped notifications, preferences, private and course links, read receipts and reload passed");
 }
 
 async function checkClassroom() {

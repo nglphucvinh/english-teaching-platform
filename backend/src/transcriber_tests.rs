@@ -1541,6 +1541,9 @@ async fn run_classroom(pool: PgPool, mode: &str) {
     } else {
         gate.notify_one();
     }
+    if mode == "notifications" {
+        notification_pair(&c).await;
+    }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let app = app.layer(tower_http::cors::CorsLayer::permissive());
@@ -1756,6 +1759,18 @@ async fn pronunciation_background_survives_departure_and_charges_once(pool: PgPo
         .client
         .call("GET", &url, &c.teacher, Value::Null, 200)
         .await;
+    let inbox = c
+        .client
+        .call("GET", NOTICES, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(inbox["checking"], true);
+    assert_eq!(inbox["unread"], 0);
+    assert_eq!(
+        c.client
+            .call("POST", ANNOUNCE, &c.teacher, json!([ack["job"]]), 200)
+            .await,
+        json!([])
+    );
     assert_eq!(pending["state"], "working");
     assert!(pending["result"].is_null());
     c.client.call("GET", &url, &other, Value::Null, 409).await;
@@ -1934,4 +1949,183 @@ async fn pronunciation_background_interruption_never_replays_audio(pool: PgPool)
             .unwrap(),
         1
     );
+}
+
+const NOTICES: &str = "/api/inbox";
+const ANNOUNCE: &str = "/api/inbox/announcements";
+
+async fn notification_pair(c: &Class) -> (String, i64, i64) {
+    let (review, save, _) = c.audio_review(false).await;
+    c.client.call("PUT", &save, &c.teacher, draft(), 200).await;
+    let private = tool_recording(c, "2", "manual").await;
+    let mut ids = Vec::new();
+    for (url, expected) in [
+        (&review, "ready"),
+        (&format!("{TOOLS}/{private}"), "failed"),
+    ] {
+        let path = format!("{url}/pronunciation");
+        let body = json!({"start_ms":0,"end_ms":180000,"attempts":0,
+            "background":true,"defer_feedback":true});
+        let ack = c.client.call("POST", &path, &c.teacher, body, 202).await;
+        let job = ack["job"].as_i64().unwrap();
+        let data = await_pronunciation(c, &format!("{path}?job={job}")).await;
+        assert_eq!(data["state"], expected);
+        ids.push(job);
+    }
+    (review, ids[0], ids[1])
+}
+
+#[sqlx::test]
+async fn pronunciation_notifications_are_private_scoped_and_claimed_once(pool: PgPool) {
+    let (c, gate) = pronunciation_class(&pool, 180).await;
+    gate.notify_one();
+    let (review, ready, failed) = notification_pair(&c).await;
+    let other = teacher(&c.client, &c.admin, "another@example.com").await;
+    let inbox = |token| c.client.call("GET", NOTICES, token, Value::Null, 200);
+    let data = inbox(&c.teacher).await;
+    assert_eq!(data["pronunciation"], true);
+    assert_eq!(data["checking"], false);
+    assert_eq!(data["unread"], 2);
+    let alerts = data["alerts"].as_array().unwrap();
+    assert!(
+        alerts
+            .iter()
+            .all(|a| a["announce"] == true && a["unread"] == true)
+    );
+    assert!(
+        alerts
+            .iter()
+            .any(|a| a["job_id"] == ready && a["course_id"] == c.course && a["failed"] == false)
+    );
+    assert!(
+        alerts
+            .iter()
+            .any(|a| a["job_id"] == failed && a["course_id"].is_null() && a["failed"] == true)
+    );
+    assert!(!data.to_string().contains("82.5"));
+    for token in [&other, &c.student] {
+        assert_eq!(inbox(token).await["unread"], 0);
+    }
+    let jobs = json!([ready, failed]);
+    c.client
+        .call("POST", ANNOUNCE, &c.student, jobs.clone(), 403)
+        .await;
+    assert_eq!(
+        c.client
+            .call("POST", ANNOUNCE, &other, jobs.clone(), 200)
+            .await,
+        json!([])
+    );
+    let claim = || {
+        c.client
+            .call("POST", ANNOUNCE, &c.teacher, jobs.clone(), 200)
+    };
+    let (left, right) = tokio::join!(claim(), claim());
+    let mut claimed: Vec<_> = left
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(right.as_array().unwrap())
+        .map(|v| v.as_i64().unwrap())
+        .collect();
+    claimed.sort();
+    assert_eq!(claimed, vec![ready, failed]);
+    assert_eq!(inbox(&c.teacher).await["unread"], 2);
+    c.client
+        .call(
+            "PATCH",
+            NOTICES,
+            &c.teacher,
+            json!({"action":"read","items":[format!("pronunciation-{ready}")]}),
+            200,
+        )
+        .await;
+    assert_eq!(inbox(&c.teacher).await["unread"], 1);
+
+    let prefs = |enabled| json!({"action":"preferences","messages":true,"activity":false,"pronunciation":enabled});
+    c.client
+        .call("PATCH", NOTICES, &c.student, prefs(false), 403)
+        .await;
+    c.client
+        .call("PATCH", NOTICES, &c.teacher, prefs(false), 200)
+        .await;
+    c.client
+        .call(
+            "PATCH",
+            NOTICES,
+            &c.teacher,
+            json!({"action":"preferences","messages":true,"activity":true}),
+            200,
+        )
+        .await;
+    assert_eq!(inbox(&c.teacher).await["alerts"], json!([]));
+    c.client
+        .call("PATCH", NOTICES, &c.teacher, prefs(true), 200)
+        .await;
+    assert_eq!(inbox(&c.teacher).await["unread"], 1);
+    assert_eq!(claim().await, json!([]));
+    c.client
+        .call(
+            "POST",
+            &review,
+            &c.teacher,
+            json!({"version":1,"share_transcript":false,"approved":true}),
+            200,
+        )
+        .await;
+    let left = inbox(&c.teacher).await;
+    assert_eq!(left["alerts"].as_array().unwrap().len(), 1);
+    let id = &left["alerts"][0]["review_id"];
+    c.client
+        .call(
+            "DELETE",
+            &format!("{TOOLS}/{id}?version=0&returned=false"),
+            &c.teacher,
+            Value::Null,
+            200,
+        )
+        .await;
+    assert_eq!(inbox(&c.teacher).await["alerts"], json!([]));
+}
+
+#[sqlx::test]
+#[ignore = "requires trunk build, Chrome and the pilot's Playwright installation"]
+async fn pronunciation_notifications_browser(pool: PgPool) {
+    run_classroom(pool, "notifications").await;
+}
+
+#[sqlx::test]
+async fn pronunciation_notifications_expire_and_follow_enrollment(pool: PgPool) {
+    let (c, gate) = pronunciation_class(&pool, 180).await;
+    gate.notify_one();
+    let (_, ready, failed) = notification_pair(&c).await;
+    let inbox = || c.client.call("GET", NOTICES, &c.teacher, Value::Null, 200);
+    sqlx::query("UPDATE enrollments SET version=version+1 WHERE course_id=$1 AND student_id=$2")
+        .bind(c.course)
+        .bind(c.student_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE pronunciation_jobs SET finished_at=now()-interval '11 minutes' WHERE id=$1",
+    )
+    .bind(failed)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let data = inbox().await;
+    assert_eq!(data["unread"], 1);
+    assert_eq!(data["alerts"][0]["job_id"], failed);
+    assert_eq!(data["alerts"][0]["announce"], false);
+    assert_eq!(
+        c.client
+            .call("POST", ANNOUNCE, &c.teacher, json!([ready, failed]), 200)
+            .await,
+        json!([])
+    );
+    sqlx::query("UPDATE pronunciation_jobs SET finished_at=now()-interval '31 days'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(inbox().await["alerts"], json!([]));
 }

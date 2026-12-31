@@ -24,3 +24,23 @@
     .inbox-tabs button { font-size: 14px; padding: 9px; }
     .inbox-tabs button:last-child { margin-left: 0; }
 }
+
+/* Keep the action available until the teacher opens or dismisses it. */
+.check-notices {
+    position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom));
+    width:min(390px, calc(100vw - 32px)); z-index:6;
+}
+body:has(.check-sticky:not([hidden])) .check-notices { bottom:calc(76px + env(safe-area-inset-bottom)); }
+.check-toast {
+    --tone:#096349; --tint:#dff4e9;
+    display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px;
+    align-items:start; background:white; padding:16px 10px 8px 16px;
+    border:1px solid #d6dfec; border-left:5px solid var(--tone); border-radius:14px;
+    box-shadow:0 6px 24px #102c5430; color:var(--ink); overflow-wrap:anywhere;
+}
+.check-toast.failed { --tone:#9b271d; --tint:#fee4df; }
+.check-toast strong { line-height:1.45; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.check-symbol { display:grid; place-items:center; width:26px; height:26px; background:var(--tint); color:var(--tone); font-weight:800; border-radius:50%; }
+.check-toast .link-button { min-height:44px; padding:6px 0; text-align:left; }
+.dismiss-check { margin-top:-10px; height:44px; width:44px; background:transparent; color:var(--muted); font-size:1.5rem; border:0; border-radius:10px; }
+.dismiss-check:hover { background:var(--action-faint); }

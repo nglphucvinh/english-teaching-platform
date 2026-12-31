@@ -592,7 +592,7 @@ pub(super) async fn assess(
             "INSERT INTO pronunciation_jobs(file_id,enrollment,start_ms,end_ms)
              VALUES($1,$2,$3,$4)
              ON CONFLICT(file_id) DO UPDATE SET id=DEFAULT,enrollment=excluded.enrollment,
-                 start_ms=excluded.start_ms,end_ms=excluded.end_ms,assessment_saved=false,
+                 start_ms=excluded.start_ms,end_ms=excluded.end_ms,assessment_saved=false,announced=false,
                  started_at=clock_timestamp(),finished_at=NULL,error_status=NULL,feedback_issue=NULL
              RETURNING id",
         )
