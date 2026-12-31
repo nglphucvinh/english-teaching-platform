@@ -546,6 +546,7 @@ fn play_at(audio: Audio, seconds: i32) {
 fn Review(desk: Desk, detail: Detail) -> impl IntoView {
     let id = detail.item.id;
     let audio = Audio::new();
+    let (duration, set_duration) = signal(f64::NAN);
     let allowed = detail.item.allowed;
     let requested = detail.item.requested;
     let version = detail.consent_version;
@@ -584,13 +585,14 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
     view! {
         {desk.course.is_some().then(||view!{<small class="eyebrow">{detail.item.label()}</small>})}
         <h3>{detail.item.title.clone()}</h3>
-        <speaking::Playback api=desk.api course=desk.course id=id attempt=0 node=audio />
+        <speaking::Playback api=desk.api course=desk.course id=id attempt=0 node=audio
+            on:durationchange:capture=move |ev| set_duration.set(event_target::<web_sys::HtmlAudioElement>(&ev).duration()) />
         {if let Some(result)=detail.released{
             view!{<Summary questions=detail.questions result=result audio=audio provider=provider />}.into_any()
         }else if desk.teacher&&desk.active&&pending{
             view!{<Pending desk=desk detail=detail />}.into_any()
         }else if desk.teacher&&desk.active{
-            view!{<Editor desk=desk detail=detail audio=audio />}.into_any()
+            view!{<Editor desk=desk detail=detail audio=audio duration=duration />}.into_any()
         }else{
             view!{
                 <ol>{detail.questions.into_iter().map(|q|view!{<li>{q}</li>}).collect_view()}</ol>
@@ -830,7 +832,7 @@ fn Generated(
 }
 
 #[component]
-fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
+fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -> impl IntoView {
     let private = desk.course.is_none();
     let id = detail.item.id;
     let count = detail.questions.len();
@@ -958,7 +960,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio) -> impl IntoView {
     view! {
         {draft.notice()}
         <div hidden=move||preview.get()>
-            <pronunciation::Panel desk=desk id=id status=detail.pronunciation audio=audio remaining=remaining append=append refinement=refinement checking=checking pending=pending_words />
+            <pronunciation::Panel desk=desk id=id status=detail.pronunciation audio=audio duration=duration remaining=remaining append=append refinement=refinement checking=checking pending=pending_words />
         </div>
         <fieldset class="voice-editor account-form" disabled=move||desk.busy.get()||!draft.editable() hidden=move||preview.get()>
             {assisted.then(||view!{

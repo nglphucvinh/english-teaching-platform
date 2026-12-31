@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createReadStream, statSync } from "node:fs";
 import { extname } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, errors as playwrightErrors } from "playwright-core";
 import { control } from "./src/controls.js";
 
 const {TEST_API: api, TEST_COURSE: course, TEST_TEACHER: teacher, TEST_STUDENT: student, TEST_LEARNER: learner} = process.env;
@@ -16,9 +16,12 @@ const base = api + "/api/courses/" + course;
 // Repeat the three-second control to exercise the full classroom clip limit.
 const sample = new Uint8Array(control("pause"));
 const pcm = sample.subarray(44);
-const wav = new Uint8Array(44 + 60 * pcm.length);
+const durationMs = mode === "tools" ? 147989 : mode === "edit" ? 183000 : 180000;
+const wav = new Uint8Array(44 + durationMs * 32);
 wav.set(sample.subarray(0, 44));
-for (let i = 0; i < 60; i++) wav.set(pcm, 44 + i * pcm.length);
+for (let offset = 44; offset < wav.length; offset += pcm.length) {
+  wav.set(pcm.subarray(0, wav.length - offset), offset);
+}
 const header = new DataView(wav.buffer);
 header.setUint32(4, wav.length - 8, true);
 header.setUint32(40, wav.length - 44, true);
@@ -115,9 +118,69 @@ async function checkTools() {
   await button(tools,"Load recording").click();
   await tools.locator("audio").waitFor();
   await tools.locator(".pronunciation summary").click();
-  await tools.getByLabel("End (seconds)").fill("180");
+  const start = tools.getByLabel("Start (seconds)");
+  const end = tools.getByLabel("End (seconds)");
+  const whole = button(tools, "Use whole recording");
+  const play = button(tools, "Play selection");
+  const audio = tools.locator("audio");
+  await start.fill("1.25");
+  await end.fill("148");
+  await tools.getByText(/End is past the end/).waitFor();
+  assert.ok(await play.isDisabled());
+  assert.ok(await button(tools, "Check with Azure").isDisabled());
+  await audio.evaluate(player => { player.currentTime = 5; });
+  await whole.click();
+  assert.equal(await start.inputValue(), "0");
+  assert.equal(await end.inputValue(), "147.989");
+  assert.equal(await audio.evaluate(player => player.currentTime), 5);
+  assert.ok(await button(tools, "✓ Whole recording").isDisabled());
+  assert.ok(!requests.some(url => url.endsWith("/pronunciation")));
+  await tools.getByText("Selected · 2:27.989").waitFor();
+  for (const width of [320, 375, 768, 1280]) {
+    await t.setViewportSize({width, height:900});
+    const controls = tools.locator(".clip-controls");
+    assert.ok(await controls.evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (width === 1280) {
+      const boxes = await Promise.all([button(tools,"Use current time for start"),
+        button(tools,"Use current time for end"), play].map(b => b.boundingBox()));
+      assert.ok(boxes.every(b => b.y + b.height/2 === boxes[0].y + boxes[0].height/2));
+    }
+    if (process.env.TEST_SCREENSHOTS && [375,1280].includes(width)) {
+      await tools.locator(".pronunciation").screenshot({path:process.env.TEST_SCREENSHOTS + "/clip-" + width + ".png"});
+    }
+  }
+  const panel = tools.locator(".pronunciation");
+  const alert = panel.getByRole("alert").filter({hasText:"Pronunciation check failed"});
+  const failOnce = status => t.route("**/pronunciation", route =>
+    route.fulfill({status, headers:{"Access-Control-Allow-Origin":"*"}}), {times:1});
+  await failOnce(422);
   await button(tools,"Check with Azure").click();
+  await alert.getByText(/Could not read speech from this clip/).waitFor();
+  await panel.locator("summary").click();
+  await panel.locator("summary").getByText("Error").waitFor();
+  await panel.locator("summary").click();
+  await alert.waitFor();
+  await end.fill("147");
+  await alert.waitFor({state:"hidden"});
+  await whole.click();
+  await failOnce(502);
+  await button(tools,"Check with Azure").click();
+  await alert.getByText(/The Azure check couldn’t finish/).waitFor();
+  assert.equal(await end.inputValue(), "147.989");
+  assert.ok(await button(tools,"Check pauses with Praat").isEnabled());
+  for (const width of [320, 375, 1280]) {
+    await t.setViewportSize({width, height:900});
+    assert.ok(await alert.evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (process.env.TEST_SCREENSHOTS && width !== 320) {
+      await panel.screenshot({path:process.env.TEST_SCREENSHOTS + "/error-" + width + ".png"});
+    }
+  }
+  const check = t.waitForRequest(req => req.url().endsWith("/pronunciation") && req.method()==="POST");
+  await button(tools,"Check with Azure").click();
+  const body = (await check).postDataJSON();
+  assert.deepEqual([body.start_ms,body.end_ms], [0,147989]);
   await tools.getByText("82.5/100").waitFor();
+  assert.equal(await panel.locator(".check-error").count(), 0);
   await tools.locator(".pronunciation > summary").click();
   const transcript=tools.getByLabel("Transcript",{exact:true}).first();
   assert.equal(await transcript.inputValue(),"A little.");
@@ -160,17 +223,29 @@ async function checkClassroom() {
   t.on("console", msg=>{
     if (msg.type()==="warning" && msg.text().includes("groq_pronunciation")) diagnostics.push(msg.text());
   });
-  // In a background browser the app deliberately pauses preview polling.
+  // Background tabs pause preview polling. A manual check can also come
+  // back while the mock preview is still being prepared.
   const panel=t.locator(".pronunciation summary");
   const checkStatus=button(t,"Check status");
   await panel.or(checkStatus).first().waitFor();
-  if (await checkStatus.isVisible()) await checkStatus.click();
+  for (let i=0; i<5 && await checkStatus.isVisible(); i++) {
+    await checkStatus.click();
+    try {
+      await panel.waitFor({timeout:1000});
+      break;
+    } catch (err) {
+      if (!(err instanceof playwrightErrors.TimeoutError)) throw err;
+      if (await t.getByText("Private preview unavailable").isVisible()) throw new Error("Mock preview failed");
+    }
+  }
   await panel.click();
   const end=t.getByLabel("End (seconds)");
   const guidance = t.locator("#clip-guidance");
   const azure = button(t, "Check with Azure");
   const praat = button(t, "Check pauses with Praat");
+  const whole = button(t, "Use whole recording");
   await azure.waitFor();
+  assert.ok(await whole.isDisabled());
   assert.equal(await t.getByRole("button",{name:/Azure permission|Refresh permission/}).count(),0);
   await end.fill("72");
   assert.ok(await azure.isDisabled());
@@ -178,13 +253,16 @@ async function checkClassroom() {
   await button(t,"Load recording").click();
   await guidance.waitFor({state:"hidden"});
   assert.ok(await azure.isEnabled());
+  assert.equal(await whole.isDisabled(), mode === "edit");
   await end.fill("180.001");
   await guidance.getByText(/exceeds 3 minutes/).waitFor();
   assert.ok(await azure.isDisabled());
   assert.ok(await button(t, "Play selection").isDisabled());
   await end.fill("0.5");
   await guidance.getByText(/at least 1 second/).waitFor();
-  await end.fill("180");
+  if (mode === "edit") await end.fill("180");
+  else await whole.click();
+  assert.equal(await end.inputValue(), "180");
   await button(t,"Play selection").click();
   assert.equal(await praat.count(), 0);
   const pronunciation=t.getByLabel("Pronunciation",{exact:true});
@@ -327,8 +405,10 @@ async function checkClassroom() {
   await guidance.waitFor({state:"hidden"});
   await button(t, "Play selection").click();
   await azure.click();
-  await t.getByText(/Azure could not complete/).waitFor();
+  const limit = t.getByRole("alert").filter({hasText:/service is busy or its usage limit was reached/});
+  await limit.waitFor();
   await praat.click();
+  await limit.waitFor({state:"hidden"});
   await t.getByRole("button",{name:/Pause · 1\.0.*1\.9/}).first().waitFor({timeout:60000});
   if (manual) {
     await button(t, "Back to reviews").click();
