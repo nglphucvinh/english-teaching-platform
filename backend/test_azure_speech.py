@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from src.azure_speech import markers, recognize
+from src.azure_speech import AssessmentCancelled, markers, recognize
 
 
 def word(ms=200, error="Mispronunciation", accuracy=53):
@@ -56,13 +56,29 @@ class SpeechTests(unittest.TestCase):
         def cancel():
             self.emit(200)
             self.recognizer.canceled.connect.call_args.args[0](
-                SimpleNamespace(reason=self.sdk.CancellationReason.Error)
+                SimpleNamespace(cancellation_details=SimpleNamespace(
+                    reason=self.sdk.CancellationReason.Error, code=code, error_details="private"
+                ))
             )
 
         self.stream.close.side_effect = cancel
-        with self.assertRaises(RuntimeError):
-            recognize(self.pcm, self.sdk)
-        self.recognizer.stop_continuous_recognition.assert_called_once()
+        codes = self.sdk.CancellationErrorCode
+        for code, expected in [(codes.AuthenticationFailure, 40), (codes.TooManyRequests, 41),
+                               (codes.Forbidden, 41), (codes.ConnectionFailure, 1)]:
+            with self.assertRaises(AssessmentCancelled) as caught:
+                recognize(self.pcm, self.sdk)
+            self.assertEqual(caught.exception.exit_code, expected)
+            self.assertNotIn("private", str(caught.exception))
+        self.assertEqual(self.recognizer.stop_continuous_recognition.call_count, 4)
+
+    def test_normal_end_of_stream_is_not_a_failure(self):
+        def end():
+            self.emit(200)
+            details = SimpleNamespace(reason=self.sdk.CancellationReason.EndOfStream)
+            self.recognizer.canceled.connect.call_args.args[0](SimpleNamespace(cancellation_details=details))
+
+        self.stream.close.side_effect = end
+        self.assertEqual(recognize(self.pcm, self.sdk)["words"], 2)
 
     def test_reject_invalid_input_before_connecting(self):
         for pcm in (b"", bytes(32000), b"x" * 31999, self.pcm + bytes(32)):

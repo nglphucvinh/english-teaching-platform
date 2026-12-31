@@ -133,25 +133,18 @@ impl Provider {
                 .text("response_format", "json"),
             Service::OpenAI => form.text("model", "gpt-transcribe"),
         };
-        let result = self
+        let call = diagnostics::ProviderCall::new("transcription", self.service.name());
+        let request = self
             .client
             .post(format!("{}/audio/transcriptions", self.endpoint))
             .bearer_auth(&*self.key)
-            .multipart(form)
-            .send()
-            .await
-            .map_err(|_| StatusCode::BAD_GATEWAY)?;
-        if !result.status().is_success() {
-            return Err(StatusCode::BAD_GATEWAY);
-        }
-        let draft = result
-            .json::<Draft>()
-            .await
-            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+            .multipart(form);
+        let draft: Draft = call.json(request).await?;
         let text = draft.text.trim();
         if text.is_empty() || text.contains('\0') || text.chars().count() > 50000 {
-            return Err(StatusCode::BAD_GATEWAY);
+            return Err(call.failed("invalid_response"));
         }
+        call.success();
         Ok(text.to_owned())
     }
 }
@@ -232,13 +225,24 @@ impl Attempt {
             return Ok(Json(text));
         }
         if source.busy {
+            tracing::warn!(code = "in_progress", "transcription already in progress");
             return Err(StatusCode::CONFLICT);
         }
-        let provider = state.transcriber.as_ref().ok_or(UNAVAILABLE)?;
-        if source.speech_provider != provider.service.name() {
+        let Some(provider) = state
+            .transcriber
+            .as_ref()
+            .filter(|p| source.speech_provider == p.service.name())
+        else {
+            tracing::warn!(
+                code = "not_configured",
+                "transcription provider unavailable"
+            );
             return Err(UNAVAILABLE);
-        }
-        let _slot = provider.slots.try_acquire().map_err(|_| UNAVAILABLE)?;
+        };
+        let _slot = provider.slots.try_acquire().map_err(|_| {
+            tracing::warn!(code = "busy", "transcription capacity reached");
+            UNAVAILABLE
+        })?;
         // Commit a recoverable reservation before object storage and external I/O.
         let reserve = if self.assignment.is_some() {
             "UPDATE assignment_attempts SET draft_generation=draft_generation+1,
@@ -328,7 +332,10 @@ pub(super) async fn generate(
         .run(state, user),
     )
     .await
-    .map_err(|_| UNAVAILABLE)?
+    .map_err(|_| {
+        tracing::error!("transcription task failed");
+        UNAVAILABLE
+    })?
 }
 
 pub(super) async fn generate_review(
@@ -346,7 +353,10 @@ pub(super) async fn generate_review(
         .run(state, user),
     )
     .await
-    .map_err(|_| UNAVAILABLE)?
+    .map_err(|_| {
+        tracing::error!("transcription task failed");
+        UNAVAILABLE
+    })?
 }
 
 #[test]

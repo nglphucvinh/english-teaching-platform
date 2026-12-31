@@ -84,22 +84,14 @@ async fn groq_feedback(
             "name":"speaking_preview","strict":true,"schema":schema(count)
         }}
     });
-    let result: Value = provider
-        .preview_request()
-        .json(&data)
-        .send()
-        .await
-        .map_err(|_| BAD)?
-        .error_for_status()
-        .map_err(|_| BAD)?
-        .json()
-        .await
-        .map_err(|_| BAD)?;
+    let call = diagnostics::ProviderCall::new("speaking_preview", provider.service.name());
+    let result: Value = call.json(provider.preview_request().json(&data)).await?;
     let choice = &result["choices"][0];
     if choice["finish_reason"] != "stop" {
-        return Err(BAD);
+        return Err(call.failed("incomplete"));
     }
-    let mut draft = parse_review(&choice["message"]["content"], count)?;
+    let mut draft = parse_review(&choice["message"]["content"], count)
+        .map_err(|_| call.failed("invalid_response"))?;
     draft.criteria[0] = format!(
         "Based on the transcript only. {} Check pace and pauses on playback.",
         draft.criteria[0]
@@ -109,8 +101,9 @@ async fn groq_feedback(
         draft.criteria[3]
     );
     if !draft.valid_for(count) {
-        return Err(BAD);
+        return Err(call.failed("invalid_response"));
     }
+    call.success();
     Ok(draft)
 }
 
@@ -211,11 +204,14 @@ impl Job {
     }
 
     async fn run(self, state: &AppState, user: &AuthenticatedUser) -> Result<(), StatusCode> {
-        let provider = state
-            .transcriber
-            .as_ref()
-            .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-        let _slot = provider.slots.acquire().await.map_err(|_| BAD)?;
+        let provider = state.transcriber.as_ref().ok_or_else(|| {
+            tracing::warn!(code = "not_configured", "speaking preview unavailable");
+            StatusCode::SERVICE_UNAVAILABLE
+        })?;
+        let _slot = provider.slots.acquire().await.map_err(|_| {
+            tracing::error!("speaking preview queue closed");
+            BAD
+        })?;
         let source = self.input(state, user).await?;
         let count = source.questions.len();
         let exercise = json!({"part":source.part,"questions":source.questions.0});
@@ -282,13 +278,12 @@ impl Job {
                 let call = provider.preview_request().json(&request);
                 drop(request);
                 check_access().await?;
-                let response = call
-                    .send()
-                    .await
-                    .map_err(|_| BAD)?
-                    .error_for_status()
-                    .map_err(|_| BAD)?;
-                review(response.json().await.map_err(|_| BAD)?, count)?
+                let outcome =
+                    diagnostics::ProviderCall::new("speaking_preview", provider.service.name());
+                let draft = review(outcome.json(call).await?, count)
+                    .map_err(|_| outcome.failed("invalid_response"))?;
+                outcome.success();
+                draft
             }
         };
         let mut tx = access(&state.database, user, self.course, true, false).await?;
@@ -322,6 +317,9 @@ impl Job {
         tokio::spawn(async move {
             let result =
                 tokio::time::timeout(Duration::from_secs(210), self.run(&state, &user)).await;
+            if result.is_err() {
+                tracing::error!(code = "timeout", "speaking preview job timed out");
+            }
             if !matches!(result, Ok(Ok(()))) {
                 // No provider messages, audio, transcript or questions in logs or HTTP errors.
                 if sqlx::query(
@@ -334,7 +332,7 @@ impl Job {
                 .await
                 .is_err()
                 {
-                    tracing::warn!("Failed to update speaking preview status");
+                    tracing::error!("failed to update speaking preview status");
                 }
             }
         });

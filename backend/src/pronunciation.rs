@@ -1,6 +1,7 @@
 //! Teacher-initiated Azure checks. Private results expire on release.
 use super::*;
 mod coaching;
+mod validation;
 use accounts::database_error;
 use courses::access;
 use serde_json::{Value, json};
@@ -36,7 +37,7 @@ impl Provider {
             Ok("true") => false,
             Ok("false") => return None,
             _ => {
-                tracing::warn!("Invalid Azure pronunciation override. Expected true or false.");
+                tracing::error!("Invalid Azure pronunciation override. Expected true or false.");
                 return None;
             }
         };
@@ -62,7 +63,7 @@ impl Provider {
                 !path.is_absolute() || !path.is_file()
             })
         {
-            tracing::warn!(
+            tracing::error!(
                 "Azure pronunciation disabled: check SDK paths, key, region and monthly limit"
             );
             return None;
@@ -165,7 +166,7 @@ impl Provider {
         Ok(samples)
     }
 
-    async fn recognize(&self, pcm: Vec<u8>) -> Result<Evidence, StatusCode> {
+    async fn recognize(&self, pcm: Vec<u8>) -> Result<Evidence, &'static str> {
         #[cfg(test)]
         if let Some(gate) = &self.mock {
             gate.notified().await;
@@ -218,19 +219,27 @@ impl Provider {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|_| UNAVAILABLE)?;
+            .map_err(|_| "worker_unavailable")?;
         child
             .stdin
             .take()
-            .ok_or(FAILED)?
+            .ok_or("worker_input")?
             .write_all(&pcm)
             .await
-            .map_err(|_| FAILED)?;
-        let out = child.wait_with_output().await.map_err(|_| FAILED)?;
-        if !out.status.success() || out.stdout.len() > 1024 * 1024 {
-            return Err(FAILED);
+            .map_err(|_| "worker_input")?;
+        let out = child
+            .wait_with_output()
+            .await
+            .map_err(|_| "worker_failed")?;
+        // Only the fixed exit codes from azure_speech.py cross this boundary.
+        match out.status.code() {
+            Some(0) if out.stdout.len() <= 1024 * 1024 => {
+                serde_json::from_slice(&out.stdout).map_err(|_| "invalid_response")
+            }
+            Some(40) => Err("authorization"),
+            Some(41) => Err("rate_limit"),
+            _ => Err("worker_failed"),
         }
-        serde_json::from_slice(&out.stdout).map_err(|_| FAILED)
     }
 }
 
@@ -263,6 +272,9 @@ struct Assessment {
     excluded: Vec<i32>,
     suggestion: Option<String>,
     fluency_suggestion: Option<String>,
+    #[sqlx(json)]
+    #[serde(skip)]
+    feedback_rejections: validation::Rejections,
 }
 
 #[derive(FromRow)]
@@ -377,7 +389,10 @@ async fn reserve(
         used_seconds=CASE WHEN period=m.month THEN used_seconds ELSE 0 END+$1 FROM m
       WHERE (busy_until IS NULL OR busy_until<now()) AND
         (CASE WHEN period=m.month THEN used_seconds ELSE 0 END)+$1 <= $2 RETURNING lease")
-      .bind(seconds).bind(budget).fetch_optional(tx).await.map_err(database_error)?.ok_or(StatusCode::TOO_MANY_REQUESTS)
+      .bind(seconds).bind(budget).fetch_optional(tx).await.map_err(database_error)?.ok_or_else(|| {
+          tracing::warn!(code="busy_or_quota", "pronunciation reservation unavailable");
+          StatusCode::TOO_MANY_REQUESTS
+      })
 }
 
 pub(super) async fn assess(
@@ -402,7 +417,7 @@ pub(super) async fn assess(
     let mut tx = access(&state.database, &user, course, true, false).await?;
     let clip = review.authorized(&mut tx, Some(input.attempts)).await?;
     let saved: Option<Assessment> = sqlx::query_as(
-        "SELECT evidence,revision,excluded,suggestion,fluency_suggestion FROM pronunciation_results
+        "SELECT evidence,revision,excluded,suggestion,fluency_suggestion,feedback_rejections FROM pronunciation_results
          WHERE file_id=$1 AND start_ms=$2 AND end_ms=$3",
     )
     .bind(id)
@@ -438,7 +453,7 @@ pub(super) async fn assess(
                 // Commit before calling Groq. Failed coaching must never restore stale notes.
                 sqlx::query(
                     "UPDATE pronunciation_results SET excluded=$4,revision=revision+1,
-                    suggestion=NULL,fluency_suggestion=NULL,generating_until=NULL
+                    suggestion=NULL,fluency_suggestion=NULL,generating_until=NULL,feedback_rejections='{}'
                     WHERE file_id=$1 AND start_ms=$2 AND end_ms=$3",
                 )
                 .bind(id)
@@ -452,6 +467,7 @@ pub(super) async fn assess(
                 result.excluded.clone_from(indices);
                 result.suggestion = None;
                 result.fluency_suggestion = None;
+                result.feedback_rejections = Default::default();
             }
         }
         tx.commit().await.map_err(database_error)?;
@@ -462,16 +478,26 @@ pub(super) async fn assess(
         return Err(CONFLICT);
     }
     tx.commit().await.map_err(database_error)?;
-    let provider = state.pronunciation.as_ref().ok_or(UNAVAILABLE)?;
-    let slot = provider
-        .slot
-        .try_acquire()
-        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let provider = state.pronunciation.as_ref().ok_or_else(|| {
+        tracing::warn!(code = "not_configured", "pronunciation unavailable");
+        UNAVAILABLE
+    })?;
+    let slot = provider.slot.try_acquire().map_err(|_| {
+        tracing::warn!(code = "busy", "pronunciation capacity reached");
+        StatusCode::TOO_MANY_REQUESTS
+    })?;
     let bytes = state
         .materials
         .recording(clip.object_key.clone(), clip.size_bytes)
         .await?;
-    let pcm = provider.decode(&clip, &input, bytes).await?;
+    let pcm = provider
+        .decode(&clip, &input, bytes)
+        .await
+        .inspect_err(|status| {
+            if status.is_server_error() {
+                tracing::error!(http_status = status.as_u16(), "audio decoding failed");
+            }
+        })?;
     let mut tx = access(&state.database, &user, course, true, false).await?;
     if review
         .authorized(&mut tx, Some(input.attempts))
@@ -499,12 +525,17 @@ pub(super) async fn assess(
     .await
     .map_err(database_error)?;
     tx.commit().await.map_err(database_error)?;
+    let call = diagnostics::ProviderCall::new("pronunciation", "Azure");
     let result = timeout(Duration::from_secs(240), provider.recognize(pcm)).await;
     // Keep the shared lease until the cache entry is committed. Release the
     // lease on failures too, including malformed worker responses.
     let saved: Result<Assessment, StatusCode> = async {
-        let mut evidence = result.map_err(|_| FAILED)??;
-        evidence.validate(&input)?;
+        let mut evidence = result.unwrap_or(Err("timeout")).map_err(|code| {
+            let status = call.failed(code);
+            if code == "worker_unavailable" { UNAVAILABLE } else { status }
+        })?;
+        evidence.validate(&input).map_err(|_| call.failed("invalid_response"))?;
+        call.success();
         // Save the Azure result before contacting Groq so feedback failures never
         // require resending audio. A release invalidates all in-flight writes.
         let mut tx = access(&state.database, &user, course, true, false).await?;
@@ -513,7 +544,7 @@ pub(super) async fn assess(
             "INSERT INTO pronunciation_results(file_id,start_ms,end_ms,evidence) VALUES ($1,$2,$3,$4)
              ON CONFLICT (file_id,start_ms,end_ms) DO UPDATE SET evidence=excluded.evidence,
                 revision=pronunciation_results.revision+1, excluded='{}',
-                suggestion=NULL,fluency_suggestion=NULL,generating_until=NULL
+                suggestion=NULL,fluency_suggestion=NULL,generating_until=NULL,feedback_rejections='{}'
              WHERE pronunciation_results.revision=$5 RETURNING revision",
         )
         .bind(id)
@@ -523,7 +554,7 @@ pub(super) async fn assess(
         .bind(input.refresh_revision)
         .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(CONFLICT)?;
         tx.commit().await.map_err(database_error)?;
-        Ok(Assessment { evidence, revision, excluded: vec![], suggestion: None, fluency_suggestion: None })
+        Ok(Assessment { evidence, revision, excluded: vec![], suggestion: None, fluency_suggestion: None, feedback_rejections: Default::default() })
     }
     .await;
     sqlx::query("UPDATE pronunciation_budget SET busy_until=NULL WHERE lease=$1")
@@ -562,6 +593,7 @@ mod tests {
             revision: 1,
             suggestion: None,
             fluency_suggestion: None,
+            feedback_rejections: Default::default(),
         };
         // The old rounded mean cannot yield an exact adjusted score.
         let input = result.coaching_input();

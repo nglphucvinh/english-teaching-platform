@@ -741,6 +741,7 @@ enum Coach {
     Transient,
     RateLimited,
     Partial,
+    CorrectFluency,
     Denied,
 }
 
@@ -791,7 +792,24 @@ async fn mock_coach(
         }
         let feedback = if input.contains("comfortable") {"Replay comfortable, then say it in a short sentence."} else {"Practise saying a short sentence clearly."};
         let mut message=json!({"feedback":feedback,"fluency":"Practise pausing between phrases."});
+        let prompt=body["messages"][0]["content"].as_str().unwrap();
+        if matches!(scenario,Coach::CorrectFluency) {
+            if call==0 {
+                message["fluency"]=json!("Private example 85/100.");
+            } else {
+                assert!(prompt.contains("Correct the fluency field. Remove numerical values"));
+                assert!(prompt.contains("feedback field is already saved"));
+                assert!(!body.to_string().contains("Private example"));
+                message["feedback"]=json!("");
+                message["fluency"]=json!("  Practise for 30\r\nseconds.\tRepeat 3 times. ");
+            }
+        }
         if matches!(scenario,Coach::Partial) {
+            if call>0 {
+                assert!(prompt.contains("Correct the feedback field. Remove all band references"));
+                assert!(prompt.contains("fluency field is already saved"));
+                assert!(!body.to_string().contains("Band 7."));
+            }
             if call<2 {
                 message["feedback"]=json!("Band 7.");
             } else {
@@ -897,12 +915,25 @@ async fn pronunciation_review_filters_feedback_persists_and_restores(pool: PgPoo
     c.client
         .call("POST", &path, &c.student, change.clone(), 403)
         .await;
+    // A different selection starts fresh even if an earlier generation failed.
+    sqlx::query("UPDATE pronunciation_results SET feedback_rejections=$1")
+        .bind(json!({"fluency":"empty_field"}))
+        .execute(&pool)
+        .await
+        .unwrap();
     let failed = c
         .client
         .call("POST", &path, &c.teacher, change.clone(), 200)
         .await;
     assert!(failed["suggestion"].is_null());
     assert_eq!(failed["excluded"], json!([0]));
+    assert_eq!(
+        sqlx::query_scalar::<_, Value>("SELECT feedback_rejections FROM pronunciation_results")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        json!({})
+    );
     c.client
         .call("POST", &path, &c.teacher, change.clone(), 409)
         .await;
@@ -947,6 +978,11 @@ async fn pronunciation_retries_only_missing_feedback(pool: PgPool) {
     check_coach(pool, Coach::Partial).await;
 }
 
+#[sqlx::test]
+async fn pronunciation_corrects_invalid_fluency_on_retry(pool: PgPool) {
+    check_coach(pool, Coach::CorrectFluency).await;
+}
+
 async fn check_coach(pool: PgPool, scenario: Coach) {
     let calls = Arc::new(AtomicUsize::new(0));
     let (provider, server) = mock_coach(calls.clone(), scenario).await;
@@ -964,23 +1000,38 @@ async fn check_coach(pool: PgPool, scenario: Coach) {
     gate.notify_one();
     let run = json!({"attempts":0,"start_ms":0,"end_ms":1000});
     use tracing::instrument::WithSubscriber;
-    let output = tempfile::NamedTempFile::new().unwrap();
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_env_filter("english_platform_backend::pronunciation::coaching=info")
-        .with_writer(output.reopen().unwrap())
-        .finish();
+    let (output, subscriber) =
+        crate::diagnostics::capture("english_platform_backend::pronunciation::coaching=info");
     let data = c
         .client
         .call("POST", &path, &c.teacher, run, 200)
         .with_subscriber(subscriber)
         .await;
     let logs = std::fs::read_to_string(output.path()).unwrap();
-    assert!(logs.contains("groq_pronunciation failed") && logs.contains("elapsed_ms="));
+    let expected: &[&str] = match scenario {
+        Coach::Denied => &["ERROR"],
+        Coach::RateLimited => &["WARN", "WARN"],
+        Coach::Partial => &["WARN", "ERROR"],
+        Coach::Transient | Coach::CorrectFluency => &["WARN", "INFO"],
+        _ => unreachable!(),
+    };
+    let events = logs
+        .lines()
+        .filter(|line| line.contains("groq_pronunciation"))
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), expected.len(), "{logs}");
+    for (i, (line, level)) in events.iter().zip(expected).enumerate() {
+        assert!(line.contains(level) && line.contains("elapsed_ms="));
+        assert!(line.contains(&format!("attempt={}", i + 1)));
+        if *level != "INFO" {
+            assert!(line.contains(&format!("retrying={}", i + 1 < expected.len())));
+        }
+    }
     for private in [
         "comfortable",
         "Practise pausing",
         "Band 7",
+        "Private example",
         "sensitive diagnostic",
         "name.wav",
         "82.5",
@@ -996,9 +1047,18 @@ async fn check_coach(pool: PgPool, scenario: Coach) {
     assert_eq!(calls.load(Ordering::SeqCst), count);
     assert!(!data.to_string().contains("sensitive diagnostic"));
     let issue = &data["feedback_issue"];
-    if matches!(scenario, Coach::Transient) {
+    if matches!(scenario, Coach::Transient | Coach::CorrectFluency) {
         assert!(issue.is_null());
-        assert!(logs.contains("http_status=503") && logs.contains("retrying=true"));
+        assert!(logs.contains("retrying=true"));
+        if matches!(scenario, Coach::CorrectFluency) {
+            assert!(logs.contains("fluency_reason=\"numeric_content\""));
+            assert_eq!(
+                data["fluency_suggestion"],
+                "Practise for 30 seconds. Repeat 3 times."
+            );
+        } else {
+            assert!(logs.contains("http_status=503"));
+        }
         assert!(logs.contains("groq_pronunciation succeeded") && logs.contains("attempt=2"));
         assert!(data["suggestion"].is_string());
     } else {
@@ -1018,6 +1078,8 @@ async fn check_coach(pool: PgPool, scenario: Coach) {
         assert!(data["suggestion"].is_null());
     }
     if matches!(scenario, Coach::Partial) {
+        assert_eq!(issue["reasons"], json!({"pronunciation":"band_reference"}));
+        assert!(logs.contains("pronunciation_reason=\"band_reference\""));
         assert_eq!(
             data["fluency_suggestion"],
             "Practise pausing between phrases."
@@ -1028,6 +1090,14 @@ async fn check_coach(pool: PgPool, scenario: Coach) {
             .call("POST", &path, &c.teacher, reopen.clone(), 200)
             .await;
         assert_eq!(cached["fluency_suggestion"], data["fluency_suggestion"]);
+        assert!(cached.get("feedback_rejections").is_none());
+        assert_eq!(
+            sqlx::query_scalar::<_, Value>("SELECT feedback_rejections FROM pronunciation_results")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            json!({"pronunciation":"band_reference"})
+        );
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         reopen["selection"] = json!({"revision":0,"excluded":[]});
         let completed = c.client.call("POST", &path, &c.teacher, reopen, 200).await;
@@ -1036,6 +1106,13 @@ async fn check_coach(pool: PgPool, scenario: Coach) {
         assert!(completed["feedback_issue"].is_null());
         assert_eq!(calls.load(Ordering::SeqCst), 3);
     }
+    assert_eq!(
+        sqlx::query_scalar::<_, Value>("SELECT feedback_rejections FROM pronunciation_results")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        json!({})
+    );
     server.abort();
     assert_eq!(
         sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")

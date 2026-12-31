@@ -75,7 +75,10 @@ pub(crate) async fn upload(
     .map_err(database_error)?;
     if let Some((id, same, stored)) = prior {
         return match stored {
-            None => Err(StatusCode::SERVICE_UNAVAILABLE),
+            None => {
+                tracing::warn!(code = "in_progress", "assignment upload pending");
+                Err(StatusCode::SERVICE_UNAVAILABLE)
+            }
             Some(name) if same && name == filename => Ok((StatusCode::CREATED, Json(id))),
             _ => Err(StatusCode::CONFLICT),
         };
@@ -138,7 +141,10 @@ pub(crate) async fn upload(
         tx.commit().await.map_err(database_error)?;
         state.materials.reschedule_cleanup();
         Ok((StatusCode::CREATED,Json(id)))
-    }).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?
+    }).await.map_err(|_| {
+        tracing::error!("assignment upload task failed");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?
 }
 
 pub(crate) async fn link(

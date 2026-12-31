@@ -673,7 +673,13 @@ async fn liveness_works_without_postgres_but_health_requires_it() {
     let live = client.request("GET", "/api/live", "", Value::Null).await;
     assert_eq!(live.status(), StatusCode::NO_CONTENT);
     assert_eq!(live.headers()["cache-control"], "private, no-store");
+    use tracing::instrument::WithSubscriber;
+    let (output, subscriber) = crate::diagnostics::capture("info");
     client
         .call("GET", "/api/health", "", Value::Null, 503)
+        .with_subscriber(subscriber)
         .await;
+    let logs = std::fs::read_to_string(output.path()).unwrap();
+    assert!(logs.contains("database health check failed"));
+    assert_eq!(logs.matches("ERROR").count(), 1);
 }

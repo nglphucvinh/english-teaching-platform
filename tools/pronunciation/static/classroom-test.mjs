@@ -132,7 +132,7 @@ try {
     const status=await t.getByText(/The pronunciation comment did not pass/).textContent();
     assert.match(status,/One automatic retry was made/);
     const reference=status.match(/Reference ([a-f0-9]{12})/)[1];
-    assert.deepEqual(diagnostics,["groq_pronunciation reference="+reference+" code=invalid_pronunciation attempts=2"]);
+    assert.deepEqual(diagnostics,["groq_pronunciation reference="+reference+" code=invalid_pronunciation attempts=2 pronunciation_reason=band_reference fluency_reason=none"]);
     await button(t,"Retry pronunciation feedback").click();
     await t.getByText(/Word choices saved/).waitFor();
     assert.equal(await button(t,"Retry pronunciation feedback").count(),0);

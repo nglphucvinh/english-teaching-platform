@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50) and the [Speaking Transcriber through Step 23B.1d.3](deploy/render.md#staging-results-for-pr-78) are on Render staging. Next, [verify pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50) and the [Speaking Transcriber through PR #79](deploy/render.md#staging-results-for-pr-79) are on Render staging. Next, deploy the feedback validation update. Verify [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -376,8 +376,17 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 #### Groq pronunciation feedback reliability
 
-- [ ] Merge and deploy full review-word coverage, recurring pattern guidance, one bounded retry, independent validation and [diagnostic references](deploy/render.md#diagnose-groq-pronunciation-feedback).
+- [x] Merge [PR #79](https://github.com/nglphucvinh/english-teaching-platform/pull/79) at `ded78b0` and confirm [both Render services and health endpoints](deploy/render.md#staging-results-for-pr-79). Include all review words, recurring pattern guidance, one bounded retry and independent validation.
+- [x] Confirm [API diagnostics](deploy/render.md#diagnose-groq-pronunciation-feedback) with the owner's `RUST_LOG` setting. Two attempts failed with `invalid_fluency`. A manual retry succeeded. The rejected rule was unknown.
 - [ ] Verify a synthetic exclusion across pages, preservation of the valid criterion during a retry and matching references in the browser and API logs. Confirm the retry uses no Azure seconds.
+
+#### Groq feedback validation
+
+- [x] Allow practice counts and durations, normalize whitespace and reject score and band references. Log [fixed reasons](deploy/render.md#validation-reasons-after-migration-0035) by field without logging learner or provider content.
+- [x] Test targeted automatic and manual retries with simulated providers. Preserve valid comments across reopen, reset reasons when choices change and verify that retries spend no Azure quota.
+- [x] Apply the [backend logging policy](deploy/render.md#backend-log-levels) in [PR #80](https://github.com/nglphucvinh/english-teaching-platform/pull/80). Keep busy and rate-limited calls at `WARN`, log recovery at `INFO` and escalate exhausted retries and credential failures to `ERROR`. Avoid duplicate HTTP alerts.
+- [ ] After deployment, confirm the API log filter covers all backend modules. Check the next Groq retry by reference and verify that a rate limit stays at `WARN`.
+- [ ] Merge and deploy the API with [migration 0035](backend/migrations/0035_pronunciation_feedback_rejections.sql), verify staging migration history and deploy the frontend. Check the new diagnostic fields on the next validation failure and verify coaching with synthetic speech.
 
 **Follow-up phases**
 

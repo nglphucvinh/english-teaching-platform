@@ -181,7 +181,7 @@ pub(super) async fn cleanup(pool: PgPool) {
         .execute(&pool)
         .await
         {
-            tracing::warn!(%error,"Could not remove expired work drafts");
+            database_error(error);
         }
     }
 }

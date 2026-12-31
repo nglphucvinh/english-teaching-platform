@@ -138,7 +138,7 @@ pub(crate) async fn complete(
         .slots
         .clone()
         .try_acquire_owned()
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        .map_err(upload_busy)?;
     // Claim exactly once. Keep cleanup away until after the bounded storage work.
     sqlx::query("UPDATE lesson_uploads SET finishing=true WHERE object_key=$1")
         .bind(&input.key)
