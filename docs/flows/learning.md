@@ -142,11 +142,14 @@ flowchart TD
 
 ## 12 · Reviewing a recording from class
 
-The [Speaking Transcriber](../../README.md#speaking-transcriber) keeps teacher drafts private. New teacher uploads use the platform agreement. Older pending requests still require student approval for the named provider and purpose. Withdrawal or a switch to manual work discards pending responses. [PR #78 on staging](../../deploy/render.md#staging-results-for-pr-78) adds [word review](../azure-pronunciation.md#review-recognition-errors-before-sharing) before or after Groq coaching.
+For [private assessments](../speaking-transcriber.md#private-assessments-in-tools), start in **Tools**. For a review that can go to an enrolled student, start in **Grading** or **Courses**. The [Speaking Transcriber](../../README.md#speaking-transcriber) keeps teacher drafts private. New teacher uploads use the platform agreement. Older pending requests still require student approval for the named provider and purpose. Withdrawal or a switch to manual work discards pending responses. [PR #78 on staging](../../deploy/render.md#staging-results-for-pr-78) adds [word review](../azure-pronunciation.md#review-recognition-errors-before-sharing) before or after Groq coaching.
 
 ```mermaid
 flowchart TD
-    A["Choose the student, exercise and recording"] --> B{"How should the review start?"}
+    T["Tools → Speaking Assessment"] --> U["Choose Part 1, 2 or 3, enter the exercise and upload audio"]
+    U --> B{"How should the review start?"}
+    A["Course → Speaking"] --> V["Choose the student, exercise and recording"]
+    V --> B
     B -->|Private AI preview| C["Transcribe answers and draft feedback"]
     B -->|Manual| M["Teacher writes the transcript and feedback"]
     C -->|Failed| R{"Retry the preview?"}
@@ -166,12 +169,14 @@ flowchart TD
     N --> G["Check the transcript and feedback against the recording"]
     O --> G
     G --> I{"Enough evidence for all four scores?"}
-    I -->|Yes| J["Teacher enters scores and approves estimate"]
-    J --> K["Choose whether to share corrected transcripts"]
-    I -->|No| K
+    I -->|Yes| J["Teacher enters scores"]
+    J --> Q{"Where did the review start?"}
+    I -->|No| Q
+    Q -->|Tools| S["Keep in private review history"]
+    Q -->|Course| K["Approve any estimate and choose whether to share corrected transcripts"]
     K --> L["Preview and return feedback to the selected student"]
 ```
 
 **Check** Groq coaching runs automatically for eligible clips unless the teacher chooses to review the words first. Reopening a saved clip and updating feedback use no Azure seconds. An explicit recheck of an older truncated assessment consumes quota. Returning feedback clears private drafts, word choices and saved assessments. Course points stay unchanged.
 
-**Deleting a review** The active course teacher can [delete a draft or returned review](../speaking-transcriber.md#deleting-a-review) from the list. Confirmation removes access immediately. [R2 cleanup](../../deploy/render.md#staging-results-for-pr-84) follows a five-minute grace period. Speaking homework stays in Assignments.
+**Deleting a review** In Tools, the owner can delete a review from **Private review history**. The active course teacher can [delete a draft or returned review](../speaking-transcriber.md#deleting-a-review) from the list. Confirmation removes access immediately. [R2 cleanup](../../deploy/render.md#staging-results-for-pr-84) follows a five-minute grace period. Speaking homework stays in Assignments.

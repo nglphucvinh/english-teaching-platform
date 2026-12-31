@@ -1,6 +1,6 @@
 # Speaking transcriber for teachers
 
-**[Review deletion on Render staging](../deploy/render.md#staging-results-for-pr-84) · 31 December 2026.** Teachers can review a recording against an IELTS exercise, edit feedback and optionally share a teacher-scored practice estimate. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**[Teacher Tools on Render staging](../deploy/render.md#staging-results-for-pr-86) · 31 December 2026.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Private assessments in Tools
 
@@ -12,7 +12,7 @@ Edits save automatically. Choose **View saved review** to read the transcript al
 
 ## Current teacher workflow
 
-Sign in as a teacher and use either route.
+For a course review, sign in as a teacher and use either route.
 
 - **Grading → Speaking transcriber** — Select a course and choose **Open transcriber**.
 - **Courses → your course → Speaking** — Open the transcriber directly in the course.
@@ -27,7 +27,9 @@ The teacher sees each answer with its transcript and note, then four criterion c
 
 ## Deleting a review
 
-In an active course, the course teacher can choose **Delete** beside **Open review**. Check the exercise and student. Choose **Cancel** or press **Escape** to keep the review. The red **Delete** button permanently removes the review, transcript, pronunciation checks and feedback. If the review changed in another tab, choose **Refresh speaking** and check it again before confirming.
+Choose **Delete** beside **Open review**. In **Tools → Speaking Assessment → Private review history**, check the exercise, part and date. In an active course, check the exercise and student.
+
+Choose **Cancel** or press **Escape** to keep the review. The red **Delete** button permanently removes the review, transcript, pronunciation checks and feedback. If another tab changed the review, choose **Refresh history** in Tools or **Refresh speaking** in the course before confirming again.
 
 Students immediately lose access to returned feedback and playback. Speaking homework in Assignments and course grades stay unchanged. The audio may still appear in R2 during the [five-minute grace period](../deploy/render.md#staging-results-for-pr-84). The platform then removes it automatically and retries if it cannot verify removal.
 

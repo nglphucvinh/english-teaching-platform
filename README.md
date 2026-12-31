@@ -24,7 +24,7 @@ Teachers can [review every flagged word](docs/azure-pronunciation.md#review-reco
 
 Follow the [Render, Neon and Cloudflare R2 setup guide](deploy/render.md) and [Step 18 checklist](checklist.md#step-18--production-deployment). Start with staging in Singapore. The [Linux VM deployment](deploy/README.md) remains a disabled fallback. Local development still uses Trunk, the API on port 3000 and local material storage.
 
-**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #84 deployment record](deploy/render.md#staging-results-for-pr-84) for the latest staging confirmation and remaining checks. Production remains disabled.
+**[Open IELTS Classroom on staging](https://etp-web-staging.onrender.com)** to try the [teacher and student workspaces](#teacher-and-student-workspaces). Use a normal window for one role and a private window for the other. Follow the [two-account walkthrough](deploy/render.md#test-as-a-teacher-and-student) with synthetic data only. See the [PR #86 deployment record](deploy/render.md#staging-results-for-pr-86) and [remaining checks](checklist.md#step-23--ielts-simulator-and-practice). Production remains disabled.
 
 **Hosting costs.** Staging uses the free Render and Neon plans. The [22 December staging test](deploy/render.md#staging-results-for-pr-40) measured a 51% smaller WebAssembly download with Brotli compression. Neon suspended with a signed-in teacher tab open. Reload older tabs once to pick up the new inbox behavior. The first request after an idle period can take longer.
 
@@ -177,6 +177,7 @@ After sign-in, **Courses** shows **Course library** for teachers and **My course
 | Enroll a student as a teacher | Open a draft or active course and choose **Students → Enroll student** |
 | Find homework, assessments or progress | Open an active course and choose **Assignments**, **Assessments** or **Progress** |
 | Practise Reading or Writing | Open an active course and choose [Practice](#ielts-simulator-and-practice) |
+| Assess a recording privately without a course or student | [Tools → Speaking Assessment](docs/speaking-transcriber.md#private-assessments-in-tools) |
 | Review a recording from class | [Grading → Speaking transcriber](#speaking-transcriber) |
 | Review submissions across classes | **Grading** in the teacher navigation |
 | Read messages or check the schedule | **Inbox → Messages** or **Calendar** in the main navigation |
@@ -411,9 +412,9 @@ For older [Step 23A reviews](deploy/render.md#staging-results-for-pr-51), permis
 
 ### Transcriber API and deployment
 
-Teacher Tools requires [migration 0036](backend/migrations/0036_teacher_tools.sql). The private endpoints under `/api/tools` reuse the transcriber, audio uploads and draft editor. Each teacher has a separate allowance of 200 files and 2 GiB, including pending uploads and recordings awaiting cleanup. Course storage quotas are unchanged.
+[Teacher Tools is live on Render staging](deploy/render.md#staging-results-for-pr-86) and requires [migration 0036](backend/migrations/0036_teacher_tools.sql). The private endpoints under `/api/tools` reuse the transcriber, audio uploads and draft editor. Each teacher has a separate allowance of 200 files and 2 GiB, including pending uploads and recordings awaiting cleanup. Course storage quotas are unchanged.
 
-Render staging runs [migration 0035](backend/migrations/0035_pronunciation_feedback_rejections.sql) and the frontend with [browser diagnostics](deploy/render.md#validation-reasons-after-migration-0035). Groq feedback can include practice instructions such as “Repeat 3 times”. If a comment fails validation, the retry asks Groq to correct that field and keeps any valid comment. The [pronunciation endpoints and runtime](docs/azure-pronunciation.md#api-and-privacy) are independent of the [preview provider](backend/migrations/0029_speaking_provider.sql). This includes [teacher reviews](backend/migrations/0027_speaking_reviews.sql) and [preview jobs](backend/migrations/0028_speaking_previews.sql). Configure secrets on the backend only. For Render, select the API service and open **Environment**.
+[Migration 0035](backend/migrations/0035_pronunciation_feedback_rejections.sql) added the feedback validation reasons used in [browser diagnostics](deploy/render.md#validation-reasons-after-migration-0035). Groq feedback can include practice instructions such as “Repeat 3 times”. If a comment fails validation, the retry asks Groq to correct that field and keeps any valid comment. The [pronunciation endpoints and runtime](docs/azure-pronunciation.md#api-and-privacy) are independent of the [preview provider](backend/migrations/0029_speaking_provider.sql). This includes [teacher reviews](backend/migrations/0027_speaking_reviews.sql) and [preview jobs](backend/migrations/0028_speaking_previews.sql). Configure secrets on the backend only. For Render, select the API service and open **Environment**.
 
 | Backend setting | Purpose |
 | --- | --- |
@@ -430,17 +431,18 @@ Use one WAV, MP3, WebM or M4A file up to 24 MB. Recordings, transcripts and ques
 
 Use synthetic data on staging. Include review records and private audio in backups. Unfinished reviews persist outside the 30-day work draft cleanup. Decide retention and deletion before production.
 
-When the course teacher confirms deletion, one PostgreSQL transaction removes the review (including any transcript, draft and returned feedback), pronunciation results and file metadata, and queues the recording’s object key in `material_cleanup`. After the five-minute download grace period, the worker deletes the object from private storage and checks its absence with `HEAD`. Failure to delete or verify leaves the job queued for retry. Check that the storage account can delete under `assignments/` and distinguish a missing object from an access error. Backups and copies already downloaded are outside this workflow.
+When the teacher who owns a review confirms deletion, one PostgreSQL transaction removes the review (including any transcript, draft and returned feedback), pronunciation results and file metadata, and queues the recording’s object key in `material_cleanup`. After the five-minute download grace period, the worker deletes the object from private storage and checks its absence with `HEAD`. Failure to delete or verify leaves the job queued for retry. Check that the storage account can delete under `assignments/` and distinguish a missing object from an access error. Backups and copies already downloaded are outside this workflow.
 
-All routes require bearer authentication under `/api/courses/{course}`.
+All routes require bearer authentication. Use `/api/courses/{course}` for course reviews. For standalone assessments, use `/api/tools` with the same upload, playback, list, detail, preview, pronunciation, draft and deletion paths. Omit `student_id`, choose part `1`, `2` or `3` and use `returned=false` when deleting. Only the owner has access. Consent, legacy transcription and returning feedback are course-only operations.
 
 | Method and path | Purpose |
 | --- | --- |
+| `GET /assignment-files/{id}` | Play a recording that the signed-in user can access. |
 | `POST /assignment-files?speaking=true` | Stage a teacher recording using the private upload headers and a unique retry key. |
-| `POST /transcriber` | Save `file_id`, `student_id`, `title`, `part` (string 1, 2, 3 or mock) and `questions`. Echo the advertised `speech_provider` (`Groq` or `OpenAI`). Use `ai_mode` of `private` or `manual`. Reuse the file ID for retries. |
+| `POST /transcriber` | Save `file_id`, `title`, `part` and `questions`. Course reviews require `student_id` and also allow `mock` as the part. Echo the advertised `speech_provider` (`Groq` or `OpenAI`). Use `ai_mode` of `private` or `manual`. Reuse the file ID for retries. |
 | `POST /transcriber/{id}/pronunciation` | Check a learner clip with `start_ms`, `end_ms` and the current `attempts` count. The clip must span 1,000–180,000 ms. See [saved word choices and feedback requests](docs/azure-pronunciation.md#api-and-privacy). |
 | `GET /transcriber` and `GET /transcriber/{id}` | List or open accessible reviews. Students see their own requests and returned results only. |
-| `DELETE /transcriber/{id}?version={version}&returned={returned}` | The active course’s teacher can delete a review using the version and returned flag from the list. This revokes recording access immediately and queues the audio for storage cleanup after five minutes. |
+| `DELETE /transcriber/{id}?version={version}&returned={returned}` | The owner can delete a standalone review or an active course review using the version and returned flag from the list. This revokes recording access immediately and queues the audio for storage cleanup after five minutes. |
 | `PUT /transcriber/{id}/consent` | Send `allow`, `speech_provider` and the consent `version`. Combined permission requires `feedback: true`. |
 | `POST /transcriber/{id}/preview` | Send the current `generation` and `retry` (true to retry, false to continue manually). |
 | `POST /transcriber/{id}/transcript` | Generate or reuse a legacy transcript after transcription-only opt-in. |
