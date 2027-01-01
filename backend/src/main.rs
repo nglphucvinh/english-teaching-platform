@@ -602,6 +602,18 @@ fn router(app_state: AppState) -> Router {
             get(transcriber::list).post(transcriber::create),
         )
         .route(
+            "/api/tools/transcriber/folders",
+            post(transcriber::folders::create),
+        )
+        .route(
+            "/api/tools/transcriber/folders/{id}",
+            axum::routing::put(transcriber::folders::rename).delete(transcriber::folders::remove),
+        )
+        .route(
+            "/api/tools/transcriber/move",
+            axum::routing::put(transcriber::folders::relocate),
+        )
+        .route(
             "/api/tools/transcriber/{id}",
             get(transcriber::detail).delete(transcriber::remove),
         )

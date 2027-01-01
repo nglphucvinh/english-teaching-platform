@@ -3,6 +3,8 @@ use ielts_feedback::Released;
 use workspace::{Icon, ReviewTarget};
 #[path = "feedback_style.rs"]
 mod feedback_style;
+#[path = "speaking_folders.rs"]
+mod folders;
 #[path = "overall.rs"]
 mod overall;
 #[path = "pronunciation.rs"]
@@ -35,6 +37,8 @@ pub(crate) fn Shortcut(open: Callback<(i64, &'static str)>) -> impl IntoView {
 
 #[derive(Clone, Deserialize)]
 struct Item {
+    folder_id: Option<i64>,
+    folder_version: Option<i64>,
     id: i64,
     version: Option<i64>,
     student: Option<String>,
@@ -91,6 +95,8 @@ impl Item {
 }
 #[derive(Clone, Deserialize)]
 struct Index {
+    #[serde(default)]
+    folders: Vec<folders::Folder>,
     items: Vec<Item>,
     speech_provider: Option<SpeechProvider>,
 }
@@ -136,6 +142,7 @@ enum Screen {
 }
 #[derive(Clone, Copy)]
 struct Desk {
+    library: folders::Library,
     nav: Navigation,
     api: Api,
     course: Option<i64>,
@@ -201,6 +208,7 @@ impl Desk {
                     if self.busy.is_disposed() {
                         return Err(accounts::UNAVAILABLE);
                     }
+                    if self.course.is_none() && file.is_some(){self.library.uploaded();}
                     self.page.set(None);
                 }
                 if let Some(id) = selected {
@@ -222,6 +230,7 @@ impl Desk {
                         .send::<Index>(Request::get(&self.url()), None)
                         .await?;
                     if !self.busy.is_disposed() {
+                        self.library.refresh(data.folders);
                         self.provider.set_value(data.speech_provider)
                     }
                     Ok(Screen::List(data.items))
@@ -239,7 +248,16 @@ impl Desk {
                     {
                         self.nav.refresh_checks();
                     }
-                    self.show(page)
+                    if self.course.is_none()
+                        && matches!(page, Screen::List(_))
+                        && self
+                            .page
+                            .with_untracked(|p| matches!(p, Some(Screen::List(_))))
+                    {
+                        self.page.set(Some(page));
+                    } else {
+                        self.show(page)
+                    }
                 }
                 Err(e) => self.error.set(e),
             }
@@ -249,6 +267,7 @@ impl Desk {
 #[component]
 pub(crate) fn Reviews(api: Api, course: Option<i64>, teacher: bool, active: bool) -> impl IntoView {
     let desk = Desk {
+        library: folders::Library::new(),
         nav: expect_context::<Navigation>(),
         api: api
             .with_conflict("This review changed. Refresh Speaking and reopen it.")
@@ -331,6 +350,7 @@ pub(crate) fn Reviews(api: Api, course: Option<i64>, teacher: bool, active: bool
             </div>})}
             <Show when=move||desk.busy.get()><p role="status">"Working…"</p></Show>
             <Show when=move||!desk.error.get().is_empty()><p role="alert" class="error-message">{move||desk.error.get()}</p></Show>
+            {private.then(||view!{<folders::Dialog desk=desk />})}
             {move||desk.page.get().map(|screen|match screen{
                 Screen::List(items)=>view!{<History desk=desk items=items />}.into_any(),
                 Screen::Tools=>view!{<Tools desk=desk />}.into_any(),
@@ -377,7 +397,7 @@ fn SpeakingParts(desk: Desk) -> impl IntoView {
         <div class="tools-grid speaking-parts">
             {[("1","Interview","Interview about familiar topics"),("2","Assessments","Long turn with a cue card"),("3","Discussion","Discussion and follow-up questions")].into_iter().map(|(n,icon,description)|view!{
                 <button class="card tool-option" disabled=move||desk.busy.get() on:click=move|_|{
-                    desk.error.set("");desk.show(Screen::New(Some(n)))
+                    desk.error.set("");desk.library.start();desk.show(Screen::New(Some(n)))
                 }>
                     <span class="tool-icon"><Icon name=icon /></span>
                     <strong>{format!("Speaking Part {n}")}</strong>
@@ -408,7 +428,6 @@ impl HistoryStatus {
 
 #[component]
 fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
-    use pronunciation::JobState;
     let labels = |items: &[Item]| {
         items
             .iter()
@@ -463,8 +482,10 @@ fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
             }
         });
     }
+    if desk.course.is_none() {
+        return view!{<SpeakingParts desk=desk /><folders::LibraryView desk=desk items=items states=states/>}.into_any();
+    }
     view! {
-        {desk.course.is_none().then(||view!{<SpeakingParts desk=desk />})}
         {desk.course.is_some().then(||view!{<p>{if desk.teacher{"Review recordings from class. Speaking homework stays in Assignments. Practice estimates are separate from course grades."}else{"Listen to your recordings and read feedback from your teacher."}}</p>})}
         {(desk.course.is_some()&&desk.teacher&&desk.active).then(||view!{
             <button class="primary-button" disabled=move||desk.busy.get() on:click=move|_|{desk.error.set("");desk.page.set(Some(Screen::New(None)))}>"New speaking review"</button>
@@ -472,15 +493,9 @@ fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
         {items.is_empty().then(||view!{<p class="empty-state">"No speaking reviews yet."</p>})}
         {items.into_iter().map(|item|{
             let id=item.id;
-            let name=item.label();
-            let status=item.status();
             view!{
                 <article class="voice-row">
-                    <div class="voice-summary"><small>{name}</small><h3>{item.title.clone()}</h3><span role="status">{move||states.with(|s|s.get(&id).map_or(status,|row|row.label))}</span>
-                        <span class="check-state" role="status" class:failed=move||states.with(|s|s.get(&id).and_then(|row|row.pronunciation)==Some(JobState::Failed))>
-                            {move||states.with(|s|s.get(&id).and_then(|row|row.pronunciation).map(JobState::label))}
-                        </span>
-                    </div>
+                    <ReviewSummary item=item.clone() states=states/>
                     <div class="course-actions">
                         <button class="secondary-button" disabled=move||desk.busy.get() on:click=move|_|desk.load(Some(id),None)>"Open review"</button>
                         {item.version.filter(|_|desk.teacher && desk.active).map(|version|view!{
@@ -490,6 +505,23 @@ fn History(desk: Desk, items: Vec<Item>) -> impl IntoView {
                 </article>
             }
         }).collect_view()}
+    }.into_any()
+}
+
+type HistoryStates = RwSignal<std::collections::BTreeMap<i64, HistoryStatus>>;
+
+#[component]
+fn ReviewSummary(item: Item, states: HistoryStates) -> impl IntoView {
+    use pronunciation::JobState;
+    let id = item.id;
+    let name = item.label();
+    let status = item.status();
+    view! {
+                    <div class="voice-summary"><small>{name}</small><h3>{item.title.clone()}</h3><span role="status">{move||states.with(|s|s.get(&id).map_or(status,|row|row.label))}</span>
+                        <span class="check-state" role="status" class:failed=move||states.with(|s|s.get(&id).and_then(|row|row.pronunciation)==Some(JobState::Failed))>
+                            {move||states.with(|s|s.get(&id).and_then(|row|row.pronunciation).map(JobState::label))}
+                        </span>
+                    </div>
     }
 }
 
@@ -499,6 +531,7 @@ fn DeleteReview(desk: Desk, item: Item, version: i64) -> impl IntoView {
     let error = RwSignal::new("");
     let id = item.id;
     let returned = item.returned;
+    let folder_version = item.folder_version;
     let student = item.label();
     let description = format!("delete-review-{id}");
     let open = move |_| {
@@ -517,7 +550,10 @@ fn DeleteReview(desk: Desk, item: Item, version: i64) -> impl IntoView {
         desk.error.set("");
         desk.busy.set(true);
         spawn_local(async move {
-            let url = format!("{}/{id}?version={version}&returned={returned}", desk.url());
+            let mut url = format!("{}/{id}?version={version}&returned={returned}", desk.url());
+            if let Some(v) = folder_version {
+                url.push_str(&format!("&folder_version={v}"));
+            }
             let result = desk.api.send::<i64>(Request::delete(&url), None).await;
             if desk.busy.is_disposed() {
                 return;
@@ -529,6 +565,11 @@ fn DeleteReview(desk: Desk, item: Item, version: i64) -> impl IntoView {
                         dialog.close();
                     }
                     desk.nav.refresh_checks();
+                    if desk.course.is_none() {
+                        desk.library.clear_notice();
+                        desk.load(None, None);
+                        return;
+                    }
                     desk.page.update(|page| {
                         if let Some(Screen::List(items)) = page {
                             items.retain(|item| item.id != id);
@@ -623,6 +664,10 @@ fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
         if provider == SpeechProvider::Groq && mode.get_untracked() == "private" {
             data["simple_english"] = json!(simple.get_untracked());
         }
+        let folder = desk.library.upload.get_untracked();
+        if desk.course.is_none() && folder > 0 {
+            data["folder_id"] = json!(folder);
+        }
         if let Some(id) = student.get_untracked() {
             data["student_id"] = json!(id);
         }
@@ -647,6 +692,7 @@ fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
                 </select></label>})}
                 <div class:voice-grid=desk.course.is_some()>
                     <label>"Exercise title"<input required maxlength="200" placeholder="Exercise 5 · Fashion" on:input=move|e|title.set(event_target_value(&e)) /></label>
+                    {desk.course.is_none().then(||view!{<folders::Picker desk=desk/>})}
                     {desk.course.is_some().then(||view!{<label>"Speaking part"<select on:change=move|e|part.set(event_target_value(&e))>
                         <option value="1">"Part 1 · Interview"</option><option value="2">"Part 2 · Long turn"</option>
                         <option value="3">"Part 3 · Discussion"</option><option value="mock">"Full mock"</option>

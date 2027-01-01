@@ -2187,7 +2187,7 @@ async fn tool_recording(c: &Class, part: &str, mode: &str) -> i64 {
     tool_recording_with_provider(c, part, mode, "OpenAI").await
 }
 
-async fn tool_recording_with_provider(c: &Class, part: &str, mode: &str, provider: &str) -> i64 {
+async fn stage_tool_audio(c: &Class) -> i64 {
     let response = c
         .client
         .raw(
@@ -2199,8 +2199,11 @@ async fn tool_recording_with_provider(c: &Class, part: &str, mode: &str, provide
         )
         .await;
     assert_eq!(response.status(), 201);
-    let id: i64 =
-        serde_json::from_slice(&to_bytes(response.into_body(), 100).await.unwrap()).unwrap();
+    serde_json::from_slice(&to_bytes(response.into_body(), 100).await.unwrap()).unwrap()
+}
+
+async fn tool_recording_with_provider(c: &Class, part: &str, mode: &str, provider: &str) -> i64 {
+    let id = stage_tool_audio(c).await;
     let data = json!({"file_id":id,"part":part,"ai_mode":mode,"title":"Fashion","speech_provider":provider,
         "questions":["Are you interested in fashion?","What clothes do you wear?"]});
     for (field, value) in [
@@ -2290,7 +2293,11 @@ async fn teacher_tools_keep_audio_drafts_and_scores_private(pool: PgPool) {
         saved["content"]["marking"]["speaking"],
         json!([6.0, 6.5, 6.0, 5.5])
     );
-    let delete = format!("{review}?version=1&returned=false");
+    let legacy = format!("{review}?version=1&returned=false");
+    c.client
+        .call("DELETE", &legacy, &c.teacher, Value::Null, 409)
+        .await;
+    let delete = format!("{legacy}&folder_version=0");
     c.client
         .call("DELETE", &delete, &other, Value::Null, 404)
         .await;
@@ -2696,7 +2703,7 @@ async fn pronunciation_notifications_are_private_scoped_and_claimed_once(pool: P
     c.client
         .call(
             "DELETE",
-            &format!("{TOOLS}/{id}?version=0&returned=false"),
+            &format!("{TOOLS}/{id}?version=0&returned=false&folder_version=0"),
             &c.teacher,
             Value::Null,
             200,
@@ -2972,4 +2979,460 @@ async fn corrected_transcripts_use_only_saved_evidence_in_the_saved_style(pool: 
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(saved, load().await);
     server.abort();
+}
+
+const FOLDERS: &str = "/api/tools/transcriber/folders";
+const MOVE: &str = "/api/tools/transcriber/move";
+fn removal(folder: &Value, delete_reviews: bool) -> String {
+    format!(
+        "{FOLDERS}/{}?stamp={}&delete_reviews={delete_reviews}",
+        folder["id"],
+        folder["stamp"].as_str().unwrap()
+    )
+}
+
+#[sqlx::test]
+async fn speaking_folder_upload_checks_owner_before_consuming_staged_audio(pool: PgPool) {
+    let c = class(&pool).await;
+    let other = teacher(&c.client, &c.admin, "other@example.com").await;
+    let own = c
+        .client
+        .call("POST", FOLDERS, &c.teacher, json!({"name":"Own"}), 200)
+        .await;
+    let foreign = c
+        .client
+        .call("POST", FOLDERS, &other, json!({"name":"Other"}), 200)
+        .await;
+    let id = stage_tool_audio(&c).await;
+    let submit = |folder: &Value, status: u16| {
+        c.client.call("POST",TOOLS,&c.teacher,
+        json!({"file_id":id,"title":"Test","part":"1","questions":["Test?"],"folder_id":folder}),status)
+    };
+    submit(&foreign["id"], 404).await;
+    let (a, b) = tokio::join!(submit(&own["id"], 201), submit(&own["id"], 201));
+    assert_eq!((a, b), (json!(id), json!(id)));
+    submit(&Value::Null, 409).await;
+    let index = c
+        .client
+        .call("GET", TOOLS, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(index["folders"][0]["total"], 1);
+    assert_eq!(index["items"][0]["folder_id"], own["id"]);
+}
+
+#[sqlx::test]
+async fn speaking_folders_are_owner_only_and_moves_are_atomic(pool: PgPool) {
+    let c = class(&pool).await;
+    let other = teacher(&c.client, &c.admin, "other@example.com").await;
+    let teacher = &c.teacher;
+    let list = || c.client.call("GET", TOOLS, teacher, Value::Null, 200);
+    let name = json!({"name":"  Phuoc "});
+    c.client
+        .call("POST", FOLDERS, &c.student, name.clone(), 403)
+        .await;
+    let a = c
+        .client
+        .call("POST", FOLDERS, teacher, name.clone(), 200)
+        .await;
+    assert_eq!(a["name"], "Phuoc");
+    assert_eq!(a["total"], 0);
+    for invalid in [
+        " ",
+        "phuoc",
+        "ALL reviews",
+        "Ungrouped",
+        "two\nlines",
+        &"x".repeat(61),
+    ] {
+        c.client
+            .call("POST", FOLDERS, teacher, json!({"name":invalid}), 422)
+            .await;
+    }
+    let b = c
+        .client
+        .call("POST", FOLDERS, teacher, json!({"name":"Mai"}), 200)
+        .await;
+    let foreign = c.client.call("POST", FOLDERS, &other, name, 200).await;
+    assert_eq!(
+        c.client.call("GET", TOOLS, &other, Value::Null, 200).await["folders"],
+        json!([foreign])
+    );
+    let url = format!("{FOLDERS}/{}", a["id"]);
+    let rename = json!({"revision":0,"name":"Phuoc A"});
+    c.client
+        .call("PUT", &url, &other, rename.clone(), 404)
+        .await;
+    c.client
+        .call("DELETE", &removal(&a, true), &other, Value::Null, 404)
+        .await;
+    c.client
+        .call("PUT", &url, teacher, rename.clone(), 200)
+        .await;
+    c.client.call("PUT", &url, teacher, rename, 409).await;
+    c.client
+        .call("DELETE", &removal(&a, false), teacher, Value::Null, 409)
+        .await;
+    let first = tool_recording(&c, "1", "manual").await;
+    let second = tool_recording(&c, "3", "manual").await;
+    let before = list().await;
+    assert!(before["items"][0]["folder_id"].is_null());
+    let (course, _, _) = c.audio_review(false).await;
+    let course_id = course.rsplit('/').next().unwrap().parse::<i64>().unwrap();
+    let course_list = c
+        .client
+        .call("GET", &c.reviews(), teacher, Value::Null, 200)
+        .await;
+    assert!(course_list.get("folders").is_none());
+    c.client
+        .call(
+            "POST",
+            &c.reviews(),
+            teacher,
+            json!({"student_id":c.student_id,"file_id":course_id,
+        "part":"1","title":"Test","questions":["Test?"],"folder_id":a["id"]}),
+            422,
+        )
+        .await;
+    let one = json!({"id":first,"version":0,"destination":a["id"]});
+    c.client
+        .call(
+            "PUT",
+            MOVE,
+            &other,
+            json!([{"id":first,"version":0,"destination":foreign["id"]}]),
+            409,
+        )
+        .await;
+    c.client
+        .call("PUT", MOVE, teacher, json!([one, one]), 422)
+        .await;
+    for invalid in [
+        json!({"id":second,"version":0,"destination":foreign["id"]}),
+        json!({"id":second,"version":1,"destination":a["id"]}),
+        json!({"id":course_id,"version":0,"destination":a["id"]}),
+    ] {
+        c.client
+            .call("PUT", MOVE, teacher, json!([one, invalid]), 409)
+            .await;
+    }
+    assert_eq!(list().await, before);
+    c.client.call("PUT", MOVE, teacher, json!([one]), 200).await;
+    let legacy = format!("{TOOLS}/{first}?version=0&returned=false");
+    for url in [legacy.clone(), format!("{legacy}&folder_version=0")] {
+        c.client
+            .call("DELETE", &url, teacher, Value::Null, 409)
+            .await;
+    }
+    let bulk = json!([{"id":first,"version":1,"destination":b["id"]},{"id":second,"version":0,"destination":b["id"]}]);
+    c.client.call("PUT", MOVE, teacher, bulk, 200).await;
+    let after = list().await;
+    assert_eq!(after["folders"][0]["total"], 2);
+    for (i, item) in after["items"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(item["version"], before["items"][i]["version"]);
+        assert_eq!(item["saved_at"], before["items"][i]["saved_at"]);
+        assert_eq!(item["folder_id"], b["id"]);
+    }
+    let undo = json!([{"id":first,"version":2,"destination":a["id"]},{"id":second,"version":1,"destination":0}]);
+    c.client.call("PUT", MOVE, teacher, undo.clone(), 200).await;
+    c.client.call("PUT", MOVE, teacher, undo, 409).await;
+    let restored = list().await;
+    assert_eq!(restored["items"][1]["folder_id"], a["id"]);
+    assert!(restored["items"][0]["folder_id"].is_null());
+    c.client
+        .call(
+            "DELETE",
+            &removal(&restored["folders"][1], false),
+            teacher,
+            Value::Null,
+            200,
+        )
+        .await;
+    assert_eq!(list().await["items"][1]["folder_version"], 4);
+    c.client
+        .call(
+            "DELETE",
+            &removal(&restored["folders"][0], true),
+            teacher,
+            Value::Null,
+            200,
+        )
+        .await;
+    let create_and_move = |version: i64, expected: u16| {
+        c.client.call(
+            "POST",
+            FOLDERS,
+            teacher,
+            json!({"name":"New","reviews":[
+                {"id":first,"version":4},{"id":second,"version":version}
+            ]}),
+            expected,
+        )
+    };
+    create_and_move(1, 409).await;
+    assert_eq!(list().await["folders"], json!([]));
+    let created = create_and_move(2, 200).await;
+    assert_eq!(created["total"], 2);
+    assert_eq!(list().await["items"][0]["folder_id"], created["id"]);
+}
+
+#[sqlx::test]
+async fn speaking_folder_deletion_rechecks_contents_jobs_and_recordings(pool: PgPool) {
+    let c = class(&pool).await;
+    let teacher = &c.teacher;
+    let list = || c.client.call("GET", TOOLS, teacher, Value::Null, 200);
+    let folder = c
+        .client
+        .call("POST", FOLDERS, teacher, json!({"name":"Phuoc"}), 200)
+        .await;
+    let first = tool_recording(&c, "1", "manual").await;
+    let second = tool_recording(&c, "2", "manual").await;
+    let spare = tool_recording(&c, "3", "manual").await;
+    let place = |id: i64, version: i64, destination: &Value| json!({"id":id,"version":version,"destination":destination});
+    c.client
+        .call(
+            "PUT",
+            MOVE,
+            teacher,
+            json!([place(first, 0, &folder["id"])]),
+            200,
+        )
+        .await;
+    let stale = list().await;
+    // The total is unchanged but the recording was replaced in a different tab.
+    c.client
+        .call(
+            "PUT",
+            MOVE,
+            teacher,
+            json!([place(first, 1, &json!(0)), place(second, 0, &folder["id"])]),
+            200,
+        )
+        .await;
+    c.client
+        .call(
+            "DELETE",
+            &removal(&stale["folders"][0], true),
+            teacher,
+            Value::Null,
+            409,
+        )
+        .await;
+    c.client
+        .call(
+            "PUT",
+            MOVE,
+            teacher,
+            json!([place(first, 2, &folder["id"])]),
+            200,
+        )
+        .await;
+    let stale = list().await;
+    c.client
+        .call(
+            "PUT",
+            &format!("/api/tools/drafts/transcriber/{first}"),
+            teacher,
+            draft(),
+            200,
+        )
+        .await;
+    c.client
+        .call(
+            "DELETE",
+            &removal(&stale["folders"][0], true),
+            teacher,
+            Value::Null,
+            409,
+        )
+        .await;
+    sqlx::query(
+        "INSERT INTO pronunciation_jobs (file_id,enrollment,start_ms,end_ms) VALUES ($1,0,0,10000)",
+    )
+    .bind(second)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let busy = list().await;
+    assert_eq!(busy["folders"][0]["busy"], true);
+    c.client
+        .call(
+            "DELETE",
+            &removal(&busy["folders"][0], true),
+            teacher,
+            Value::Null,
+            409,
+        )
+        .await;
+    sqlx::query(
+        "UPDATE pronunciation_jobs SET finished_at=now(),error_status=502 WHERE file_id=$1",
+    )
+    .bind(second)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let ready = list().await;
+    assert_eq!(ready["folders"][0]["busy"], false);
+    assert_eq!(ready["folders"][0]["total"], 2);
+    c.client
+        .call(
+            "DELETE",
+            &removal(&ready["folders"][0], true),
+            teacher,
+            Value::Null,
+            200,
+        )
+        .await;
+    let after = list().await;
+    assert_eq!(after["items"].as_array().unwrap().len(), 1);
+    assert_eq!(after["items"][0]["id"], spare);
+    for id in [first, second] {
+        c.client
+            .call(
+                "GET",
+                &format!("/api/tools/assignment-files/{id}"),
+                teacher,
+                Value::Null,
+                404,
+            )
+            .await;
+    }
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM material_cleanup WHERE uploader_id IS NOT NULL AND course_id IS NULL").fetch_one(&pool).await.unwrap(),2);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM pronunciation_jobs")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+#[sqlx::test]
+async fn speaking_folder_move_validates_but_does_not_version_unchanged_items(pool: PgPool) {
+    let c = class(&pool).await;
+    let teacher = &c.teacher;
+    let list = || c.client.call("GET", TOOLS, teacher, Value::Null, 200);
+    let first = tool_recording(&c, "1", "manual").await;
+    let second = tool_recording(&c, "2", "manual").await;
+    let folder = c
+        .client
+        .call(
+            "POST",
+            FOLDERS,
+            teacher,
+            json!({"name":"Phuoc","reviews":[{"id":first,"version":0}]}),
+            200,
+        )
+        .await;
+    // A stale no-op must still invalidate the whole request. A valid no-op
+    // counts as accepted but leaves that review's placement version intact.
+    let mixed = |version| {
+        json!([
+            {"id":first,"version":version,"destination":folder["id"]},
+            {"id":second,"version":0,"destination":folder["id"]}
+        ])
+    };
+    c.client.call("PUT", MOVE, teacher, mixed(0), 409).await;
+    assert_eq!(c.client.call("PUT", MOVE, teacher, mixed(1), 200).await, 2);
+    let joined = list().await;
+    assert_eq!(joined["folders"][0]["total"], 2);
+    assert_eq!(joined["items"][1]["folder_version"], 1);
+    assert_eq!(joined["items"][0]["folder_version"], 1);
+    // Undo only the changed item. A mixed move to Ungrouped works too.
+    c.client
+        .call(
+            "PUT",
+            MOVE,
+            teacher,
+            json!([{"id":second,"version":1,"destination":0}]),
+            200,
+        )
+        .await;
+    let ungroup = json!([
+        {"id":second,"version":2,"destination":0},
+        {"id":first,"version":1,"destination":0}
+    ]);
+    c.client.call("PUT", MOVE, teacher, ungroup, 200).await;
+    let after = list().await;
+    assert_eq!(after["folders"][0]["total"], 0);
+    assert_eq!(after["items"][0]["folder_version"], 2);
+    assert_eq!(after["items"][1]["folder_version"], 2);
+}
+
+#[sqlx::test]
+async fn speaking_folder_blocks_deletion_during_synchronous_pronunciation(pool: PgPool) {
+    let (c, gate) = pronunciation_class(&pool, 1).await;
+    let id = tool_recording(&c, "1", "manual").await;
+    let path = format!("{TOOLS}/{id}/pronunciation");
+    let list = || c.client.call("GET", TOOLS, &c.teacher, Value::Null, 200);
+    let before = c
+        .client
+        .call(
+            "POST",
+            FOLDERS,
+            &c.teacher,
+            json!({"name":"Phuoc","reviews":[{"id":id,"version":0}]}),
+            200,
+        )
+        .await;
+    let check = c.client.call(
+        "POST",
+        &path,
+        &c.teacher,
+        json!({"start_ms":0,"end_ms":1000,"attempts":0}),
+        200,
+    );
+    let during = async {
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            while sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                == 0
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let current = list().await;
+        let busy = &current["folders"][0];
+        assert_eq!(busy["busy"], true);
+        assert!(current["items"][0]["pronunciation_state"].is_null());
+        for stamp in [&before, busy] {
+            c.client
+                .call(
+                    "DELETE",
+                    &removal(stamp, true),
+                    &c.teacher,
+                    Value::Null,
+                    409,
+                )
+                .await;
+        }
+        gate.notify_one();
+    };
+    let (saved, ()) = tokio::join!(check, during);
+    assert_eq!(saved["cached"], false);
+    assert_eq!(list().await["folders"][0]["busy"], false);
+    // A failed new check must release the lease without waiting for its expiry.
+    c.client
+        .call(
+            "POST",
+            &path,
+            &c.teacher,
+            json!({"start_ms":1000,"end_ms":2000,"attempts":1}),
+            429,
+        )
+        .await;
+    let done = list().await;
+    assert_eq!(done["folders"][0]["busy"], false);
+    c.client
+        .call(
+            "DELETE",
+            &removal(&done["folders"][0], true),
+            &c.teacher,
+            Value::Null,
+            200,
+        )
+        .await;
 }

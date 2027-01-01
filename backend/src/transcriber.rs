@@ -1,5 +1,7 @@
 //! Private teacher uploads. A learner sees a permission request or a finished review.
 use super::*;
+#[path = "speaking_folders.rs"]
+pub(super) mod folders;
 #[path = "overall.rs"]
 mod overall;
 #[path = "transcript_feedback.rs"]
@@ -22,6 +24,7 @@ use sqlx::types::Json as DbJson;
 #[serde(deny_unknown_fields)]
 pub(super) struct New {
     file_id: i64,
+    folder_id: Option<i64>,
     student_id: Option<i64>,
     title: String,
     part: String,
@@ -81,7 +84,8 @@ pub(super) async fn create(
         ("request", true, false) => "waiting",
         _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
     };
-    if course.is_some() != new.student_id.is_some()
+    if (course.is_some() && new.folder_id.is_some())
+        || course.is_some() != new.student_id.is_some()
         || (course.is_none() && (new.permission_requested || new.part == "mock"))
         || new.storage_confirmed == Some(false)
         || !matches!(new.part.as_str(), "1" | "2" | "3" | "mock")
@@ -117,7 +121,7 @@ pub(super) async fn create(
     };
     // The staged file is the retry key. Never reassign it to another learner.
     let prior: Option<bool> = sqlx::query_scalar(
-        "SELECT student_id IS NOT DISTINCT FROM $3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8 AND speech_provider=$9 AND initial_simple_english=$11
+        "SELECT student_id IS NOT DISTINCT FROM $3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8 AND speech_provider=$9 AND initial_simple_english=$11 AND folder_id IS NOT DISTINCT FROM $12
          FROM speaking_reviews WHERE file_id=$1 AND course_id IS NOT DISTINCT FROM $2 AND teacher_id=$10",
     )
     .bind(new.file_id)
@@ -131,6 +135,7 @@ pub(super) async fn create(
     .bind(provider)
     .bind(user.id)
     .bind(new.simple_english)
+    .bind(new.folder_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -151,6 +156,9 @@ pub(super) async fn create(
     {
         return Err(StatusCode::CONFLICT);
     }
+    if let Some(id) = new.folder_id {
+        folders::check(&mut tx, user.id, id).await?;
+    }
     assignments::files::link(&mut tx, user.id, course, None, Some(new.file_id)).await?;
     let (name, size): (String, i64) =
         sqlx::query_as("SELECT filename,size_bytes FROM assignment_files WHERE id=$1")
@@ -165,10 +173,10 @@ pub(super) async fn create(
     }
     sqlx::query(
         "INSERT INTO speaking_reviews(file_id,course_id,teacher_id,student_id,
-        title,part,questions,permission_requested,ai_mode,ai_status,ai_authorized_at,draft_started_at,ai_tries,speech_provider,preview_enrollment,initial_simple_english)
+        title,part,questions,permission_requested,ai_mode,ai_status,ai_authorized_at,draft_started_at,ai_tries,speech_provider,preview_enrollment,initial_simple_english,folder_id)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
             CASE WHEN $9='private' THEN now() END,CASE WHEN $9='private' THEN now() END,
-            CASE WHEN $9='private' THEN 1 ELSE 0 END,$11,$12,$13)",
+            CASE WHEN $9='private' THEN 1 ELSE 0 END,$11,$12,$13,$14)",
     )
     .bind(new.file_id)
     .bind(course)
@@ -183,6 +191,7 @@ pub(super) async fn create(
     .bind(provider)
     .bind((mode=="private").then_some(enrollment))
     .bind(new.simple_english)
+    .bind(new.folder_id)
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -203,10 +212,12 @@ pub(super) async fn list(
     State(state): State<AppState>,
     Path(WorkspacePath { course }): Path<WorkspacePath>,
 ) -> Result<Json<Value>, StatusCode> {
-    let mut tx = access(&state.database, &user, course, false, false).await?;
+    // Keep folder membership stable across the two history reads.
+    let mut tx = access(&state.database, &user, course, false, course.is_none()).await?;
     let items: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',r.file_id,'student',u.display_name,'title',r.title,
          'version',CASE WHEN r.teacher_id=$2 THEN r.version END,
+         'folder_id',r.folder_id,'folder_version',CASE WHEN r.course_id IS NULL THEN r.folder_version END,
          'pronunciation_state',CASE WHEN r.teacher_id=$2 AND r.released IS NULL THEN
              (SELECT state FROM pronunciation_job_status WHERE file_id=r.file_id AND enrollment=COALESCE(e.version,0)) END,
          'saved_at',CASE WHEN r.course_id IS NULL THEN extract(epoch FROM r.saved_at)::bigint END,
@@ -226,9 +237,11 @@ pub(super) async fn list(
     .fetch_all(&mut *tx)
     .await
     .map_err(database_error)?;
-    Ok(Json(
-        json!({"items":items,"enabled":state.transcriber.is_some(),"speech_provider":state.speech_provider()}),
-    ))
+    let mut index = json!({"items":items,"enabled":state.transcriber.is_some(),"speech_provider":state.speech_provider()});
+    if course.is_none() {
+        index["folders"] = json!(folders::list(&mut tx, user.id).await?);
+    }
+    Ok(Json(index))
 }
 
 pub(super) async fn detail(
@@ -429,6 +442,7 @@ pub(super) struct Save {
 
 #[derive(FromRow)]
 struct Stored {
+    folder_version: i64,
     count: i32,
     ai_status: String,
     speech_provider: String,
@@ -471,7 +485,7 @@ async fn locked(
 ) -> Result<Stored, StatusCode> {
     lock_owner(tx, course, id, teacher).await?;
     sqlx::query_as(
-        "SELECT jsonb_array_length(questions) AS count,version,ai_status,speech_provider,
+        "SELECT jsonb_array_length(questions) AS count,version,folder_version,ai_status,speech_provider,
         extract(epoch FROM saved_at)::bigint AS saved_at,content,release_request
         FROM speaking_reviews WHERE file_id=$1",
     )
@@ -483,6 +497,7 @@ async fn locked(
 
 #[derive(Deserialize)]
 pub(super) struct DeleteReview {
+    folder_version: Option<i64>,
     version: i64,
     returned: bool,
 }
@@ -497,29 +512,39 @@ pub(super) async fn remove(
     let mut tx = access(&state.database, &user, course, true, true).await?;
     let row = locked(&mut tx, course, id, user.id).await?;
     // Returning feedback changes student access without bumping the draft version.
-    if input.version != row.version || input.returned != row.release_request.is_some() {
+    // Older Tools clients lack placement information and must refresh before deleting.
+    if (course.is_none() && input.folder_version != Some(row.folder_version))
+        || input.version != row.version
+        || input.returned != row.release_request.is_some()
+    {
         return Err(StatusCode::CONFLICT);
     }
-    sqlx::query("DELETE FROM speaking_reviews WHERE file_id=$1")
-        .bind(id)
-        .execute(&mut *tx)
+    remove_recordings(&mut tx, &[id]).await?;
+    tx.commit().await.map_err(database_error)?;
+    state.materials.reschedule_cleanup();
+    Ok(Json(id))
+}
+
+// The caller has locked and authorized every review in this batch.
+async fn remove_recordings(db: &mut sqlx::PgConnection, ids: &[i64]) -> Result<(), StatusCode> {
+    sqlx::query("DELETE FROM speaking_reviews WHERE file_id=ANY($1)")
+        .bind(ids)
+        .execute(&mut *db)
         .await
         .map_err(database_error)?;
     // Revoke downloads now and give already authorized reads time to finish.
     sqlx::query(
         "WITH removed AS (
-            DELETE FROM assignment_files WHERE id=$1 RETURNING object_key,course_id,size_bytes,private_owner
+            DELETE FROM assignment_files WHERE id=ANY($1) RETURNING object_key,course_id,size_bytes,private_owner
          )
          INSERT INTO material_cleanup (object_key,course_id,size_bytes,uploader_id,delete_after)
          SELECT object_key,course_id,size_bytes,private_owner,NOW()+INTERVAL '5 minutes' FROM removed",
     )
-    .bind(id)
-    .execute(&mut *tx)
+    .bind(ids)
+    .execute(&mut *db)
     .await
     .map_err(database_error)?;
-    tx.commit().await.map_err(database_error)?;
-    state.materials.reschedule_cleanup();
-    Ok(Json(id))
+    Ok(())
 }
 
 pub(super) async fn read(

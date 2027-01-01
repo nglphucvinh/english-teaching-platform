@@ -2,6 +2,8 @@
 
 **Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. [Steps 23B.1d.5a and 23B.1d.5b are deployed and migration 0041 is verified](deploy/render.md#staging-results-for-pr-96). [Steps 23B.1d.6a–6d are deployed in PR #98](deploy/render.md#staging-results-for-pr-98). Test [transcript updates](deploy/render.md#verify-transcript-updates), [feedback style](deploy/render.md#verify-feedback-style), [overall feedback](deploy/render.md#verify-overall-feedback), [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
+**[Private review folders](docs/speaking-transcriber.md#organize-private-reviews)** · Steps 23B.1d.7a–7d are implemented locally. [Deploy and verify migration 0042](deploy/render.md#verify-private-review-folders) before enabling the new frontend on staging.
+
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
 Use the [flowcharts](docs/flows/README.md) to trace each workflow and this checklist to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
@@ -445,6 +447,15 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] **23B.1d.6d** Support direct edits, paste, original comparison, restore and undo in versioned private drafts. Reset approval and sharing after edits.
 - [x] Confirm [PR #98 on Render staging](deploy/render.md#staging-results-for-pr-98) at `2dbbbf3` for both services. Check speech startup, API and database health, anonymous access and frontend bundle integrity. No migration required.
 - [ ] Run the [transcript update walkthrough](deploy/render.md#verify-transcript-updates) in Tools and a course. Check live Groq wording, privacy, latency, cost and mobile usability.
+
+#### Steps 23B.1d.7a–7d — Private speaking review folders
+
+- [x] **23B.1d.7a** Add [private folders](docs/speaking-transcriber.md#organize-private-reviews), owner checks, counts, creation and renaming. Keep existing reviews in Ungrouped.
+- [x] **23B.1d.7b** Support drag and drop, keyboard and touch Move, multi-selection and Undo across original locations. Reject partial moves and stale versions.
+- [x] **23B.1d.7c** Confirm full folder counts and default to keeping reviews. Recheck changes and processing before permanent deletion. Revoke audio access and queue cleanup.
+- [x] **23B.1d.7d** Search titles and folders, filter parts, sort by date or title and keep the selected view. Offer a folder picker and inline creation during upload.
+- [x] Run private folder integration tests and Chrome walkthroughs with synthetic recordings and simulated providers, including keyboard cancellation, Undo and the narrow layout.
+- [ ] Deploy the API first, verify [migration 0042](backend/migrations/0042_private_speaking_folders.sql) on Neon, then deploy the web build. Complete the [staging walkthrough](deploy/render.md#verify-private-review-folders) on desktop and a phone with synthetic reviews.
 
 **Follow-up phases**
 

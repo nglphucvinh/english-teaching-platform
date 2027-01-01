@@ -122,6 +122,21 @@ Deploy the API with [migration 0039](../backend/migrations/0039_private_preview_
 4. Verify that only the owner can request suggestions. In the course, check the recording again and return the review. Verify the learner sees only the accepted feedback and no undo history. Confirm the Tools review stays private. Record the deployed commit, live quality, latency and cost before tutor validation.
 5. Check that the daily count increases once per Groq request and survives edits. The limit is 10 attempts per review per UTC day. Use the local simulated provider tests to exercise exhaustion without spending the live allowance.
 
+### Verify private review folders
+
+Steps 23B.1d.7a–7d require [migration 0042](../backend/migrations/0042_private_speaking_folders.sql). Deploy the API first. Confirm the intended commit and healthy database, then check the following on the staging Neon branch before deploying the matching web build. Expect a successful migration and both relations. No new provider keys or worker settings are needed.
+
+```sql
+SELECT version, success FROM _sqlx_migrations WHERE version = 42;
+SELECT to_regclass('public.speaking_review_folders'), to_regclass('public.speaking_folder_status');
+```
+
+1. Use test accounts and disposable synthetic recordings. Open [Private review history](../docs/speaking-transcriber.md#organize-private-reviews) in Tools. Check existing reviews appear in All reviews and Ungrouped. Create and rename a test folder. Check a second teacher, a learner and course Speaking cannot see it.
+2. Start a part from the folder. Check its default, override it and create another folder after selecting audio. Save manually and reopen. Check filters, titles, folder search, counts, sorting and the current location. Check keyboard operation and a physical phone.
+3. Move a mixed selection, undo, drag an item to Ungrouped and drop another outside the targets. Confirm audio, timestamps, scores, drafts and alerts remain intact. Moves must make no provider requests.
+4. Open deletion with a search active. Check the full count, Cancel focus, Escape and the default to keep all reviews. Move one item from a second tab before confirming. Expect a conflict. Refresh and verify folder-only removal preserves every review. Confirm that processing disables permanent removal.
+5. For a folder containing **only disposable test data**, explicitly select permanent removal. Confirm the count, then check the test alerts and playback links disappear and the R2 cleanup queue drains after the five-minute grace period. Record the deployed commits, migration result and observed checks. Roll back the web client first if needed and retain the additive schema and folder data.
+
 ### Verify transcript updates
 
 **[Steps 23B.1d.6a–6d are deployed on Render staging](#staging-results-for-pr-98).** Use synthetic speech for the remaining teacher checks. No migration, new service or key is required. Retain the existing Groq credentials and request limits. Keep a [compatible API](#speaking-draft-compatibility) on every instance that serves drafts with transcript history, including during rollback.
