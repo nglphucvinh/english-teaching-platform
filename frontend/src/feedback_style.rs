@@ -2,7 +2,7 @@
 use super::*;
 use ielts_feedback::refinement::{BeforeRewrite, Comments, Overall, Style};
 
-fn label(simple: bool) -> &'static str {
+pub(super) fn label(simple: bool) -> &'static str {
     if simple {
         "Simple English (A2)"
     } else {

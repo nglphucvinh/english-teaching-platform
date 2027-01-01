@@ -175,7 +175,13 @@ flowchart TD
     H -->|Without Groq| O["Save any changes to word choices"]
     N --> G["Check the transcript and feedback against the recording"]
     O --> G
-    G --> AE{"Change the feedback style in a Groq draft?"}
+    G --> AH{"Correct a Groq transcript?"}
+    AH -->|Edit or paste| AI["Compare with the recording and save or restore"]
+    AI -->|Suggest update| AJ["Compare one answer or a batch with optional IELTS comments"]
+    AJ --> AK["Keep current feedback, apply selected changes or undo"]
+    AK --> AE
+    AI -->|Manual feedback| AE
+    AH -->|Skip or unavailable| AE{"Change the feedback style in a Groq draft?"}
     AE -->|Skip or unavailable| AA{"Request an overall suggestion from a Groq preview?"}
     AE -->|Change| AF["Preview rewritten comments and select changes"]
     AF -->|Keep current| AA
@@ -194,6 +200,8 @@ flowchart TD
     Q -->|Course| K["Approve any estimate and choose whether to share corrected transcripts"]
     K --> L["Preview and return feedback to the selected student"]
 ```
+
+**[Transcript updates](../speaking-transcriber.md#update-feedback-after-correcting-a-transcript)** An answer request uses the selected questions and saved transcripts. IELTS comments use all nonempty answers. Review organization, vocabulary and grammar separately from audio evidence. Request the goal after approving the criteria.
 
 **[Feedback style](../speaking-transcriber.md#choose-the-feedback-style)** A rewrite uses the saved answer notes, criterion comments and overall text. It keeps transcripts and scoring unchanged.
 

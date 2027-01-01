@@ -1025,6 +1025,32 @@ async fn mock_coach_with_gate(
         if matches!(gate,Some(CoachGate::Simple)) {
             assert_eq!(simple,schema["name"]!="speaking_rewrite");
         }
+        if schema["name"]=="speaking_transcript_update" {
+            let input:Value=serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+            let keys=schema["schema"]["required"].as_array().unwrap();
+            let mut output=json!({});
+            for key in keys {
+                let key=key.as_str().unwrap();
+                output[key]=json!(match key {
+                    "answer_1"=>"Explain what you like.",
+                    "answer_2"=>"Give a clothing example.",
+                    "vocabulary"=>"Try a word for colour.",
+                    "grammar"=>"Check your verbs.",
+                    "coherence"=>"Link ideas with because.",
+                    _=>panic!("Unexpected target")
+                });
+            }
+            for answer in input.as_object().unwrap().values(){
+                assert_eq!(answer.as_object().unwrap().len(),2);
+                assert!(answer["question"].is_string() && answer["transcript"].is_string());
+            }
+            if matches!(gate,Some(CoachGate::Simple)) {
+                assert_eq!(input["answer_1"],json!({"question":"Are you interested in fashion?","transcript":"Yes, I like fashion."}));
+                assert_eq!(input.as_object().unwrap().len(),if keys.len()==1{1}else{2});
+            }
+            counter.fetch_add(1,Ordering::SeqCst);
+            return Json(json!({"choices":[{"finish_reason":"stop","message":{"content":output.to_string()}}]})).into_response();
+        }
         if schema["name"]=="speaking_rewrite" {
             let input:Value=serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
             assert_eq!(input.as_object().unwrap().len(),3);
@@ -1982,6 +2008,7 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
     assert_eq!(report["released"]["criteria"][3], comment);
     assert_eq!(report["released"]["feedback"], "Accepted overall comment.");
     assert!(report["released"].get("overall").is_none());
+    assert!(report["released"].get("transcripts").is_none());
     assert!(report["released"].get("style").is_none());
     assert!(!report.to_string().contains("Private overall comment."));
     c.client
@@ -2854,5 +2881,91 @@ async fn private_preview_notifications_ignore_cancellation_and_stale_enrollments
         .await
         .unwrap();
     assert_eq!(inbox().await["alerts"], json!([]));
+    server.abort();
+}
+
+#[sqlx::test]
+async fn corrected_transcripts_use_only_saved_evidence_in_the_saved_style(pool: PgPool) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (provider, server) =
+        mock_coach_with_gate(calls.clone(), Coach::Success, Some(CoachGate::Simple)).await;
+    let c = class_with_client(&pool, Client::with_transcriber(&pool, Some(provider))).await;
+    let (path, save, _) = c.make_with_style(false, "private", "Groq", true).await;
+    wait_for(&c, &path, "ready").await;
+    let endpoint = format!("{path}/overall");
+    let load = || c.client.call("GET", &save, &c.teacher, Value::Null, 200);
+    let initial = load().await;
+    let mut content = initial["content"].clone();
+    assert_eq!(content["transcripts"]["rows"][0]["original"], "A little.");
+    content["answers"][0]["transcript"] = json!("Yes, I like fashion.");
+    content["answers"][0]["note"] = json!("Private correction.");
+    let mut invalid = content.clone();
+    invalid["transcripts"]["rows"][0]["original"] = json!("Tampered");
+    c.client
+        .call(
+            "PUT",
+            &save,
+            &c.teacher,
+            json!({"version":1,"content":invalid}),
+            422,
+        )
+        .await;
+    // An older UI can still save without erasing the original.
+    content.as_object_mut().unwrap().remove("transcripts");
+    let old = c
+        .client
+        .call(
+            "PUT",
+            &save,
+            &c.teacher,
+            json!({"version":1,"content":content}),
+            200,
+        )
+        .await;
+    assert!(old["content"].get("transcripts").is_none());
+    let saved = load().await;
+    assert_eq!(
+        saved["content"]["transcripts"],
+        initial["content"]["transcripts"]
+    );
+    let one = json!({"version":2,"transcript_update":[{"answer":0}]});
+    c.client
+        .call("POST", &endpoint, &c.student, one.clone(), 403)
+        .await;
+    for body in [
+        json!({"version":2,"transcript_update":[]}),
+        json!({"version":2,"transcript_update":[{"answer":2}]}),
+        json!({"version":2,"transcript_update":["grammar","grammar"]}),
+        json!({"version":2,"transcript_update":["pronunciation"]}),
+        json!({"version":2,"transcript_update":["grammar"],"rewrite_simple_english":false}),
+    ] {
+        c.client
+            .call("POST", &endpoint, &c.teacher, body, 422)
+            .await;
+    }
+    c.client
+        .call(
+            "POST",
+            &endpoint,
+            &c.teacher,
+            json!({"version":1,"transcript_update":["grammar"]}),
+            409,
+        )
+        .await;
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let note = c.client.call("POST", &endpoint, &c.teacher, one, 200).await;
+    assert_eq!(note, json!(["Explain what you like."]));
+    let batch=c.client.call("POST",&endpoint,&c.teacher,json!({"version":2,"transcript_update":["coherence",{"answer":0},"vocabulary","grammar"]}),200).await;
+    assert_eq!(
+        batch,
+        json!([
+            "Link ideas with because.",
+            "Explain what you like.",
+            "Try a word for colour.",
+            "Check your verbs."
+        ])
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(saved, load().await);
     server.abort();
 }

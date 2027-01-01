@@ -114,6 +114,16 @@ Deploy the API with [migration 0039](../backend/migrations/0039_private_preview_
 4. Verify that only the owner can request suggestions. In the course, check the recording again and return the review. Verify the learner sees only the accepted feedback and no undo history. Confirm the Tools review stays private. Record the deployed commit, live quality, latency and cost before tutor validation.
 5. Check that the daily count increases once per Groq request and survives edits. The limit is 10 attempts per review per UTC day. Use the local simulated provider tests to exercise exhaustion without spending the live allowance.
 
+### Verify transcript updates
+
+**Steps 23B.1d.6a–6d · Pending deployment.** Deploy the API first, then the static site. No migration, new service or key is required. Retain the existing Groq credentials and request limits. Once a draft stores transcript history, keep a compatible API deployed for that draft.
+
+1. In Tools and a course, create authorized [Groq previews](../docs/speaking-transcriber.md#update-feedback-after-correcting-a-transcript) using synthetic speech. Try both feedback styles. Verify manual mode hides suggestions.
+2. Paste a replacement and cancel, then replace it. Verify the original, restore and undo. Reopen after saving and check the reminder. Confirm no provider calls during edits.
+3. Suggest one note. Check **Keep mine**, retry, accept and undo. Edit while waiting and verify the suggestion disappears. Test a stale tab and withdrawn permission. Confirm the saved text is protected.
+4. Change two answers. Include all three text criteria in a batch. Skip one note and verify its reminder remains. Confirm pacing, pronunciation, exclusions, evidence, scores and timestamps are intact. Check a manually edited fluency comment too.
+5. Review the goal from the accepted comments. Verify reapproval, optional transcript sharing, privacy after release and narrow layouts. Check Groq quality, latency and cost, including the shared daily limit. Use operation `speaking_transcript_update` for diagnostics and keep speech and student text out of logs.
+
 ### Verify feedback style
 
 [PR #96 is deployed and migration 0041 is verified](#staging-results-for-pr-96). Use synthetic recordings for the remaining checks in Tools and a course. Existing reviews default to Standard English. No new key or service is required.

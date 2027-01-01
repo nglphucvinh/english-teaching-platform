@@ -9,6 +9,9 @@ mod overall;
 mod pronunciation;
 #[path = "refinement.rs"]
 mod refinement;
+#[path = "transcript_feedback.rs"]
+mod transcript_feedback;
+use ielts_feedback::transcript::{Target, Tracking};
 
 #[component]
 pub(crate) fn Shortcut(open: Callback<(i64, &'static str)>) -> impl IntoView {
@@ -1025,6 +1028,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
     let history = RwSignal::new(None::<ielts_feedback::refinement::Refinement>);
     let overall = RwSignal::new(None::<ielts_feedback::refinement::Overall>);
     let style = RwSignal::new(None::<ielts_feedback::refinement::Style>);
+    let tracking = RwSignal::new(None::<Tracking>);
     let edited_note = RwSignal::new(false);
     let switching = RwSignal::new(false);
     let can_suggest = assisted
@@ -1048,6 +1052,9 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
         true,
         move || {
             let mut data = json!({"answers":answers.get(),"feedback":message.get(),"marking":editor.marking.get(),"criteria":criteria.get()});
+            if let Some(saved) = tracking.get() {
+                data["transcripts"] = json!(saved);
+            }
             if let Some(saved) = style.get() {
                 data["style"] = json!(saved);
             }
@@ -1067,6 +1074,8 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                 message.set(data["feedback"].as_str().unwrap_or_default().into());
                 editor.restore(&data);
                 criteria.set(serde_json::from_value(data["criteria"].clone()).unwrap_or_default());
+                tracking
+                    .set(serde_json::from_value(data["transcripts"].clone()).unwrap_or_default());
                 style.set(serde_json::from_value(data["style"].clone()).unwrap_or_default());
                 history.set(serde_json::from_value(data["refinement"].clone()).unwrap_or_default());
                 overall.set(serde_json::from_value(data["overall"].clone()).unwrap_or_default());
@@ -1154,6 +1163,21 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
         invalidate: Callback::new(move |()| invalidate()),
         text_changed: Callback::new(move |()| text_changed()),
     };
+    let updates = transcript_feedback::Updates {
+        desk,
+        id,
+        draft,
+        controls: refinement,
+        answers,
+        tracking,
+        style,
+        blocked: Signal::derive(move || {
+            checking.get() || pending_words.get() || switching.get() || edited_note.get()
+        }),
+        enabled: can_suggest,
+        session: Default::default(),
+    };
+    updates.watch();
     let remaining = Signal::derive(move || {
         if draft.editable() {
             criteria.with(|v| {
@@ -1197,6 +1221,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                 <p>"The first draft uses the transcript. A pronunciation check can update feedback on pacing and pronunciation. Listen to verify the suggestions."</p>
                 <details><summary>"Original Whisper transcript"</summary><p class="task-copy">{detail.generated.clone().unwrap_or_default()}</p></details>
             })}
+            {can_suggest.then(||view!{<transcript_feedback::Batch updates=updates />})}
             {(legacy || (detail.cancelled && detail.generated.is_some())).then(||view!{<Generated provider=provider desk=desk id=id allowed=legacy&&detail.item.allowed requested=legacy initial=detail.generated answers=answers share=share editor=editor />})}
             {detail.questions.into_iter().enumerate().map(|(i,q)|{
                 let seconds=move||answers.with(|a|a[i].seconds);
@@ -1214,12 +1239,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                             <button class="link-button" disabled=move||audio.get().is_none()||seconds().is_none()
                                 on:click=move|_|if let Some(s)=seconds(){play_at(audio,s)}>"Play answer"</button>
                         </div>
-                        <label>{if private{"Transcript"}else{"Student transcript"}}<textarea rows="4" maxlength="50000"
-                            prop:value=move||answers.with(|a|a[i].transcript.clone())
-                            on:input=move|e|{text_changed();answers.update(|a|a[i].transcript=event_target_value(&e))}></textarea></label>
-                        <label>"Feedback on this answer"<textarea rows="2" maxlength="2000"
-                            prop:value=move||answers.with(|a|a[i].note.clone())
-                            on:input=move|e|{text_changed();answers.update(|a|a[i].note=event_target_value(&e))}></textarea></label>
+                        <transcript_feedback::AnswerFields updates=updates i=i private=private />
                     </article>
                 }
             }).collect_view()}
@@ -1227,8 +1247,14 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                 <h4>"IELTS Speaking feedback"</h4>
                 {ielts_feedback::Rubric::Speaking.criteria().into_iter().enumerate().map(|(i,name)|view!{
                     <label>{name}<textarea maxlength="2000" rows="3" prop:value=move||criteria.with(|v|v[i].clone())
-                        on:input=move|e|{refinement.edit(i,event_target_value(&e));}></textarea></label>
+                        on:input=move|e|{
+                            if let Some(&target)=Target::CRITERIA.get(i) {
+                                tracking.update(|h|if let Some(h)=h {h.forget(target);});
+                            }
+                            refinement.edit(i,event_target_value(&e));
+                        }></textarea></label>
                     {refinement.actions(i,name)}
+                    {Target::CRITERIA.get(i).map(|&target|updates.undo_button(target))}
                 }).collect_view()}
             </article>
             <overall::Field desk=desk id=id draft=draft controls=refinement message=message history=overall enabled=can_suggest />

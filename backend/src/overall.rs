@@ -8,6 +8,7 @@ use std::{sync::LazyLock, time::Duration};
 pub(crate) struct Request {
     version: i64,
     rewrite_simple_english: Option<bool>,
+    transcript_update: Option<Vec<Target>>,
 }
 
 const DAILY_LIMIT: i32 = 10;
@@ -117,6 +118,9 @@ pub(crate) async fn suggest(
     Json(input): Json<Request>,
 ) -> Result<Json<Value>, StatusCode> {
     require_role(&user, "teacher")?;
+    if input.rewrite_simple_english.is_some() && input.transcript_update.is_some() {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     let provider = state
         .transcriber
         .as_ref()
@@ -128,18 +132,24 @@ pub(crate) async fn suggest(
     // and increment speaking_reviews.version (see transcriber::save).
     let snapshot = async |tx: &mut sqlx::PgConnection| {
         let enrollment = lock_owner(tx, course, id, user.id).await?;
-        let (generation, DbJson(review)) = sqlx::query_as::<_, (i64, DbJson<Review>)>(
-            "SELECT draft_generation, content FROM speaking_reviews
+        let (generation, DbJson(review), DbJson(questions)) =
+            sqlx::query_as::<_, (i64, DbJson<Review>, DbJson<Vec<String>>)>(
+                "SELECT draft_generation, content, questions FROM speaking_reviews
              WHERE file_id=$1 AND version=$2 AND released IS NULL AND content IS NOT NULL
              AND ai_status='ready' AND speech_provider='Groq' AND ai_authorized_at IS NOT NULL
              AND (ai_mode='private' OR (ai_mode='request' AND allow_transcription))",
-        )
-        .bind(id)
-        .bind(input.version)
-        .fetch_optional(tx)
-        .await
-        .map_err(database_error)?
-        .ok_or(StatusCode::CONFLICT)?;
+            )
+            .bind(id)
+            .bind(input.version)
+            .fetch_optional(tx)
+            .await
+            .map_err(database_error)?
+            .ok_or(StatusCode::CONFLICT)?;
+        let evidence = input
+            .transcript_update
+            .as_deref()
+            .map(|targets| transcript_feedback::evidence(targets, &questions, &review))
+            .transpose()?;
         let simple = review.style.is_some_and(|s| s.simple);
         let comments = Comments {
             notes: if input.rewrite_simple_english.is_some() {
@@ -150,14 +160,15 @@ pub(crate) async fn suggest(
             criteria: review.criteria,
             feedback: review.feedback,
         };
-        Ok::<_, StatusCode>((enrollment, generation, simple, comments))
+        Ok::<_, StatusCode>((enrollment, generation, simple, comments, evidence))
     };
     let mut tx = access(&state.database, &user, course, true, false).await?;
     let saved = snapshot(&mut tx).await?;
-    let (_, _, simple, comments) = &saved;
+    let (_, _, simple, comments, evidence) = &saved;
     let criteria = &comments.criteria;
     if input.rewrite_simple_english == Some(*simple)
         || (input.rewrite_simple_english.is_none()
+            && evidence.is_none()
             && criteria
                 .iter()
                 .any(|s| s.trim().is_empty() || !valid(s, 2000)))
@@ -198,6 +209,13 @@ pub(crate) async fn suggest(
             json!(comments),
             rewrite_schema(comments.notes.len()),
         )
+    } else if let (Some(targets), Some(evidence)) = (&input.transcript_update, evidence) {
+        (
+            "speaking_transcript_update",
+            feedback_instructions(transcript_feedback::INSTRUCTIONS, *simple),
+            evidence.clone(),
+            transcript_feedback::schema(targets),
+        )
     } else {
         (
             "speaking_overall",
@@ -232,7 +250,10 @@ pub(crate) async fn suggest(
     }
     let feedback = choice["message"]["content"]
         .as_str()
-        .and_then(|s| parse_response(s, input.rewrite_simple_english.map(|_| comments)))
+        .and_then(|s| match &input.transcript_update {
+            Some(targets) => transcript_feedback::parse(s, targets),
+            None => parse_response(s, input.rewrite_simple_english.map(|_| comments)),
+        })
         .ok_or_else(|| call.failed("invalid_response"))?;
     let mut tx = access(&state.database, &user, course, true, false).await?;
     if snapshot(&mut tx).await? != saved {
