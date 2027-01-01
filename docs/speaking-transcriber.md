@@ -1,6 +1,6 @@
 # Speaking transcriber for teachers
 
-**[Simple English and selective rewrites on Render staging](../deploy/render.md#staging-results-for-pr-96) · 1 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**[Transcript updates](../deploy/render.md#staging-results-for-pr-98) and [simple English rewrites](../deploy/render.md#staging-results-for-pr-96) are on Render staging · 1 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Private assessments in Tools
 
@@ -48,7 +48,7 @@ Manual reviews and OpenAI previews do not show these controls. If a request fail
 
 ## Update feedback after correcting a transcript
 
-**Steps 23B.1d.6a–6d · [Staging checks pending](../deploy/render.md#verify-transcript-updates)**
+**Steps 23B.1d.6a–6d · [Deployed in PR #98](../deploy/render.md#staging-results-for-pr-98)** · The [teacher walkthrough](../deploy/render.md#verify-transcript-updates) with live Groq is still pending.
 
 In a ready Groq draft in **Tools → Speaking Assessment** or **Course → Speaking Transcriber**, listen to the answer first. A student's written version may be more polished than their speech. Correct what the recognizer misheard and keep spoken grammar mistakes, repetitions and hesitations. Remove identifying details before requesting suggestions.
 
