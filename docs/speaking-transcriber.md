@@ -1,6 +1,6 @@
 # Speaking transcriber for teachers
 
-**[Speaking reviews and notifications on Render staging](../deploy/render.md#staging-results-for-prs-88-to-92) · 31 December 2026.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**[Overall feedback suggestions on Render staging](../deploy/render.md#staging-results-for-pr-94) · 1 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Private assessments in Tools
 
@@ -97,7 +97,7 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | [23B.1d.2 · Speech runtime reliability](../deploy/render.md#speech-runtime-reliability) | Allow one retry when an offline FFmpeg check times out. | [PR #75 deployed](../deploy/render.md#staging-results-for-pr-75). The owner confirmed Azure pronunciation works. |
 | [23B.1d.3 · Teacher review of pronunciation examples](azure-pronunciation.md#review-recognition-errors-before-sharing) | Review every page and exclude or restore misheard words before updating Groq feedback. | [PR #78 deployed](../deploy/render.md#staging-results-for-pr-78). Saved exclusions apply to one occurrence in one clip. |
 | [Groq feedback reliability](azure-pronunciation.md#if-groq-feedback-is-missing) | Use every included example and retry only missing comments. | [PR #79 deployed](../deploy/render.md#staging-results-for-pr-79). [PR #80](../deploy/render.md#staging-results-for-pr-80) accepts practice counts and durations and gives Groq specific correction instructions on retry. |
-| [23B.1d.4 · Overall feedback](#update-overall-feedback) | Request a short Groq suggestion from the four saved comments in Tools or a course. | Review, regenerate, keep, apply or undo. [Staging verification pending](../deploy/render.md#verify-overall-feedback). |
+| [23B.1d.4 · Overall feedback](#update-overall-feedback) | Request a short Groq suggestion from the four saved comments in Tools or a course. | [PR #94 deployed and migration 0040 verified](../deploy/render.md#staging-results-for-pr-94). [Live Groq walkthrough pending](../deploy/render.md#verify-overall-feedback). |
 | [23B.1e · Tutor validation](../BRD.md#speaking-transcriber-sequence) | Compare suggestions with tutor judgments. | Evaluate false alarms, missed issues, cost and teacher time. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 

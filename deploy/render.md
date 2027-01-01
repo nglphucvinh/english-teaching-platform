@@ -22,7 +22,7 @@ Select `etp-staging` in the [Neon console](https://console.neon.tech/). Its defa
 
 ### Create the first administrator
 
-**Staging is initialized.** [Speaking reviews and notifications](#staging-results-for-prs-88-to-92) require migrations through [0039](../backend/migrations/0039_private_preview_notifications.sql). The last recorded [Neon checksum verification](#staging-results-for-pr-80) covered 34 migrations through 0035. The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
+**Staging is initialized.** [The PR #94 staging check](#staging-results-for-pr-94) confirmed all 39 SQLx migrations through [0040](../backend/migrations/0040_overall_suggestion_budget.sql). The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
 
 For a fresh database, do this **before** publishing the API so the address is reserved. From the repository root on your Mac, use the same reviewed commit as the deployment. Replace the example email and display name. Paste the staging connection string and a unique administrator password only into the hidden prompts. The command applies migrations and creates the account. The subshell discards the variables on exit.
 
@@ -106,7 +106,7 @@ Deploy the API with [migration 0039](../backend/migrations/0039_private_preview_
 
 ### Verify overall feedback
 
-After deploying Step 23B.1d.4, use synthetic accounts and speech in Tools and an active course with Groq enabled. Deploy the API through [migration 0040](../backend/migrations/0040_overall_suggestion_budget.sql) before the frontend. The migration adds daily usage counters to existing reviews. No new credential is needed. Verify the migration checksum on staging.
+[PR #94 is deployed and migration 0040 is verified](#staging-results-for-pr-94). Use synthetic accounts and speech in Tools and an active course with Groq enabled for the remaining teacher walkthrough.
 
 1. Open a ready preview. Check pronunciation and confirm that the original overall text survives the fluency and pronunciation updates. Edit vocabulary or grammar and wait for autosave. Check the reminder on desktop and a narrow screen.
 2. Choose [**Suggest update**](../docs/speaking-transcriber.md#update-overall-feedback). Confirm that the browser sends only the draft version to the overall endpoint. Check the suggestion against the four comments. Choose **Try again**, then **Keep mine**. Verify there is no new recording upload, Azure check or Inbox alert.
@@ -137,7 +137,7 @@ Use these two settings on the API service. Keep the repository root and native R
 | Build Command | `bash deploy/render-speech.sh install && cargo build --locked --release -p english-platform-backend` |
 | Start Command | `bash deploy/render-speech.sh start` |
 
-1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. Deploy the API through [migration 0039](../backend/migrations/0039_private_preview_notifications.sql) before the static site. Background pronunciation checks use the existing API process and database. See the [speaking rollout](#staging-results-for-prs-88-to-92).
+1. Configure `SPEECH_KEY` as an API-only secret and `SPEECH_REGION=southeastasia` for the verified resource. Leave `AZURE_PRONUNCIATION_ENABLED` unset for automatic selection. Remove a previous `false` override to use Azure. Set `SPEECH_MONTHLY_SECONDS` to the test budget in whole seconds. Preserve the existing Groq and database settings. Deploy the API through [migration 0040](../backend/migrations/0040_overall_suggestion_budget.sql) before the static site. Background pronunciation checks use the existing API process and database. See the [speaking rollout](#staging-results-for-prs-88-to-92).
 2. Look for `Speech runtime OK` in **both** build and startup logs. The [installer](render-speech.sh) uses [hash-locked Linux wheels](render-speech-requirements.txt) and sets `SPEECH_PYTHON` and `SPEECH_FFMPEG` automatically. The [offline check](check-speech.py) extracts exactly 32,000 PCM bytes with FFmpeg and creates the real SDK recognizer and push stream. It uses no key and sends no audio. An installation failure stops the build. A failed startup check disables Azure for that process and starts the API with its other services available.
 3. Check [API health](#check-a-staging-deployment), the Groq preview and manual editing. Deploy the static site. Use synthetic audio with Azure disabled or over budget to verify that **Check pauses with Praat** loads `/pronunciation/worker.js` and `/pronunciation/praat/dist/praat.wasm` from the site origin. Verify playback after a blocked worker download.
 4. Keep `SPEAKING_PROVIDER=groq`. Load the synthetic recording, select 1–180 seconds and verify that **Check with Azure** sends one check directly. After **You can leave now** appears, switch to Calendar. Verify the [notification](../docs/azure-pronunciation.md#assessment-notifications), close the tab, then return through **Inbox → Notifications → View results**. Check that the saved result opens and the unread count drops. Check accuracy, fluency and the Groq practice note. Reopen the same interval and verify no further Azure usage. Try a fourth distinct clip within budget. Confirm that a failed or quota-limited check offers Praat again. Local and staging budgets are independent and Azure counts both. Compare [Azure Monitor readings](../docs/azure-pronunciation.md#integrated-f0-test) before and after two-role checks. Verify private visibility, stale requests and release. Monitor memory and cold starts.
@@ -278,6 +278,15 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 
 With the current API migrations applied, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
 
+### Staging results for PR 94
+
+[PR #94](https://github.com/nglphucvinh/english-teaching-platform/pull/94) merged into `main` at [`dd4505d`](https://github.com/nglphucvinh/english-teaching-platform/commit/dd4505ddfc81e42260cf881ec7f201e2c024a187) on 1 January 2027. [Main CI passed](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/53069692485). The owner confirmed the Render staging deployment of [overall feedback suggestions](../docs/speaking-transcriber.md#update-overall-feedback).
+
+- **Neon** — At 01:42:02 UTC on 1 January, a read-only transaction on the linked `etp-staging` branch `production` confirmed 39 successful SQLx migrations and zero failures. Every version and SHA-384 checksum matched the [repository migrations](../backend/migrations), including 0036–0039. PostgreSQL recorded [0040](../backend/migrations/0040_overall_suggestion_budget.sql) at 01:35:33 UTC.
+- **Schema** — On `speaking_reviews`, `overall_day` is a nullable date with no default. `overall_requests` is an integer with `NOT NULL DEFAULT 0` and a validated `CHECK (overall_requests >= 0)`. The API enforces the limit of 10 attempts per review per UTC day.
+- **Render** — [Direct API health](https://etp-api-staging.onrender.com/api/health) and [health through the site](https://etp-web-staging.onrender.com/api/health) both reported a healthy service and database. The deployed `english-platform-frontend-453b0e1dfc162c9b_bg.wasm` contained **Suggest update**, **Undo overall feedback update** and the daily limit message.
+- **Still open** — Run the [teacher walkthrough](#verify-overall-feedback) in both workflows. Record live Groq quality, latency and cost before tutor validation.
+
 ### Staging results for PRs 88 to 92
 
 The owner confirmed deployment of these five changes to Render staging on 31 December 2026. Deploy the API through migration 0039 before the static site. Both Teacher Tools and course speaking reviews use the same background checks and owner-only Inbox notifications.
@@ -290,7 +299,7 @@ The owner confirmed deployment of these five changes to Render staging on 31 Dec
 | [PR #91](https://github.com/nglphucvinh/english-teaching-platform/pull/91) · [`0984066`](https://github.com/nglphucvinh/english-teaching-platform/commit/0984066f21b6c13dd9136781976d14e8ad519f3b) | Pronunciation completion and failure notifications | [0038](../backend/migrations/0038_pronunciation_notifications.sql) |
 | [PR #92](https://github.com/nglphucvinh/english-teaching-platform/pull/92) · [`3dcda17`](https://github.com/nglphucvinh/english-teaching-platform/commit/3dcda17aefd1693605f8b44fd024130dc5cf4ef4) | Groq and OpenAI private preview completion and failure notifications | [0039](../backend/migrations/0039_private_preview_notifications.sql) |
 
-The [local checks](../PROJECT_STATUS.md#background-speaking-reviews-and-notifications) used simulated providers. The [staging walkthrough](#verify-speaking-notifications-on-staging) and independent Neon checksum verification for migrations 0036–0039 remain open. The [last recorded database check](#staging-results-for-pr-80) covered 34 migrations through 0035.
+The [local checks](../PROJECT_STATUS.md#background-speaking-reviews-and-notifications) used simulated providers. The [PR #94 Neon check](#staging-results-for-pr-94) confirmed the checksums for migrations 0036–0039. The [staging notification walkthrough](#verify-speaking-notifications-on-staging) remains open.
 
 ### Staging results for PR 86
 

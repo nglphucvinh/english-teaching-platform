@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. Step 23B.1d.4 is implemented locally. [Verify overall feedback](deploy/render.md#verify-overall-feedback) after deployment. Also verify [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. [Step 23B.1d.4 is deployed and migration 0040 is verified](deploy/render.md#staging-results-for-pr-94). Test [overall feedback](deploy/render.md#verify-overall-feedback), [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -408,7 +408,7 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Notify the owner when a Groq or OpenAI private preview succeeds or fails in Tools or a course. Keep the preview preference separate from pronunciation. [PR #92](https://github.com/nglphucvinh/english-teaching-platform/pull/92)
 - [x] Record [local verification](PROJECT_STATUS.md#background-speaking-reviews-and-notifications) and [owner-confirmed staging deployments](deploy/render.md#staging-results-for-prs-88-to-92) on 31 December 2026.
 - [ ] [Verify both notification categories on staging](deploy/render.md#verify-speaking-notifications-on-staging) with synthetic audio. Check navigation, saved results, privacy, read receipts, preferences and explicit retries.
-- [ ] Compare staging Neon checksums for migrations 0036–0039 with the [repository migrations](backend/migrations).
+- [x] [Verify staging Neon checksums for 0036–0039](deploy/render.md#staging-results-for-pr-94) against the repository. All matched on 1 January 2027.
 
 #### Step 23B.1d.4 — AI-assisted overall feedback
 
@@ -417,8 +417,9 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Preview, retry, keep or accept suggestions. Preserve manual edits, discard stale replies and support one saved Undo. Keep private history out of student feedback.
 - [x] Test both teacher workflows locally with simulated providers and synthetic audio, including narrow layouts, failed requests and reopening a saved draft.
 - [x] Limit requests to 10 per review per UTC day. Test concurrent reservations, a second tab saving during generation and older editors saving without Undo metadata.
-- [ ] Verify [migration 0040](backend/migrations/0040_overall_suggestion_budget.sql) on staging after the API deploy.
-- [ ] Merge, deploy and [check overall feedback on staging](deploy/render.md#verify-overall-feedback). Record quality, latency and cost with live Groq before tutor validation.
+- [x] Merge [PR #94](https://github.com/nglphucvinh/english-teaching-platform/pull/94) at `dd4505d` and deploy to Render staging. [Confirm both health endpoints and the updated frontend](deploy/render.md#staging-results-for-pr-94).
+- [x] Verify [migration 0040](backend/migrations/0040_overall_suggestion_budget.sql) on staging Neon. All 39 versions and checksums matched. Confirmed both budget columns, the zero default and the nonnegative constraint.
+- [ ] [Exercise overall feedback on staging](deploy/render.md#verify-overall-feedback) in both Tools and a course. Record quality, latency and cost with live Groq before tutor validation.
 
 **Follow-up phases**
 
