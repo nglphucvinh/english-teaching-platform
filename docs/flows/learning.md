@@ -146,7 +146,7 @@ For [private assessments](../speaking-transcriber.md#private-assessments-in-tool
 
 ```mermaid
 flowchart TD
-    T["Tools → Speaking Assessment"] --> U["Choose Part 1, 2 or 3, enter the exercise and upload audio"]
+    T["Tools → Speaking Assessment"] --> U["Choose Part 1, 2 or 3, an optional private folder, the exercise and audio"]
     U --> B{"How should the review start?"}
     A["Course → Speaking"] --> V["Choose the student, exercise and recording"]
     V --> B
@@ -197,9 +197,15 @@ flowchart TD
     J --> Q{"Where did the review start?"}
     I -->|No| Q
     Q -->|Tools| S["Keep in private review history"]
+    S --> AH["Search, filter or move reviews between folders and Ungrouped"]
+    AH --> AI{"Delete a folder?"}
+    AI -->|Default| AJ["Keep the reviews in Ungrouped"]
+    AI -->|Explicit permanent deletion| AK["Recheck contents and processing before removing reviews and queuing audio cleanup"]
     Q -->|Course| K["Approve any estimate and choose whether to share corrected transcripts"]
     K --> L["Preview and return feedback to the selected student"]
 ```
+
+[Private folders](../speaking-transcriber.md#organize-private-reviews) belong only to the teacher in Tools. Moving a review does not change its feedback, create an enrollment or restart a check.
 
 **[Transcript updates](../speaking-transcriber.md#update-feedback-after-correcting-a-transcript)** An answer request uses the selected questions and saved transcripts. IELTS comments use all nonempty answers. Review organization, vocabulary and grammar separately from audio evidence. Request the goal after approving the criteria.
 

@@ -10,6 +10,18 @@ Choose **Tools → Speaking Assessment** to grade a recording without a course o
 
 Edits save automatically. Choose **View saved review** to read the transcript alongside your notes and scores. **Assess another recording** returns to the part picker. Reopen or delete a review from **Private review history** on that screen.
 
+## Organize private reviews
+
+**Steps 23B.1d.7a–7d** · [Staging verification pending](../deploy/render.md#verify-private-review-folders).
+
+1. Open **Tools → Speaking Assessment → Private review history**. **All reviews** shows every part, newest first. Existing reviews start in **Ungrouped**. Choose **New folder** and enter a short label such as Phuoc. Each teacher has a separate set of folders. Names must be unique ignoring case, 1–60 characters after trimming, and different from the two built-in views.
+2. Select a folder to see its reviews. On a phone, use **View folder**. Search titles and folder names within the current view, filter by part or sort by date or title. Clear filters by choosing another folder. Open a review and return to the same view. For a name change use **Folder actions (•••) → Rename folder**.
+3. Start Part 1, 2 or 3. **Folder (optional)** defaults to the selected folder, or **Ungrouped** from either built-in view. Change it or create a folder here without losing your recording or answers. A review belongs to one folder at most. A folder name is private organizational information. It creates no student account and is never added to speech or coaching requests. Keep identifying details out of provider inputs.
+4. Choose **Move**, or tick several reviews and choose **Move selected**. Choose an existing destination or enter a new name and choose **Create folder and move**. On desktop you can also drag a grip onto a highlighted folder or **Ungrouped**. Dropping on blank space or **All reviews** cancels. **Undo** restores the previous locations, including a selection from different folders. Moves leave the recording, draft, review date and provider work unchanged.
+5. For **Folder actions (•••) → Delete folder**, check the whole folder count, including reviews hidden by filters. **Keep all reviews** is selected by default. **Delete folder only** moves the reviews to **Ungrouped**. To erase them, explicitly choose **Delete the folder and all reviews** and confirm the red button showing the number of reviews. This permanently deletes their recordings, transcripts, feedback, scores and pronunciation checks. There is no Undo for deletion. Cancel or press Escape to back out.
+
+If another tab changes the folder or reviews, refresh history and check again. Wait until processing finishes and refresh before deleting a folder with its contents. You can still remove just the folder during processing. Recording cleanup follows the [same rules as single deletion](#deleting-a-review).
+
 ## Current teacher workflow
 
 For a course review, sign in as a teacher and use either route.
@@ -89,7 +101,7 @@ Notifications contain the review title and status. Audio, transcripts and feedba
 
 ## Deleting a review
 
-Choose **Delete** beside **Open review**. In **Tools → Speaking Assessment → Private review history**, check the exercise, part and date. In an active course, check the exercise and student.
+In **Private review history**, choose **More review actions (•••) → Delete** and check the exercise, part and date. In an active course, choose **Delete** beside **Open review** and check the exercise and student.
 
 Choose **Cancel** or press **Escape** to keep the review. The red **Delete** button permanently removes the review, transcript, pronunciation checks and feedback. If another tab changed the review, choose **Refresh history** in Tools or **Refresh speaking** in the course before confirming again.
 
@@ -142,6 +154,10 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | [23B.1d.6b · Batch updates](#update-feedback-after-correcting-a-transcript) | Select answers and compare one batch. | Verify skipped fields and reminders. |
 | [23B.1d.6c · IELTS comments](#update-feedback-after-correcting-a-transcript) | Update text-based criteria, then review the goal. | Verify pacing and pronunciation remain intact. |
 | [23B.1d.6d · Transcript history](#update-feedback-after-correcting-a-transcript) | Paste, compare, restore or undo. | Check against the recording. |
+| [23B.1d.7a · Folders](#organize-private-reviews) | Create, name and browse private folders. | Check ownership and counts. |
+| 23B.1d.7b · Movement | Move one or several reviews by picker or drag. | Undo across folders and Ungrouped. |
+| 23B.1d.7c · Folder deletion | Keep reviews by default. | Verify counts, processing and stale confirmations. |
+| 23B.1d.7d · Finding and filing | Search, filter, sort and file during upload. | Check the selected folder and mobile controls. |
 | [23B.1e · Tutor validation](../BRD.md#speaking-transcriber-sequence) | Compare suggestions with tutor judgments. | Evaluate false alarms, missed issues, cost and teacher time. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 
