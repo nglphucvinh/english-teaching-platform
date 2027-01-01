@@ -86,7 +86,7 @@ A fresh automatic check or successful Groq generation can update the draft. Each
 
 Choose **Undo** under an automatically updated comment to restore its previous wording, even after the draft has saved and reopened. Typing a change, accepting a replacement or undoing an update protects that criterion from later automatic changes. Reopening a saved assessment offers suggestions without changing the draft. An older saved clip can have pronunciation advice alone.
 
-Wait for **Last saved**. Check the transcript and feedback against the recording again before returning the report. The editor leaves answers, overall feedback and teacher-entered marks unchanged. Students see the reviewed comments only. Private suggestions and undo history are cleared at release.
+Wait for **Last saved**. Check the transcript and feedback against the recording again before returning the report. Automatic updates leave answers, overall feedback and teacher-entered marks unchanged. To reflect the revised comments in a new practice goal, choose [**Suggest update** beside Overall feedback](speaking-transcriber.md#update-overall-feedback). Students see the reviewed comments only. Private suggestions and undo history are cleared at release.
 
 ## Local test result
 

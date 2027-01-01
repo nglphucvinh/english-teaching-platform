@@ -986,6 +986,22 @@ async fn mock_coach_with_preview_gate(
             }
             return Json(json!({"choices":[{"finish_reason":"stop","message":{"content":suggestions().to_string()}}]})).into_response();
         }
+        if schema["name"]=="speaking_overall" {
+            let input:Value=serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+            assert_eq!(input.as_object().unwrap().len(),4);
+            for name in ["fluency_and_coherence","lexical_resource","grammatical_range_and_accuracy","pronunciation"] {
+                assert!(input[name].is_string());
+            }
+            let feedback = if input["lexical_resource"] == "Use the word linen." {
+                "Describe a shirt using the word linen."
+            } else if input["lexical_resource"] == "Reject score." {
+                "Band 7."
+            } else {
+                "Link your ideas and practise the last sound in jeans."
+            };
+            counter.fetch_add(1,Ordering::SeqCst);
+            return Json(json!({"choices":[{"finish_reason":"stop","message":{"content":json!({"feedback":feedback}).to_string()}}]})).into_response();
+        }
         assert_eq!(schema["schema"]["required"],json!(["feedback","fluency"]));
         let input=body["messages"][1]["content"].as_str().unwrap();
         let coaching: Value = serde_json::from_str(input).unwrap();
@@ -1390,6 +1406,149 @@ async fn pronunciation_only_explicit_legacy_refresh_spends_more_quota(pool: PgPo
 }
 
 #[sqlx::test]
+async fn overall_tools_suggestions_are_private_to_the_owner(pool: PgPool) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (provider, server) = mock_coach(calls.clone(), Coach::Success).await;
+    let c = class_with_client(&pool, Client::with_transcriber(&pool, Some(provider))).await;
+    let other = teacher(&c.client, &c.admin, "another@example.com").await;
+    let id = tool_recording_with_provider(&c, "1", "private", "Groq").await;
+    let path = format!("{TOOLS}/{id}");
+    wait_for(&c, &path, "ready").await;
+    let endpoint = format!("{path}/overall");
+    for (actor, expected) in [(&other, 404), (&c.student, 403), (&c.teacher, 200)] {
+        c.client
+            .call("POST", &endpoint, actor, json!({"version":1}), expected)
+            .await;
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    server.abort();
+}
+
+#[sqlx::test]
+async fn overall_uses_only_the_saved_authorized_revision_and_never_writes_it(pool: PgPool) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (provider, server) = mock_coach(calls.clone(), Coach::Success).await;
+    let c = class_with_client(&pool, Client::with_transcriber(&pool, Some(provider))).await;
+    let (path, save, _) = c.make_with_provider(true, "request", "Groq").await;
+    let overall = format!("{path}/overall");
+    let consent = format!("{path}/consent");
+    let request = json!({"version":1});
+    c.client
+        .call("POST", &overall, &c.teacher, request.clone(), 409)
+        .await;
+    c.client
+        .call(
+            "PUT",
+            &consent,
+            &c.student,
+            json!({"version":0,"allow":true,"feedback":true,"speech_provider":"Groq"}),
+            200,
+        )
+        .await;
+    wait_for(&c, &path, "ready").await;
+    c.client
+        .call("POST", &overall, &c.student, request.clone(), 403)
+        .await;
+    let mut draft = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    draft["content"]["criteria"][1] = json!("Use the word linen.");
+    draft["content"]["feedback"] = json!("Private original.");
+    let saved = c
+        .client
+        .call(
+            "PUT",
+            &save,
+            &c.teacher,
+            json!({"version":draft["version"],"content":draft["content"]}),
+            200,
+        )
+        .await;
+    c.client
+        .call("POST", &overall, &c.teacher, request, 409)
+        .await;
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let response = c
+        .client
+        .call(
+            "POST",
+            &overall,
+            &c.teacher,
+            json!({"version":saved["version"]}),
+            200,
+        )
+        .await;
+    assert_eq!(response, "Describe a shirt using the word linen.");
+    assert_eq!(
+        saved,
+        c.client
+            .call("GET", &save, &c.teacher, Value::Null, 200)
+            .await
+    );
+    let mut version = saved["version"].clone();
+    for (comment, status) in [(" ", 422), ("Reject score.", 502)] {
+        draft["content"]["criteria"][1] = json!(comment);
+        let updated = c
+            .client
+            .call(
+                "PUT",
+                &save,
+                &c.teacher,
+                json!({"version":version,"content":draft["content"]}),
+                200,
+            )
+            .await;
+        version = updated["version"].clone();
+        c.client
+            .call(
+                "POST",
+                &overall,
+                &c.teacher,
+                json!({"version":version}),
+                status,
+            )
+            .await;
+        assert_eq!(
+            updated,
+            c.client
+                .call("GET", &save, &c.teacher, Value::Null, 200)
+                .await
+        );
+    }
+    c.client
+        .call(
+            "PUT",
+            &consent,
+            &c.student,
+            json!({"version":1,"allow":false,"feedback":true,"speech_provider":"Groq"}),
+            200,
+        )
+        .await;
+    c.client
+        .call(
+            "POST",
+            &overall,
+            &c.teacher,
+            json!({"version":version}),
+            409,
+        )
+        .await;
+    let (manual, _, _) = c.make_with_provider(false, "manual", "Groq").await;
+    c.client
+        .call(
+            "POST",
+            &format!("{manual}/overall"),
+            &c.teacher,
+            json!({"version":0}),
+            409,
+        )
+        .await;
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    server.abort();
+}
+
+#[sqlx::test]
 async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
     use ielts_feedback::refinement::Refinement;
     let (provider, server) = mock_coach(Arc::new(AtomicUsize::new(0)), Coach::Success).await;
@@ -1426,6 +1585,17 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
     assert!(tracking.apply(3, &mut comment, result["suggestion"].as_str().unwrap()));
     content["criteria"][3] = json!(comment);
     content["refinement"] = json!(tracking);
+    let mut overall: ielts_feedback::refinement::Overall =
+        serde_json::from_value(content["overall"].clone()).unwrap();
+    let criteria = serde_json::from_value(content["criteria"].clone()).unwrap();
+    let mut original = "Private overall comment.".to_owned();
+    overall.accept(
+        &criteria,
+        &mut original,
+        "Accepted overall comment.".to_owned(),
+    );
+    content["feedback"] = json!(original);
+    content["overall"] = json!(overall);
     let body = json!({"version":draft["version"],"content":content});
     let saved = c.client.call("PUT", &save, &c.teacher, body, 200).await;
     assert!(
@@ -1444,6 +1614,18 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
         .call("GET", &path, &c.student, Value::Null, 200)
         .await;
     assert_eq!(report["released"]["criteria"][3], comment);
+    assert_eq!(report["released"]["feedback"], "Accepted overall comment.");
+    assert!(report["released"].get("overall").is_none());
+    assert!(!report.to_string().contains("Private overall comment."));
+    c.client
+        .call(
+            "POST",
+            &format!("{path}/overall"),
+            &c.teacher,
+            json!({"version":saved["version"]}),
+            409,
+        )
+        .await;
     for private in [
         "refinement",
         "listening check",

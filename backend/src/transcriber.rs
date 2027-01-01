@@ -1,11 +1,14 @@
 //! Private teacher uploads. A learner sees a permission request or a finished review.
 use super::*;
+#[path = "overall.rs"]
+mod overall;
 #[path = "speaking_preview.rs"]
 mod preview;
 use accounts::database_error;
 use axum::extract::Query;
 use courses::{ItemPath, WorkspacePath, workspace_access as access};
 use ielts_feedback::{Marking, refinement::Refinement};
+pub(super) use overall::suggest;
 use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
 
@@ -380,6 +383,8 @@ struct Review {
     criteria: [String; 4],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     refinement: Option<Refinement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    overall: Option<ielts_feedback::refinement::Overall>,
     #[serde(default)]
     marking: Marking,
 }
@@ -509,6 +514,9 @@ pub(super) async fn read(
             {
                 c.refinement = Some(Refinement::from_preview(&c.criteria));
             }
+            if row.ai_status == "ready" && row.speech_provider == "Groq" && c.overall.is_none() {
+                c.overall = Some(ielts_feedback::refinement::Overall::new(&c.criteria));
+            }
             json!({"version":row.version,"saved_at":row.saved_at,"content":c})
         }
     }))
@@ -635,6 +643,10 @@ impl Review {
             && valid(&self.feedback, 5000)
             && self.criteria.iter().all(|s| valid(s, 2000))
             && self.refinement.as_ref().is_none_or(Refinement::valid)
+            && self
+                .overall
+                .as_ref()
+                .is_none_or(ielts_feedback::refinement::Overall::valid)
             && self.answers.iter().all(|a| {
                 valid(&a.transcript, 50000)
                     && valid(&a.note, 2000)

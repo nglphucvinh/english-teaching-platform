@@ -610,6 +610,10 @@ fn router(app_state: AppState) -> Router {
             get(pronunciation::status).post(pronunciation::assess),
         )
         .route(
+            "/api/tools/transcriber/{id}/overall",
+            post(transcriber::suggest),
+        )
+        .route(
             "/api/tools/transcriber/{id}/preview",
             post(transcriber::preview_action),
         )
@@ -630,6 +634,10 @@ fn router(app_state: AppState) -> Router {
         .route(
             "/api/courses/{course}/transcriber/{id}/pronunciation",
             get(pronunciation::status).post(pronunciation::assess),
+        )
+        .route(
+            "/api/courses/{course}/transcriber/{id}/overall",
+            post(transcriber::suggest),
         )
         .route(
             "/api/courses/{course}/transcriber/{id}/preview",

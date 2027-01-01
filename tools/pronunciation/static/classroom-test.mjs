@@ -112,6 +112,60 @@ async function checkProgress(page, panel, tools) {
   assert.equal(await panel.getByLabel("End (seconds)").inputValue(), "147.989");
 }
 
+const suggestedOverall = "Link your ideas and practise the last sound in jeans.";
+
+async function checkOverall(page, reviewed) {
+  const box = page.locator(".overall-feedback");
+  const field = box.getByLabel("Overall feedback (required)");
+  const suggest = button(box, "Suggest update");
+  const apply = button(box, "Use suggestion");
+  await box.getByText(/IELTS comments changed/).waitFor();
+  assert.equal(await field.inputValue(), "Add a reason.");
+  if (process.env.TEST_SCREENSHOTS) await box.screenshot({path:process.env.TEST_SCREENSHOTS+"/overall-initial.png"});
+  await page.route("**/overall", route => route.fulfill({
+    status:502, headers:{"access-control-allow-origin":"*"}
+  }), {times:1});
+  await suggest.click();
+  await box.getByRole("alert").waitFor();
+  assert.equal(await field.inputValue(), "Add a reason.");
+  await button(box, "Retry").click();
+  await box.getByText(suggestedOverall).waitFor();
+  for (const width of [320, 375, 1280]) {
+    await page.setViewportSize({width,height:900});
+    assert.ok(await box.evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (process.env.TEST_SCREENSHOTS) await box.screenshot({path:process.env.TEST_SCREENSHOTS+"/overall-"+width+".png"});
+  }
+  await button(box,"Try again").click();
+  await button(box,"Keep mine").click();
+  assert.equal(await field.inputValue(),"Add a reason.");
+  await box.getByText(/IELTS comments changed/).waitFor({state:"hidden"});
+  let resumeRequest;
+  const gate = new Promise(resolve => { resumeRequest = resolve; });
+  await page.route("**/overall",async route=>{
+    await gate;
+    await route.fulfill({status:200,json:"Outdated suggestion.",headers:{"access-control-allow-origin":"*"}});
+  },{times:1});
+  const response = page.waitForResponse(r=>r.url().endsWith("/overall") && r.request().method()==="POST");
+  await suggest.click();
+  await button(box,"Drafting…").waitFor();
+  await field.fill("Teacher’s revised goal.");
+  resumeRequest();
+  await response;
+  await suggest.click();
+  await apply.waitFor();
+  await page.getByLabel("Lexical resource",{exact:true}).fill("Use the word linen.");
+  await apply.waitFor({state:"hidden"});
+  await box.getByText(/IELTS comments changed/).waitFor();
+  await reviewed.check();
+  await suggest.click();
+  await box.getByText("Describe a shirt using the word linen.").waitFor();
+  assert.equal(await field.inputValue(),"Teacher’s revised goal.");
+  await apply.click();
+  assert.equal(await field.inputValue(),"Describe a shirt using the word linen.");
+  assert.equal(await reviewed.isChecked(),false);
+  await page.locator(".draft-status[data-unsaved=true]").waitFor({state:"hidden"});
+}
+
 async function open(token) {
   const p=await browser.newPage();
   p.setDefaultTimeout(18000);
@@ -304,6 +358,10 @@ async function checkTools() {
   await tools.locator(".pronunciation > summary").click();
   const transcript=tools.getByLabel("Transcript",{exact:true}).first();
   assert.equal(await transcript.inputValue(),"A little.");
+  const overall = tools.getByLabel("Overall feedback and practice goal");
+  await button(tools,"Suggest update").click();
+  await button(tools,"Use suggestion").click();
+  assert.equal(await overall.inputValue(),suggestedOverall);
   await transcript.fill("A little, yes.");
   await tools.getByLabel("Speaking",{exact:true}).check();
   await tools.locator(".criteria select").last().waitFor();
@@ -318,6 +376,16 @@ async function checkTools() {
   await button(tools,"Open review").click();
   await tools.getByText(/Draft restored/).waitFor();
   assert.equal(await transcript.inputValue(),"A little, yes.");
+  assert.equal(await overall.inputValue(),suggestedOverall);
+  await button(tools,"Undo overall feedback update").click();
+  assert.equal(await overall.inputValue(),"Add a reason.");
+  await overall.fill("");
+  await button(tools,"Suggest feedback").click();
+  await button(tools,"Use suggestion").click();
+  await button(tools,"Undo overall feedback update").waitFor();
+  await overall.fill("My own goal.");
+  await button(tools,"Undo overall feedback update").waitFor({state:"hidden"});
+  await t.locator(".draft-status[data-unsaved=true]").waitFor({state:"hidden"});
   // Leaving the review itself unmounts it. A late response must not
   // restore the warning or block the next action in Tools.
   await button(tools,"Load recording").click();
@@ -599,6 +667,8 @@ async function checkClassroom() {
   }
   await saved;
   await t.locator(".draft-status[data-unsaved=true]").waitFor({state:"hidden"});
+  if (mode==="auto") await checkOverall(t, reviewed);
+  if (manual) assert.equal(await button(t,"Suggest update").count(),0);
   const studentList = await fetch(base + "/transcriber", {headers:{Authorization:"Bearer " + student}});
   assert.equal(studentList.status,200);
   assert.deepEqual((await studentList.json()).items,[]);
@@ -617,6 +687,12 @@ async function checkClassroom() {
   await button(t, "Open review").click();
   await t.locator(".pronunciation summary").click();
   assert.equal(await end.inputValue(),"180");
+  if (mode==="auto") {
+    const field=t.getByLabel("Overall feedback (required)");
+    await button(t,"Undo overall feedback update").click();
+    assert.equal(await field.inputValue(),"Teacher’s revised goal.");
+    await t.getByText(/IELTS comments changed/).waitFor();
+  }
   await button(t,"View saved assessment").click();
   await t.getByText(/No additional Azure usage/).waitFor();
   await t.getByText("82.5/100").waitFor();

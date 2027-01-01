@@ -25,6 +25,17 @@ The backend prefers Groq when configured and supports explicit OpenAI selection.
 
 The teacher sees each answer with its transcript and note, then four criterion comments and a practice goal. The teacher listens, corrects the draft and checks it before release. If a correction changes the meaning or grammar, revisit the related comments. Editing does not send the recording again. Scores remain optional and teacher-entered. The student sees only what the teacher returns, plus the recording and questions shared for any permission request.
 
+## Update overall feedback
+
+In **Tools** or a course, open an authorized Groq preview. Review the four IELTS comments first. If you have just checked pronunciation, apply any suggested replacements you want to use. The reminder beside **Overall feedback** appears when the comments change. You can also request a new suggestion without running a pronunciation check.
+
+1. Complete all four comments and wait for autosave. Choose **Suggest update** beside the overall comment, or **Suggest feedback** if it is empty.
+2. Compare the **AI suggestion** with your original. Check that the strength, priorities and practice goal match what you heard. **Try again** requests another version. **Keep mine** dismisses the suggestion and clears the reminder for those comments.
+3. Choose **Use suggestion** to replace only the overall text. Wait for **Last saved**. **Undo overall feedback update** restores the previous wording even after reopening the draft. Typing in the overall field clears this undo step.
+4. In a course, check the review again before previewing and returning feedback. Tools reviews stay private.
+
+Each request sends Groq the four saved comments. Remove identifying details from them first. The app does not attach the audio, transcript, previous overall text or scores. There is no Azure charge for this action. Editing a comment or the overall field discards a pending suggestion. Leaving the editor discards any unaccepted suggestion. If generation fails, use **Retry** or continue writing. Manual reviews, OpenAI previews and withdrawn permissions do not enable this action.
+
 ## Private preview notifications
 
 After **Save private preview** starts processing, you can leave the review. In both Teacher Tools and course speaking reviews, the teacher who owns the review receives a notification when Groq or OpenAI finishes.
@@ -84,6 +95,7 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | [23B.1d.2 · Speech runtime reliability](../deploy/render.md#speech-runtime-reliability) | Allow one retry when an offline FFmpeg check times out. | [PR #75 deployed](../deploy/render.md#staging-results-for-pr-75). The owner confirmed Azure pronunciation works. |
 | [23B.1d.3 · Teacher review of pronunciation examples](azure-pronunciation.md#review-recognition-errors-before-sharing) | Review every page and exclude or restore misheard words before updating Groq feedback. | [PR #78 deployed](../deploy/render.md#staging-results-for-pr-78). Saved exclusions apply to one occurrence in one clip. |
 | [Groq feedback reliability](azure-pronunciation.md#if-groq-feedback-is-missing) | Use every included example and retry only missing comments. | [PR #79 deployed](../deploy/render.md#staging-results-for-pr-79). [PR #80](../deploy/render.md#staging-results-for-pr-80) accepts practice counts and durations and gives Groq specific correction instructions on retry. |
+| [23B.1d.4 · Overall feedback](#update-overall-feedback) | Request a short Groq suggestion from the four saved comments in Tools or a course. | Review, regenerate, keep, apply or undo. [Staging verification pending](../deploy/render.md#verify-overall-feedback). |
 | [23B.1e · Tutor validation](../BRD.md#speaking-transcriber-sequence) | Compare suggestions with tutor judgments. | Evaluate false alarms, missed issues, cost and teacher time. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 

@@ -13,6 +13,10 @@ const UNAVAILABLE: StatusCode = StatusCode::SERVICE_UNAVAILABLE;
 const INVALID: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 const FAILED: StatusCode = StatusCode::BAD_GATEWAY;
 
+pub(super) fn validated_comment(value: &Value) -> Option<String> {
+    validation::validate(Some(value)).ok()
+}
+
 // Mono 16 kHz, signed 16-bit samples. Container timestamps can include
 // codec delay/padding that isn't present in the decoded audio.
 const BYTES_PER_MS: usize = 32;

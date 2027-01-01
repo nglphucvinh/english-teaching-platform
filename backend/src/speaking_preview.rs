@@ -145,6 +145,7 @@ fn parse_review(text: &Value, count: usize) -> Result<Review, StatusCode> {
             .collect(),
         criteria,
         refinement: None,
+        overall: None,
         feedback: draft.feedback,
         marking: Marking::default(),
     };

@@ -173,7 +173,13 @@ flowchart TD
     H -->|Without Groq| O["Save any changes to word choices"]
     N --> G["Check the transcript and feedback against the recording"]
     O --> G
-    G --> I{"Enough evidence for all four scores?"}
+    G --> AA{"Request an overall suggestion from a Groq preview?"}
+    AA -->|Skip or unavailable| I{"Enough evidence for all four scores?"}
+    AA -->|Suggest update| AB["Compare with the current overall feedback"]
+    AB -->|Try again| AA
+    AB -->|Keep mine| I
+    AB -->|Use suggestion| AC["Autosave and review the new wording or undo"]
+    AC --> I
     I -->|Yes| J["Teacher enters scores"]
     J --> Q{"Where did the review start?"}
     I -->|No| Q
@@ -181,6 +187,8 @@ flowchart TD
     Q -->|Course| K["Approve any estimate and choose whether to share corrected transcripts"]
     K --> L["Preview and return feedback to the selected student"]
 ```
+
+**[Overall feedback](../speaking-transcriber.md#update-overall-feedback)** Only the four saved comments go to Groq. The teacher can request a suggestion after a pronunciation check or manual edits. An unaccepted suggestion stays in the open editor.
 
 **Leaving the page** Wait for the preview to start or for **You can leave now** on an Azure check. The review and its history show progress inline. On another page, the owner can choose [**Open preview**](../speaking-transcriber.md#private-preview-notifications) or [**View results**](../azure-pronunciation.md#assessment-notifications). Dismissing a popup leaves the item unread in **Inbox → Notifications**. **Review and retry** opens the failure details. The teacher decides whether to retry.
 

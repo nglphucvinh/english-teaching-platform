@@ -249,3 +249,14 @@ button.tool-option:hover:enabled { border-color:var(--action); box-shadow:0 5px 
     .tool-option strong { margin:0; }
     .tool-option b { padding-top:5px; }
 }
+
+.voice .overall-feedback { min-width:0; overflow-wrap:anywhere; }
+.voice .overall-feedback > .course-actions { justify-content:space-between; margin:0; }
+.voice .overall-generate { display:inline-flex; align-items:center; gap:6px; }
+.voice .overall-feedback label { margin:0; }
+.voice .overall-feedback small { display:block; margin-top:5px; }
+.voice .overall-feedback .overall-changed { color:var(--action); font-weight:600; }
+.voice .overall-feedback .refinement-change { margin-top:10px; }
+.voice .overall-suggestion { margin-top:10px; background:var(--action-faint); border-left:3px solid var(--action); border-radius:5px; padding:14px; }
+.voice .overall-suggestion p { white-space:pre-wrap; margin:6px 0; line-height:1.55; }
+.voice .overall-status:not(:empty) { margin:8px 0; font-size:14px; color:var(--brand); }

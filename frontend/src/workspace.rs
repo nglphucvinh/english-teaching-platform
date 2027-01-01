@@ -233,6 +233,7 @@ pub(super) fn Icon(name: &'static str) -> impl IntoView {
         "Interview" => "M3 4H17V14H9L5 18V14H3ZM19 9H21V19H18V22L14 19H10",
         "Discussion" => "M2 5H22V17H14L9 22V17H2ZM7 11H7.2M12 11H12.2M17 11H17.2",
         "Lock" => "M5 10H19V21H5ZM8 10V7A4 4 0 0 1 16 7V10M12 15V17",
+        "Suggest" => "M10 4Q11 12 18 13Q11 14 10 22Q9 14 2 13Q9 12 10 4ZM19 2V8M16 5H22",
         "Search" => "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10ZM15 15L21 21",
         "Add" => "M12 4V20M4 12H20",
         "Next" => "M4 12H20M14 6L20 12L14 18",
