@@ -173,6 +173,8 @@ For [Teacher Tools](speaking-transcriber.md#private-assessments-in-tools), use `
 
 The teacher list includes `pronunciation_state`. The detail response includes the latest `pronunciation.job` with its ID, interval, elapsed seconds, state and error status. Reading progress never starts another check. Requests without `background` retain the synchronous HTTP 200 response with `cached`, `evidence`, `revision`, `excluded` and optional coaching. After HTTP 202, failures such as 422 and 429 appear in `error_status`.
 
+[Migration 0042](../backend/migrations/0042_private_speaking_folders.sql) protects [private folders](speaking-transcriber.md#organize-private-reviews) during synchronous audio checks in Tools. The API marks the review busy before reading the recording and clears the marker on success or error. If the process is interrupted, the marker expires after seven minutes. This prevents permanent folder deletion during processing without creating a background notification.
+
 [Migration 0037](../backend/migrations/0037_pronunciation_jobs.sql) keeps the latest job per review. Each accepted check runs in the API process with a 405-second deadline. If the process stops, the job expires after seven minutes from acceptance. Saved Azure evidence remains available even if coaching was interrupted. Otherwise the teacher can retry explicitly. No worker automatically resends audio after a restart.
 
 - [Axum](../backend/src/pronunciation.rs) checks the clip length, active teacher, ownership, attempt count and unreleased review. Course reviews also require an active student and enrollment. It rechecks access before dispatch and before returning cues. Release clears the interval and invalidates late responses.

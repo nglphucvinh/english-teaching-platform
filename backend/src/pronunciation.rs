@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::{process::Stdio, time::Duration};
 use tokio::{io::AsyncWriteExt, process::Command, time::timeout};
 
+const CHECK_TIMEOUT: Duration = Duration::from_secs(405);
 const CONFLICT: StatusCode = StatusCode::CONFLICT;
 const UNAVAILABLE: StatusCode = StatusCode::SERVICE_UNAVAILABLE;
 const INVALID: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
@@ -312,6 +313,7 @@ struct Assessment {
 
 #[derive(FromRow)]
 struct Clip {
+    sync_active: bool,
     object_key: String,
     filename: String,
     size_bytes: i64,
@@ -408,6 +410,7 @@ impl Review<'_> {
                 }
             })?;
         sqlx::query_as("SELECT f.object_key,f.filename,f.size_bytes,$2::bigint AS enrollment,
+          COALESCE(r.az_sync_until > now(),false) AS sync_active,
           COALESCE((r.content->'style'->>'simple')::boolean,false) AS simple_english,
           (r.speech_provider='Groq' AND (NOT r.permission_requested OR (r.ai_mode='request' AND r.allow_transcription))) AS groq
           FROM speaking_reviews r JOIN assignment_files f ON f.id=r.file_id
@@ -503,7 +506,7 @@ pub(super) async fn assess(
     };
     let mut tx = access(&state.database, &user, course, true, false).await?;
     let clip = review.authorized(&mut tx, Some(input.attempts)).await?;
-    if active_job(&mut tx, id).await?.is_some() {
+    if clip.sync_active || active_job(&mut tx, id).await?.is_some() {
         return Err(CONFLICT);
     }
     let saved: Option<Assessment> = sqlx::query_as(
@@ -619,7 +622,7 @@ pub(super) async fn assess(
                 user: &user,
             };
             let outcome = timeout(
-                Duration::from_secs(405),
+                CHECK_TIMEOUT,
                 review.run(&state, &input, clip, slot, Some(job)),
             )
             .await
@@ -651,11 +654,41 @@ pub(super) async fn assess(
         });
         return Ok((StatusCode::ACCEPTED, Json(json!({"job":job}))));
     }
+    if course.is_some() {
+        tx.commit().await.map_err(database_error)?;
+        return Ok((
+            StatusCode::OK,
+            review.run(&state, &input, clip, slot, None).await?,
+        ));
+    }
+    // Publish a synchronous Tools check under the same review lock used by
+    // folder deletion. Bound the work below the lease so a lost process cannot
+    // leave the folder busy indefinitely. No job or Inbox entry is created.
+    let deadline = tokio::time::Instant::now() + CHECK_TIMEOUT;
+    let claim = sqlx::query_scalar::<_, String>(
+        "UPDATE speaking_reviews SET az_sync_until=clock_timestamp()+interval '7 minutes'
+         WHERE file_id=$1 RETURNING az_sync_until::text",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(database_error)?;
     tx.commit().await.map_err(database_error)?;
-    Ok((
-        StatusCode::OK,
-        review.run(&state, &input, clip, slot, None).await?,
-    ))
+    let result = tokio::time::timeout_at(deadline, review.run(&state, &input, clip, slot, None))
+        .await
+        .unwrap_or(Err(FAILED));
+    // Release on provider errors and timeouts as well as successful saves.
+    // An expired request must never clear a later check's claim.
+    sqlx::query(
+        "UPDATE speaking_reviews SET az_sync_until=NULL
+         WHERE file_id=$1 AND az_sync_until=$2::text::timestamptz",
+    )
+    .bind(id)
+    .bind(claim)
+    .execute(&state.database)
+    .await
+    .map_err(database_error)?;
+    Ok((StatusCode::OK, result?))
 }
 
 impl Review<'_> {

@@ -512,9 +512,8 @@ pub(super) async fn remove(
     let mut tx = access(&state.database, &user, course, true, true).await?;
     let row = locked(&mut tx, course, id, user.id).await?;
     // Returning feedback changes student access without bumping the draft version.
-    if input
-        .folder_version
-        .is_some_and(|v| v != row.folder_version)
+    // Older Tools clients lack placement information and must refresh before deleting.
+    if (course.is_none() && input.folder_version != Some(row.folder_version))
         || input.version != row.version
         || input.returned != row.release_request.is_some()
     {

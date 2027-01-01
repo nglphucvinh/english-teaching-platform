@@ -154,7 +154,7 @@ pub(crate) async fn relocate(
     Extension(user): Extension<AuthenticatedUser>,
     State(state): State<AppState>,
     Json(moves): Json<Vec<Placement>>,
-) -> Result<Json<u64>, StatusCode> {
+) -> Result<Json<i64>, StatusCode> {
     let mut tx = access(&state.database, &user, None, true, true).await?;
     let count = apply_moves(&mut tx, user.id, &moves).await?;
     tx.commit().await.map_err(database_error)?;
@@ -165,7 +165,7 @@ async fn apply_moves(
     db: &mut sqlx::PgConnection,
     teacher: i64,
     moves: &[Placement],
-) -> Result<u64, StatusCode> {
+) -> Result<i64, StatusCode> {
     let mut seen = std::collections::HashSet::new();
     if moves.is_empty()
         || moves
@@ -176,19 +176,32 @@ async fn apply_moves(
     }
     // One atomic statement for drag, picker, bulk move and multi-origin Undo.
     // Abort the transaction if even one item changed or is outside this workspace.
-    let count=sqlx::query(
-        "UPDATE speaking_reviews r SET folder_id=NULLIF(m.dest,0), folder_version=r.folder_version+1
-         FROM unnest($2::bigint[],$3::bigint[],$4::bigint[]) AS m(id,version,dest)
-         WHERE r.private_owner=$1 AND r.file_id=m.id AND r.folder_version=m.version
-           AND r.folder_id IS DISTINCT FROM NULLIF(m.dest,0)
-           AND (m.dest=0 OR EXISTS (SELECT 1 FROM speaking_review_folders f
-                WHERE f.id=m.dest AND f.teacher_id=$1))"
-    ).bind(teacher)
-        .bind(moves.iter().map(|m|m.id).collect::<Vec<_>>())
-        .bind(moves.iter().map(|m|m.version).collect::<Vec<_>>())
-        .bind(moves.iter().map(|m|m.destination).collect::<Vec<_>>())
-        .execute(db).await.map_err(database_error)?.rows_affected();
-    if count != moves.len() as u64 {
+    // Validate even unchanged placements. Only real moves advance a version,
+    // so including a review already at the destination cannot break its Undo.
+    let count = sqlx::query_scalar::<_, i64>(
+        "WITH valid AS (
+            SELECT r.file_id, NULLIF(m.dest,0) AS destination,
+                   r.folder_id IS DISTINCT FROM NULLIF(m.dest,0) AS changed
+            FROM unnest($2::bigint[],$3::bigint[],$4::bigint[]) AS m(id,version,dest)
+            JOIN speaking_reviews r ON r.file_id=m.id
+            WHERE r.private_owner=$1 AND r.folder_version=m.version
+              AND (m.dest=0 OR EXISTS (SELECT 1 FROM speaking_review_folders f
+                   WHERE f.id=m.dest AND f.teacher_id=$1))
+            FOR UPDATE OF r
+         ), moved AS (
+            UPDATE speaking_reviews r SET folder_id=v.destination, folder_version=r.folder_version+1
+            FROM valid v WHERE r.file_id=v.file_id AND v.changed RETURNING r.file_id
+         )
+         SELECT (SELECT count(*) FROM moved) + (SELECT count(*) FROM valid WHERE NOT changed)",
+    )
+    .bind(teacher)
+    .bind(moves.iter().map(|m| m.id).collect::<Vec<_>>())
+    .bind(moves.iter().map(|m| m.version).collect::<Vec<_>>())
+    .bind(moves.iter().map(|m| m.destination).collect::<Vec<_>>())
+    .fetch_one(db)
+    .await
+    .map_err(database_error)?;
+    if count as usize != moves.len() {
         return Err(StatusCode::CONFLICT);
     }
     Ok(count)

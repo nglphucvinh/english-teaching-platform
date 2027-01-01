@@ -10,6 +10,8 @@ CREATE TABLE speaking_review_folders (
 CREATE UNIQUE INDEX speaking_folder_names ON speaking_review_folders(teacher_id, lower(name));
 
 ALTER TABLE speaking_reviews
+    -- Synchronous Tools checks do not publish background jobs or Inbox alerts.
+    ADD COLUMN az_sync_until TIMESTAMPTZ,
     ADD COLUMN folder_id BIGINT,
     ADD COLUMN folder_version BIGINT NOT NULL DEFAULT 0,
     ADD CHECK (folder_id IS NULL OR course_id IS NULL),
@@ -23,11 +25,11 @@ CREATE VIEW speaking_folder_status AS
 SELECT f.id, f.teacher_id, f.name, f.revision, count(r.file_id) AS total,
     coalesce(bool_or(
         (r.ai_status='working' AND r.draft_started_at >= now()-interval '4 minutes')
-        OR j.state='working' OR clips.generating
+        OR r.az_sync_until > now() OR j.state='working' OR clips.generating
     ), false) AS busy,
     encode(sha256(convert_to(jsonb_build_array(f.id, f.revision,
         jsonb_agg(jsonb_build_array(r.file_id, r.folder_version, r.version,
-            r.draft_generation, r.ai_status, j.id, j.state, clips.revisions)
+            r.draft_generation, r.ai_status, r.az_tries, j.id, j.state, clips.revisions)
             ORDER BY r.file_id))::text, 'UTF8')), 'hex') AS stamp
 FROM speaking_review_folders f
 LEFT JOIN speaking_reviews r ON r.folder_id=f.id
