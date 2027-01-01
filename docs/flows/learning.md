@@ -109,7 +109,7 @@ flowchart TD
 
 **Audience** Teachers post announcements. Enrolled students can join discussions on published lessons. Private conversations and assignment comments have only the teacher and one student as participants.
 
-**Inbox refresh** Automatic requests pause in hidden tabs and after three minutes without activity. Return to the tab or interact with the page to resume. Choose **Refresh inbox** for an immediate update.
+**Inbox refresh** A visible tab normally checks about once a minute and pauses after three idle minutes. During an active private preview or pronunciation check, the teacher’s Inbox checks about every six seconds. Hidden tabs pause until you return. Choose **Refresh inbox** for an immediate update.
 
 [Inbox and safety](../../README.md#messaging-and-notifications) · [Moderation rules](../../backend/src/communication.rs)
 
@@ -142,7 +142,7 @@ flowchart TD
 
 ## 12 · Reviewing a recording from class
 
-For [private assessments](../speaking-transcriber.md#private-assessments-in-tools), start in **Tools**. For a review that can go to an enrolled student, start in **Grading** or **Courses**. The [Speaking Transcriber](../../README.md#speaking-transcriber) keeps teacher drafts private. New teacher uploads use the platform agreement. Older pending requests still require student approval for the named provider and purpose. Withdrawal or a switch to manual work discards pending responses. [PR #78 on staging](../../deploy/render.md#staging-results-for-pr-78) adds [word review](../azure-pronunciation.md#review-recognition-errors-before-sharing) before or after Groq coaching.
+For [private assessments](../speaking-transcriber.md#private-assessments-in-tools), start in **Tools**. For a review that can go to an enrolled student, start in **Grading** or **Courses**. The [Speaking Transcriber](../../README.md#speaking-transcriber) keeps teacher drafts private. New teacher uploads use the platform agreement. Older pending requests still require student approval for the named provider and purpose. Withdrawal or a switch to manual work discards pending responses. Teachers can [review words](../azure-pronunciation.md#review-recognition-errors-before-sharing) before or after Groq coaching.
 
 ```mermaid
 flowchart TD
@@ -150,19 +150,24 @@ flowchart TD
     U --> B{"How should the review start?"}
     A["Course → Speaking"] --> V["Choose the student, exercise and recording"]
     V --> B
-    B -->|Private AI preview| C["Transcribe answers and draft feedback"]
+    B -->|Private AI preview| C["Groq or OpenAI processes the recording in the background"]
     B -->|Manual| M["Teacher writes the transcript and feedback"]
-    C -->|Failed| R{"Retry the preview?"}
+    C --> W["Check the review or reopen it from history or Inbox"]
+    W -->|Failed| R{"Retry the preview?"}
     R -->|Yes| C
     R -->|No| M
-    C -->|Ready| D{"Check pronunciation?"}
+    W -->|Ready| D{"Check pronunciation?"}
     M --> D
     D -->|Skip| G
-    D -->|New clip| E["Select learner speech and choose whether to review before Groq coaching"]
+    D -->|New check| E["Choose the whole recording or a learner-only clip of 1–180 seconds"]
     E --> F["Check with Azure"]
-    F -->|Unavailable or failed| P["Check pauses locally with Praat or listen manually"]
+    F -->|Accepted| X["Stay or return later through history or Inbox"]
+    F -->|Unavailable| P["Check pauses locally with Praat or listen manually"]
+    X -->|Failed| Y{"Retry the check?"}
+    Y -->|Yes| E
+    Y -->|No| P
     P --> G
-    F -->|Ready| H["Replay words across pages and exclude or restore individual occurrences"]
+    X -->|Ready| H["Replay words across pages and exclude or restore individual occurrences"]
     D -->|Saved clip| H
     H -->|Groq| N["Generate or update feedback if needed"]
     H -->|Without Groq| O["Save any changes to word choices"]
@@ -176,6 +181,8 @@ flowchart TD
     Q -->|Course| K["Approve any estimate and choose whether to share corrected transcripts"]
     K --> L["Preview and return feedback to the selected student"]
 ```
+
+**Leaving the page** Wait for the preview to start or for **You can leave now** on an Azure check. The review and its history show progress inline. On another page, the owner can choose [**Open preview**](../speaking-transcriber.md#private-preview-notifications) or [**View results**](../azure-pronunciation.md#assessment-notifications). Dismissing a popup leaves the item unread in **Inbox → Notifications**. **Review and retry** opens the failure details. The teacher decides whether to retry.
 
 **Check** Groq coaching runs automatically for eligible clips unless the teacher chooses to review the words first. Reopening a saved clip and updating feedback use no Azure seconds. An explicit recheck of an older truncated assessment consumes quota. Returning feedback clears private drafts, word choices and saved assessments. Course points stay unchanged.
 
