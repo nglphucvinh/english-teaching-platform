@@ -22,7 +22,7 @@ Select `etp-staging` in the [Neon console](https://console.neon.tech/). Its defa
 
 ### Create the first administrator
 
-**Staging is initialized.** [The PR #94 staging check](#staging-results-for-pr-94) confirmed all 39 SQLx migrations through [0040](../backend/migrations/0040_overall_suggestion_budget.sql). The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
+**Staging is initialized.** [The PR #96 staging check](#staging-results-for-pr-96) confirmed all 40 SQLx migrations through [0041](../backend/migrations/0041_speaking_feedback_style.sql). The initial administrator and bootstrap audit entry were verified. Skip this section for the linked staging project.
 
 For a fresh database, do this **before** publishing the API so the address is reserved. From the repository root on your Mac, use the same reviewed commit as the deployment. Replace the example email and display name. Paste the staging connection string and a unique administrator password only into the hidden prompts. The command applies migrations and creates the account. The subshell discards the variables on exit.
 
@@ -116,7 +116,7 @@ Deploy the API with [migration 0039](../backend/migrations/0039_private_preview_
 
 ### Verify feedback style
 
-Deploy the API through [migration 0041](../backend/migrations/0041_speaking_feedback_style.sql) before the frontend. Check the successful SQLx row and SHA-384 checksum on staging Neon. Existing reviews default to Standard English. No new key or service is required.
+[PR #96 is deployed and migration 0041 is verified](#staging-results-for-pr-96). Use synthetic recordings for the remaining checks in Tools and a course. Existing reviews default to Standard English. No new key or service is required.
 
 1. With synthetic speech, try [simple English](../docs/speaking-transcriber.md#choose-the-feedback-style) in Tools and an active course. Confirm the default resets per learner, manual mode hides the checkbox and the example makes no request. Check a new A2 preview and reopen it.
 2. Check notes, each criterion and the practice goal. Compare the transcript with the recording. Verify the chosen style in pronunciation coaching, retries and overall suggestions. Confirm the evidence limits remain clear.
@@ -286,6 +286,15 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 ### Optional speaking provider
 
 With the current API migrations applied, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
+
+### Staging results for PR 96
+
+[PR #96](https://github.com/nglphucvinh/english-teaching-platform/pull/96) merged into `main` at [`77fb081`](https://github.com/nglphucvinh/english-teaching-platform/commit/77fb081be3680820f81a41b850697b5365279056) on 1 January 2027. [Main CI passed](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/53125865303). The owner confirmed the Render staging deployment of [simple English and selective rewrites](../docs/speaking-transcriber.md#choose-the-feedback-style).
+
+- **Neon** — PostgreSQL recorded [0041](../backend/migrations/0041_speaking_feedback_style.sql) at 10:33:55 UTC. At 10:40:54 UTC a read-only transaction on the `production` branch of `etp-staging` confirmed 40 successful SQLx migrations and zero failures. Every version and SHA-384 checksum matched the [merged migrations](../backend/migrations).
+- **Schema** — `speaking_reviews.initial_simple_english` is `BOOLEAN NOT NULL DEFAULT FALSE`. The validated constraint `simple_english_groq_only` permits a true value only when `speech_provider` is `Groq`.
+- **Render** — [Direct API health](https://etp-api-staging.onrender.com/api/health) and [health through the site](https://etp-web-staging.onrender.com/api/health) returned HTTP 200 with healthy application and database status. The deployed `english-platform-frontend-070f8f8caac9366a_bg.wasm` contained **Use simple English for feedback (A2)**, **Preview rewritten feedback**, **Apply selected feedback** and **Undo feedback rewrite**.
+- **Still open** — Run the [teacher walkthrough](#verify-feedback-style) in both workflows. Check live Groq wording, privacy, latency and cost, then assess learner comprehension in Step 23B.1e.
 
 ### Staging results for PR 94
 
