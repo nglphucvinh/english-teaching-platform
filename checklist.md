@@ -416,6 +416,8 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Send only the four saved comments. Enforce ownership, permission, enrollment, provider and revision checks. Reuse the current draft and Groq configuration.
 - [x] Preview, retry, keep or accept suggestions. Preserve manual edits, discard stale replies and support one saved Undo. Keep private history out of student feedback.
 - [x] Test both teacher workflows locally with simulated providers and synthetic audio, including narrow layouts, failed requests and reopening a saved draft.
+- [x] Limit requests to 10 per review per UTC day. Test concurrent reservations, a second tab saving during generation and older editors saving without Undo metadata.
+- [ ] Verify [migration 0040](backend/migrations/0040_overall_suggestion_budget.sql) on staging after the API deploy.
 - [ ] Merge, deploy and [check overall feedback on staging](deploy/render.md#verify-overall-feedback). Record quality, latency and cost with live Groq before tutor validation.
 
 **Follow-up phases**

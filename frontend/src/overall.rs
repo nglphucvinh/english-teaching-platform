@@ -26,6 +26,7 @@ pub(super) fn Field(
     let criteria = controls.criteria;
     let state = RwSignal::new(State::Idle);
     let request = StoredValue::new(0_u64);
+    let limited = RwSignal::new(false);
     let reset = move || {
         request.update_value(|n| *n += 1);
         state.set(State::Idle);
@@ -41,7 +42,8 @@ pub(super) fn Field(
     let suggested = move || state.with(|s| matches!(s, State::Suggested(_)));
     let changed =
         move || history.with(|h| h.as_ref().is_some_and(|h| criteria.with(|c| h.changed(c))));
-    let available = move || enabled && !loading() && draft.ready() && !incomplete();
+    let available =
+        move || enabled && !limited.get() && !loading() && draft.ready() && !incomplete();
     let generate = move |_| {
         if !available() {
             return;
@@ -61,7 +63,11 @@ pub(super) fn Field(
             }
             state.set(match response {
                 Ok(text) => State::Suggested(text),
-                Err(accounts::EXTERNAL_FAILURE | accounts::BUSY | accounts::USAGE_LIMIT) => {
+                Err(accounts::USAGE_LIMIT) => {
+                    limited.set(true);
+                    State::Idle
+                }
+                Err(accounts::EXTERNAL_FAILURE | accounts::BUSY) => {
                     State::Failed("Groq couldn’t draft an update. Your feedback is unchanged.")
                 }
                 Err(reason) => State::Failed(reason),
@@ -127,7 +133,7 @@ pub(super) fn Field(
                 <label for=format!("speaking-overall-{id}")>{if desk.course.is_none(){"Overall feedback and practice goal"}else{"Overall feedback (required)"}}</label>
                 {enabled.then(||view!{
                     <button class="secondary-button overall-generate" type="button" on:click=generate
-                        hidden=suggested disabled=move||!available() aria-describedby=format!("overall-hint-{id}")>
+                        hidden=move||suggested()||limited.get() disabled=move||!available() aria-describedby=format!("overall-hint-{id}")>
                         <Icon name="Suggest" />
                         {move||match state.get(){
                             State::Loading=>"Drafting…",
@@ -147,6 +153,9 @@ pub(super) fn Field(
                 State::Restored=>"Previous feedback restored.",
                 _=>"",
             }}</div>
+            <Show when=move||limited.get()>
+                <p class="error-message" role="alert">"Daily suggestion limit reached for this review. Edit manually or reopen after 00:00 UTC."</p>
+            </Show>
             <Show when=move||state.with(|s| matches!(s,State::Failed(_)))>
                 <p class="error-message" role="alert">{move||if let State::Failed(reason)=state.get(){reason}else{""}}</p>
             </Show>

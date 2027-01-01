@@ -431,7 +431,7 @@ Restart the API after changing settings. An explicit selection with a missing ke
 
 Use one WAV, MP3, WebM or M4A file up to 24 MB. Recordings, transcripts and questions may identify people. Remove unrelated voices and identifying details. The API omits account and course fields and the original filename. Two concurrent jobs per replica are shared with homework transcription. Each initial preview allows three attempts total. After an interrupted preview, check again after four minutes. Check provider access, budget and billing alerts before classroom use.
 
-[Overall feedback suggestions](docs/speaking-transcriber.md#update-overall-feedback) are separate, teacher-initiated Groq text requests using only the four saved IELTS comments. They share the provider concurrency limit and do not consume Azure seconds. Each request has a 30-second provider timeout.
+[Overall feedback suggestions](docs/speaking-transcriber.md#update-overall-feedback) are separate, teacher-initiated Groq text requests using only the four saved IELTS comments. They share the provider concurrency limit and do not consume Azure seconds. Each request has a 30-second provider timeout. [Migration 0040](backend/migrations/0040_overall_suggestion_budget.sql) tracks up to 10 attempts per review per UTC day. The API reserves each attempt before contacting Groq, including retries. Changing the draft version does not reset this limit.
 
 Use synthetic data on staging. Include review records and private audio in backups. Unfinished reviews persist outside the 30-day work draft cleanup. Decide retention and deletion before production.
 
@@ -451,7 +451,7 @@ All routes require bearer authentication. Use `/api/courses/{course}` for course
 | `PUT /transcriber/{id}/consent` | Send `allow`, `speech_provider` and the consent `version`. Combined permission requires `feedback: true`. |
 | `POST /transcriber/{id}/preview` | Send the current `generation` and `retry` (true to retry, false to continue manually). |
 | `POST /transcriber/{id}/transcript` | Generate or reuse a legacy transcript after transcription-only opt-in. |
-| `POST /transcriber/{id}/overall` | Owner of an authorized, unreleased Groq preview sends the saved version, for example `{"version":3}`. Returns a JSON string without changing the draft. Stale or unavailable review returns 409, incomplete comments 422. Accept through the existing draft save. |
+| `POST /transcriber/{id}/overall` | Owner of an authorized, unreleased Groq preview sends the saved version, for example `{"version":3}`. Returns a JSON string without changing the draft. A stale version returns 409, incomplete comments 422 and an exhausted daily allowance 429. Accept through the existing draft save. |
 | `GET` and `PUT /drafts/transcriber/{id}` | Restore or save a versioned teacher draft with answers, timestamps, criterion comments, overall feedback and optional rubric. |
 | `POST /transcriber/{id}` | Return the saved `version` with `share_transcript` and rubric `approved`. Generated drafts also require `reviewed_ai: true`. |
 

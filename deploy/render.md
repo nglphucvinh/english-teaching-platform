@@ -106,12 +106,13 @@ Deploy the API with [migration 0039](../backend/migrations/0039_private_preview_
 
 ### Verify overall feedback
 
-After deploying Step 23B.1d.4, use synthetic accounts and speech in Tools and an active course with Groq enabled. Deploy the API before the frontend so it accepts the optional private draft history. This step uses the existing Groq key and database schema.
+After deploying Step 23B.1d.4, use synthetic accounts and speech in Tools and an active course with Groq enabled. Deploy the API through [migration 0040](../backend/migrations/0040_overall_suggestion_budget.sql) before the frontend. The migration adds daily usage counters to existing reviews. No new credential is needed. Verify the migration checksum on staging.
 
 1. Open a ready preview. Check pronunciation and confirm that the original overall text survives the fluency and pronunciation updates. Edit vocabulary or grammar and wait for autosave. Check the reminder on desktop and a narrow screen.
 2. Choose [**Suggest update**](../docs/speaking-transcriber.md#update-overall-feedback). Confirm that the browser sends only the draft version to the overall endpoint. Check the suggestion against the four comments. Choose **Try again**, then **Keep mine**. Verify there is no new recording upload, Azure check or Inbox alert.
 3. Edit a comment during generation. The old result must disappear. Simulate an interrupted request and retry. Apply a suggestion, reopen the saved draft and undo it. Type a manual correction and confirm the old undo action disappears.
 4. Verify that only the owner can request suggestions. In the course, check the recording again and return the review. Verify the learner sees only the accepted feedback and no undo history. Confirm the Tools review stays private. Record the deployed commit, live quality, latency and cost before tutor validation.
+5. Check that the daily count increases once per Groq request and survives edits. The limit is 10 attempts per review per UTC day. Use the local simulated provider tests to exercise exhaustion without spending the live allowance.
 
 ### Verify speaking notifications on staging
 

@@ -534,7 +534,16 @@ pub(super) async fn save(
     if row.release_request.is_some() {
         return Err(StatusCode::CONFLICT);
     }
-    let c = input.content;
+    let mut c = input.content;
+    // Older editors omit private overall tracking. Preserve it across other
+    // edits, but never let Undo overwrite a manually rewritten practice goal.
+    let omitted_overall = c.overall.is_none();
+    if omitted_overall
+        && let Some(DbJson(saved)) = row.content
+        && saved.feedback == c.feedback
+    {
+        c.overall = saved.overall;
+    }
     if !matches!(row.ai_status.as_str(), "none" | "cancelled" | "ready") {
         return Err(StatusCode::CONFLICT);
     }
@@ -544,17 +553,20 @@ pub(super) async fn save(
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
+    // Echo the shape understood by the caller so an old autosaver's
+    // comparison of its local and acknowledged snapshots can settle.
     let saved: Value = sqlx::query_scalar(
         "UPDATE speaking_reviews SET
         version=version+CASE WHEN content=$3 THEN 0 ELSE 1 END,
         saved_at=CASE WHEN content=$3 THEN saved_at ELSE now() END,content=$3
         WHERE file_id=$1 AND (version=$2 OR content=$3)
         RETURNING jsonb_build_object('version',version,'saved_at',extract(epoch FROM saved_at)::bigint,
-        'content',content)",
+        'content',CASE WHEN $4 THEN content - 'overall' ELSE content END)",
     )
     .bind(id)
     .bind(input.version)
     .bind(DbJson(c))
+    .bind(omitted_overall)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?

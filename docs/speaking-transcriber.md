@@ -34,6 +34,8 @@ In **Tools** or a course, open an authorized Groq preview. Review the four IELTS
 3. Choose **Use suggestion** to replace only the overall text. Wait for **Last saved**. **Undo overall feedback update** restores the previous wording even after reopening the draft. Typing in the overall field clears this undo step.
 4. In a course, check the review again before previewing and returning feedback. Tools reviews stay private.
 
+Each review allows **10 requests per UTC day**. Retries and failed calls to Groq count toward the limit. After reaching it, keep editing manually or reopen the review after midnight UTC.
+
 Each request sends Groq the four saved comments. Remove identifying details from them first. The app does not attach the audio, transcript, previous overall text or scores. There is no Azure charge for this action. Editing a comment or the overall field discards a pending suggestion. Leaving the editor discards any unaccepted suggestion. If generation fails, use **Retry** or continue writing. Manual reviews, OpenAI previews and withdrawn permissions do not enable this action.
 
 ## Private preview notifications

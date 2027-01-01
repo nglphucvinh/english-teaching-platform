@@ -386,6 +386,14 @@ async function checkTools() {
   await overall.fill("My own goal.");
   await button(tools,"Undo overall feedback update").waitFor({state:"hidden"});
   await t.locator(".draft-status[data-unsaved=true]").waitFor({state:"hidden"});
+  await t.route("**/overall", route => route.fulfill({
+    status:429, headers:{"access-control-allow-origin":"*"}
+  }), {times:1});
+  await button(tools,"Suggest update").click();
+  await tools.getByRole("alert").filter({hasText:"Daily suggestion limit reached"}).waitFor();
+  assert.equal(await overall.inputValue(),"My own goal.");
+  assert.ok(await overall.isEditable());
+  assert.equal(await button(tools,"Suggest update").count(),0);
   // Leaving the review itself unmounts it. A late response must not
   // restore the warning or block the next action in Tools.
   await button(tools,"Load recording").click();
