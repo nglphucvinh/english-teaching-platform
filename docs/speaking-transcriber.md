@@ -27,6 +27,8 @@ The teacher sees each answer with its transcript and note, then four criterion c
 
 ## Choose the feedback style
 
+**Rollout pending** · These options require the [feedback style deployment](../deploy/render.md#verify-feedback-style).
+
 In **Tools → Speaking Assessment** or a course, choose **Groq · Private preview** under **Prepare feedback**. Standard English is the default for each new review. Tick **Use simple English for feedback (A2)** to request everyday words, short sentences, clear examples and one manageable practice goal. Open **See an example** and try the checkbox before saving. The example changes on your device without using Groq.
 
 - **Standard English** — Expand your answer by giving a reason for your preference. For example, “I like jeans because they are comfortable.”
@@ -117,6 +119,8 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | [23B.1d.3 · Teacher review of pronunciation examples](azure-pronunciation.md#review-recognition-errors-before-sharing) | Review every page and exclude or restore misheard words before updating Groq feedback. | [PR #78 deployed](../deploy/render.md#staging-results-for-pr-78). Saved exclusions apply to one occurrence in one clip. |
 | [Groq feedback reliability](azure-pronunciation.md#if-groq-feedback-is-missing) | Use every included example and retry only missing comments. | [PR #79 deployed](../deploy/render.md#staging-results-for-pr-79). [PR #80](../deploy/render.md#staging-results-for-pr-80) accepts practice counts and durations and gives Groq specific correction instructions on retry. |
 | [23B.1d.4 · Overall feedback](#update-overall-feedback) | Request a short Groq suggestion from the four saved comments in Tools or a course. | [PR #94 deployed and migration 0040 verified](../deploy/render.md#staging-results-for-pr-94). [Live Groq walkthrough pending](../deploy/render.md#verify-overall-feedback). |
+| [23B.1d.5a · Simple English](#choose-the-feedback-style) | Choose A2 wording per Groq review. | Check examples and comprehension with new learners. |
+| [23B.1d.5b · Change feedback style](#change-a-saved-draft) | Compare a rewrite with saved feedback. | Keep, selectively apply or undo. |
 | [23B.1e · Tutor validation](../BRD.md#speaking-transcriber-sequence) | Compare suggestions with tutor judgments. | Evaluate false alarms, missed issues, cost and teacher time. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 

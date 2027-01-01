@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. [Step 23B.1d.4 is deployed and migration 0040 is verified](deploy/render.md#staging-results-for-pr-94). Test [overall feedback](deploy/render.md#verify-overall-feedback), [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. [Step 23B.1d.4 is deployed and migration 0040 is verified](deploy/render.md#staging-results-for-pr-94). Steps 23B.1d.5a and 23B.1d.5b add [simple English and selective rewrites](docs/speaking-transcriber.md#choose-the-feedback-style) locally. [Verify feedback style](deploy/render.md#verify-feedback-style) after deployment. Test [overall feedback](deploy/render.md#verify-overall-feedback), [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -431,6 +431,7 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 - [x] Preview a [text-only rewrite](docs/speaking-transcriber.md#change-a-saved-draft) in either direction. Share the overall suggestion budget. Protect manual edits with explicit selection and one saved undo step.
 - [x] Discard stale suggestions, reset approvals on apply and undo, retain Azure evidence and exclusions, and keep style and history private.
+- [x] Test both directions, selective acceptance, manual edit protection and Undo after reopening with [simulated providers](PROJECT_STATUS.md#steps-23b1d5a-and-23b1d5b--feedback-style).
 - [ ] Verify live Groq quality, privacy, latency and cost on staging.
 
 **Follow-up phases**

@@ -54,6 +54,8 @@ The summary cards keep Azure’s original measurements. Groq receives the remain
 
 Older results may have saved just 12 candidates. **Recheck with Azure for all words** sends the same interval to Azure again and consumes the displayed quota. A successful recheck replaces the old evidence and exclusions and waits for manual Groq generation. Azure may recognize different words on a new pass.
 
+Groq coaching and retries follow the review’s [feedback style](speaking-transcriber.md#choose-the-feedback-style). Applying or undoing a rewrite clears cached Groq wording for saved clips. Azure measurements and exclusions stay available. Reopen the saved assessment and choose **Generate Groq feedback** for fresh coaching without another Azure call. After a rewrite, check suggested replacements before using them.
+
 For Groq reviews with the same provider configured, **Check with Azure** asks Groq for coaching by default. Step 23B.1d.1 returns separate pronunciation and pacing suggestions in that request. The follow-up sends summary measurements and included words with scores, flags and available sound evidence. It excludes the recording, full transcript, exercise, timestamps and account details. Older transcription-only requests do not enable Groq coaching. OpenAI reviews still show the Azure assessment. No provider switch occurs.
 
 In manual reviews, edit the practice note, then choose **Add to Pronunciation** to append the text to the existing teacher comment. Drafts save automatically. Only course reviews can be returned to a student. **Dismiss note** affects the current view. Reopening a saved assessment restores the original evidence, saved exclusions and latest suggestion. Unapplied edits in the practice note are temporary.

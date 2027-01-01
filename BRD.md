@@ -501,14 +501,10 @@ Teacher-uploaded recordings and private previews are on staging. On 27 December 
 | [Background pronunciation checks](deploy/render.md#staging-results-for-prs-88-to-92) · PRs #88–#90 | Select a whole recording or clip, track elapsed time and leave safely after acceptance. | Preserve fractional times and teacher edits. Reopen saved results without consuming more Azure quota. |
 | [Speaking notifications](deploy/render.md#staging-results-for-prs-88-to-92) · PRs #91–#92 | Notify the owner of ready or failed Azure checks and Groq or OpenAI private previews in Tools and course reviews. | Keep separate Inbox preferences for assessments and previews. Show only the review title and status. Opening a failure must never resubmit audio. |
 | [23B.1d.4 · AI-assisted overall feedback](docs/speaking-transcriber.md#update-overall-feedback) · [Deployed in PR #94](deploy/render.md#staging-results-for-pr-94) | In Tools and courses, offer a Groq update when any criterion changes. Keep the action available on demand. | Use the four current comments only. Preview, retry, keep or accept with one saved undo step. Preserve teacher control over marks and release. |
-| 23B.1e · Tutor evaluation | Compare observations with teacher judgments across accents, devices, noise and spontaneous answers. | Record false alarms, missed issues, review time and operating cost before a classroom decision. |
+| [23B.1d.5a · Simple English](docs/speaking-transcriber.md#choose-the-feedback-style) | Let teachers request simple English (A2) for one Groq review. | Preserve original evidence, student wording, IELTS criteria and teacher scores. Never infer the choice from a band. |
+| [23B.1d.5b · Change feedback style](docs/speaking-transcriber.md#change-a-saved-draft) | Preview a text-only rewrite and select individual changes or keep the draft. | Save one undo step privately and require fresh teacher approval before release. |
+| 23B.1e · Tutor evaluation | Compare observations with teacher judgments across accents, devices, noise and spontaneous answers. | Ask learners to explain the advice and try the practice goal. Record false alarms, missed issues, review time and operating cost before a classroom decision. |
 | 23C · Scoring pilot | Compare F33 and F34 with independent raters using consented audio | Private evaluation only, no automatic final grading |
-
-**Feedback accessibility before tutor evaluation**
-
-- [23B.1d.5a](docs/speaking-transcriber.md#choose-the-feedback-style) lets teachers request simple English (A2) for one Groq review. Use everyday language for notes and coaching. Keep the original evidence, student wording, IELTS criteria and teacher scores. Never infer the choice from a band.
-- [23B.1d.5b](docs/speaking-transcriber.md#change-a-saved-draft) lets teachers preview a text-only rewrite, choose individual changes or keep their draft, then undo a saved change. Keep the setting and history private. Require a fresh teacher review before release.
-- During 23B.1e, ask new IELTS learners to explain the feedback and demonstrate the practice task. Have tutors check accuracy, tone and preservation of evidence limits.
 
 ### AI scope
 
