@@ -116,7 +116,7 @@ Deploy the API with [migration 0039](../backend/migrations/0039_private_preview_
 
 ### Verify transcript updates
 
-**Steps 23B.1d.6a–6d · Pending deployment.** Deploy the API first, then the static site. No migration, new service or key is required. Retain the existing Groq credentials and request limits. Once a draft stores transcript history, keep a compatible API deployed for that draft.
+**[Steps 23B.1d.6a–6d are deployed on Render staging](#staging-results-for-pr-98).** Use synthetic speech for the remaining teacher checks. No migration, new service or key is required. Retain the existing Groq credentials and request limits. Once a draft stores transcript history, keep a compatible API deployed for that draft.
 
 1. In Tools and a course, create authorized [Groq previews](../docs/speaking-transcriber.md#update-feedback-after-correcting-a-transcript) using synthetic speech. Try both feedback styles. Verify manual mode hides suggestions.
 2. Paste a replacement and cancel, then replace it. Verify the original, restore and undo. Reopen after saving and check the reminder. Confirm no provider calls during edits.
@@ -296,6 +296,16 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 ### Optional speaking provider
 
 With the current API migrations applied, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
+
+### Staging results for PR 98
+
+[PR #98](https://github.com/nglphucvinh/english-teaching-platform/pull/98) merged into `main` at [`2dbbbf3`](https://github.com/nglphucvinh/english-teaching-platform/commit/2dbbbf3b68ac45ac72c2568dc2ae358da8bbb692) on 1 January 2027. [Main CI passed](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/53148166328). The owner confirmed the deployed version. Render reported successful deployments of that commit for `etp-api-staging` and then `etp-web-staging`.
+
+- **Startup** — After `bash deploy/render-speech.sh start`, the API logged `Speech runtime OK` at 13:59:27 UTC. This was an offline check of the speech runtime and FFmpeg.
+- **Health** — At 14:19 UTC, [direct API health](https://etp-api-staging.onrender.com/api/health) and [health through the site](https://etp-web-staging.onrender.com/api/health) returned HTTP 200 with application and database status `ok`. Both hosts returned 204 for `/api/live` and 401 for anonymous `/api/auth/me`.
+- **Frontend** — The JavaScript entry point, clip helper and `english-platform-frontend-6d01d4c4a42397ea_bg.wasm` returned HTTP 200 and matched the SHA-384 hashes in the [staging page](https://etp-web-staging.onrender.com/). The bundle included **Paste transcript**, **Undo transcript change**, **Preview feedback updates**, **Apply selected updates**, **Keep current IELTS comments** and **Review overall feedback next**.
+- **Database** — PR #98 uses the existing private draft JSON. It adds no SQL migration. [0041 remains the last verified Neon migration](#staging-results-for-pr-96).
+- **Still open** — Run the [teacher walkthrough](#verify-transcript-updates) in Tools and a course. Verify live Groq quality, privacy, latency, cost and mobile usability before tutor validation.
 
 ### Staging results for PR 96
 
