@@ -1,6 +1,6 @@
 # Speaking transcriber for teachers
 
-**[Overall feedback suggestions on Render staging](../deploy/render.md#staging-results-for-pr-94) · 1 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**[Simple English and selective rewrites on Render staging](../deploy/render.md#staging-results-for-pr-96) · 1 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Private assessments in Tools
 
@@ -27,7 +27,7 @@ The teacher sees each answer with its transcript and note, then four criterion c
 
 ## Choose the feedback style
 
-**Rollout pending** · These options require the [feedback style deployment](../deploy/render.md#verify-feedback-style).
+**Available on [Render staging](../deploy/render.md#staging-results-for-pr-96)** · Use synthetic recordings for the [teacher walkthrough](../deploy/render.md#verify-feedback-style).
 
 In **Tools → Speaking Assessment** or a course, choose **Groq · Private preview** under **Prepare feedback**. Standard English is the default for each new review. Tick **Use simple English for feedback (A2)** to request everyday words, short sentences, clear examples and one manageable practice goal. Open **See an example** and try the checkbox before saving. The example changes on your device without using Groq.
 
@@ -138,7 +138,7 @@ Groq [refines eligible comments automatically](azure-pronunciation.md#automatic-
 
 ## Implementation and remaining safeguards
 
-Steps **23B.1d.5a** and **23B.1d.5b** add [simple English and teacher-controlled rewrites](#choose-the-feedback-style) in both workflows. [Verify on staging](../deploy/render.md#verify-feedback-style) before tutor evaluation. Ask learners to explain the advice in their own words and try the practice goal. Record misunderstandings and any lost corrections or uncertainty.
+Steps **23B.1d.5a** and **23B.1d.5b** add [simple English and teacher-controlled rewrites](#choose-the-feedback-style) in both workflows. Complete the [live Groq walkthrough](../deploy/render.md#verify-feedback-style) before tutor evaluation. Ask learners to explain the advice in their own words and try the practice goal. Record misunderstandings and any lost corrections or uncertainty.
 
 - [Processing](../backend/src/speaking_preview.rs) uses direct audio with OpenAI. Groq transcribes first and drafts feedback from text. In Groq mode the teacher must listen to evaluate pronunciation and pace. The initial preview suggests a practice exercise. The separate pronunciation check can then use Azure measurements to draft a more specific note. The prompt asks for uncertainty when evidence is weak, omission of examiner speech and no scores. Check for invented words, incorrect speaker attribution, instructions embedded in the recording and unsupported judgments.
 - [Deployment and API details](../README.md#transcriber-api-and-deployment) cover private storage, permission modes, retry limits and manual recovery. Keep other speakers out of the selected clip. Set retention and deletion rules for recordings, drafts and released copies before using real student data.
