@@ -417,7 +417,48 @@ async function checkTools() {
   await button(tools,"Suggest update").click();
   await button(tools,"Use suggestion").click();
   assert.equal(await overall.inputValue(),suggestedOverall);
+  const answer=tools.locator(".voice-card").filter({has: t.getByLabel("Transcript",{exact:true})}).first();
+  const reminder=answer.getByText(/Transcript changed\./);
+  await button(answer,"Paste transcript").click();
+  await answer.getByLabel("Replacement transcript").fill("A little, yes.");
+  assert.equal(await transcript.inputValue(),"A little.");
+  await button(answer,"Replace transcript").click();
+  await reminder.waitFor();
+  await answer.getByText("View original transcript").click();
+  await button(answer,"Restore this version").click();
+  await reminder.waitFor({state:"hidden"});
+  await button(answer,"Undo transcript change").click();
+  await reminder.waitFor();
+  const suggestAnswer=button(answer,"Suggest update for answer 1");
+  let releaseSuggestion;
+  const waiting=new Promise(resolve=>{ releaseSuggestion=resolve; });
+  await t.route("**/overall",async route=>{
+    await waiting;
+    await route.fulfill({status:200,json:["Old advice."],headers:{"access-control-allow-origin":"*"}});
+  },{times:1});
+  const stale=t.waitForResponse(r=>r.url().endsWith("/overall") && r.request().method()==="POST");
+  await suggestAnswer.click();
+  await answer.getByText(/Drafting feedback from saved/).waitFor();
+  await transcript.fill("I like fashion.");
+  releaseSuggestion();
+  await stale;
+  await suggestAnswer.waitFor();
+  assert.equal(await answer.getByText("Old advice.").count(),0);
   await transcript.fill("A little, yes.");
+  await t.route("**/overall",route=>route.fulfill({
+    status:502,headers:{"access-control-allow-origin":"*"}
+  }),{times:1});
+  await suggestAnswer.click();
+  await button(answer,"Retry").click();
+  await answer.getByText("Explain what you like.").waitFor();
+  const previousNote="My newer words.";
+  assert.equal(await notes.inputValue(),previousNote);
+  await button(answer,"Keep mine").click();
+  assert.equal(await notes.inputValue(),previousNote);
+  await reminder.waitFor({state:"hidden"});
+  await suggestAnswer.click();
+  await button(answer,"Use suggestion").click();
+  assert.equal(await notes.inputValue(),"Explain what you like.");
   await tools.getByLabel("Speaking",{exact:true}).check();
   await tools.locator(".criteria select").last().waitFor();
   for (const select of await tools.locator(".criteria select").all()) await select.selectOption("6.5");
@@ -432,6 +473,8 @@ async function checkTools() {
   await tools.getByText(/Draft restored/).waitFor();
   assert.equal(await transcript.inputValue(),"A little, yes.");
   assert.equal(await overall.inputValue(),suggestedOverall);
+  await button(tools,"Undo Answer 1 feedback update").click();
+  assert.equal(await notes.inputValue(),previousNote);
   await button(tools,"Undo overall feedback update").click();
   assert.equal(await overall.inputValue(),"Add a reason.");
   await overall.fill("");
@@ -749,7 +792,59 @@ async function checkClassroom() {
   }
   await saved;
   await t.locator(".draft-status[data-unsaved=true]").waitFor({state:"hidden"});
-  if (mode==="auto") await checkOverall(t, reviewed);
+  if (mode==="auto") {
+    const transcripts=t.getByLabel("Student transcript",{exact:true});
+    const notes=t.getByLabel("Feedback on this answer",{exact:true});
+    const batch=t.locator(".transcript-batch");
+    await reviewed.check();
+    await transcripts.first().fill("Yes, I like fashion.");
+    assert.equal(await reviewed.isChecked(),false);
+    // Only the corrected answer starts selected. IELTS comments can
+    // use both transcripts as evidence without reviewing either note.
+    assert.equal(await transcripts.last().inputValue(),"I wear jeans.");
+    await button(batch,"Review feedback updates").click();
+    const firstAnswer=batch.getByLabel("Answer 1",{exact:true});
+    const secondAnswer=batch.getByLabel("Answer 2",{exact:true});
+    assert.ok(await firstAnswer.isChecked());
+    assert.ok(await secondAnswer.isEnabled());
+    assert.equal(await secondAnswer.isChecked(),false);
+    await firstAnswer.uncheck();
+    await batch.getByLabel("Lexical resource").check();
+    await button(batch,"Preview feedback updates").click();
+    await batch.getByText(/Answer reminders will stay/).waitFor();
+    await button(batch,"Keep current IELTS comments").click();
+    await batch.getByText(/Transcript changed for answer 1/).waitFor();
+    assert.equal(await lexical.inputValue(),"Name a fabric.");
+    assert.equal(await notes.first().inputValue(),"Give a reason.");
+    await transcripts.last().fill("I wear jeans every day.");
+    await batch.getByText(/2 transcripts changed/).waitFor();
+    await button(batch,"Review feedback updates").click();
+    assert.ok(await firstAnswer.isChecked());
+    assert.ok(await secondAnswer.isChecked());
+    await batch.getByLabel(/organization only/).check();
+    await batch.getByLabel("Lexical resource").check();
+    await batch.getByLabel("Review overall feedback next").check();
+    await button(batch,"Preview feedback updates").click();
+    await batch.getByLabel("Use update for Answer 2").waitFor();
+    assert.ok(await button(batch,"Apply selected updates").isDisabled());
+    await button(batch,"Select all updates").click();
+    await batch.getByLabel("Use update for Answer 2").uncheck();
+    await t.setViewportSize({width:320,height:900});
+    assert.ok(await batch.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    if(process.env.TEST_SCREENSHOTS) await batch.screenshot({path:process.env.TEST_SCREENSHOTS+"/transcript-batch.png"});
+    await t.setViewportSize({width:1280,height:900});
+    await button(batch,"Apply selected updates").click();
+    assert.equal(await notes.first().inputValue(),"Explain what you like.");
+    assert.equal(await notes.last().inputValue(),"Name an occasion.");
+    assert.equal(await fluency.inputValue(),"Link ideas with because. Practise pausing between phrases.");
+    assert.equal(await pronunciation.inputValue(),updated);
+    assert.equal(await lexical.inputValue(),"Try a word for colour.");
+    await batch.getByText(/Transcript changed for answer 2/).waitFor();
+    await button(t,"Undo Lexical resource feedback update").click();
+    await button(t,"Undo organization feedback update").click();
+    assert.equal(await fluency.inputValue(),"Connect the two ideas. Practise pausing between phrases.");
+    await checkOverall(t, reviewed);
+  }
   if (manual) assert.equal(await button(t,"Suggest update").count(),0);
   const studentList = await fetch(base + "/transcriber", {headers:{Authorization:"Bearer " + student}});
   assert.equal(studentList.status,200);

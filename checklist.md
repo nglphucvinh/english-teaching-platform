@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. [Steps 23B.1d.5a and 23B.1d.5b are deployed and migration 0041 is verified](deploy/render.md#staging-results-for-pr-96). Test [feedback style](deploy/render.md#verify-feedback-style), [overall feedback](deploy/render.md#verify-overall-feedback), [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. [Steps 23B.1d.5a and 23B.1d.5b are deployed and migration 0041 is verified](deploy/render.md#staging-results-for-pr-96). Steps 23B.1d.6a–6d are ready for [transcript update checks](deploy/render.md#verify-transcript-updates) after deployment. Test [feedback style](deploy/render.md#verify-feedback-style), [overall feedback](deploy/render.md#verify-overall-feedback), [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -437,9 +437,18 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Confirm the deployed [rewrite preview, selective apply and Undo controls](deploy/render.md#staging-results-for-pr-96) in the frontend bundle.
 - [ ] Test [selective rewrites on staging](deploy/render.md#verify-feedback-style). Check live Groq quality, privacy, latency and cost.
 
+#### Steps 23B.1d.6a–6d — Feedback after transcript corrections
+
+- [x] **23B.1d.6a** In both [Groq editors](docs/speaking-transcriber.md#update-feedback-after-correcting-a-transcript), track answer changes and offer an explicit suggestion, comparison, retry, keep, apply and private undo.
+- [x] **23B.1d.6b** Preselect changed nonblank answers, allow other answers and compare one batch. Start with no proposed changes checked for application. Keep skipped feedback and reject stale suggestions.
+- [x] **23B.1d.6c** Use the saved style across organization, lexical resource and grammar. Preserve pronunciation and pacing. Offer a separate goal based on the teacher's accepted comments.
+- [x] **23B.1d.6d** Support direct edits, paste, original comparison, restore and undo in versioned private drafts. Reset approval and sharing after edits.
+- [ ] Deploy API then frontend and [verify transcript updates](deploy/render.md#verify-transcript-updates) in both workflows. Check real Groq wording, privacy, cost and mobile usability.
+
 **Follow-up phases**
 
 - [ ] **23B.1e** Validate with the tutor and record quality, time saved and costs before deciding on classroom use.
+  - [ ] Compare student-written transcripts with recordings. Verify corrected recognition errors improve advice without hiding spoken errors.
   - [ ] Ask learners to explain the advice and try the practice goal. Check that simpler feedback preserves corrections, uncertainty and respectful tone.
   - [ ] Assess longer, spontaneous answers with the tutor using authorized samples. Check uncertain transcripts, mixed speakers, different accents and devices. Document how often proposed replay markers help or mislead the reviewer.
 

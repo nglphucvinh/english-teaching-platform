@@ -64,6 +64,42 @@ impl Refinement {
         format!("{} {fluency}", self.coherence)
     }
 
+    // Change only a known coherence span. A manually edited or rewritten
+    // comment may include pacing anywhere, so leave it intact and append.
+    pub fn revise_flow(history: &mut Option<Self>, current: &str, suggestion: &str) -> String {
+        if let Some(h) = history
+            && let Some(g) = h.tracked[0].as_mut()
+            && g.current == current
+            && !h.coherence.is_empty()
+            && current.contains(&h.coherence)
+        {
+            let updated = current.replacen(&h.coherence, suggestion, 1);
+            if updated != current {
+                g.current.clone_from(&updated);
+                g.previous = None;
+                h.coherence = suggestion.to_owned();
+            }
+            return updated;
+        }
+        if current.ends_with(suggestion) {
+            return current.to_owned();
+        }
+        if let Some(h) = history {
+            h.coherence = suggestion.to_owned();
+            h.protect(FLUENCY);
+        }
+        if current.is_empty() {
+            return suggestion.to_owned();
+        }
+        format!("{current}\n{suggestion}")
+    }
+
+    pub(crate) fn restore_flow(&mut self, old: Self) {
+        self.coherence = old.coherence;
+        let [flow, _] = old.tracked;
+        self.tracked[0] = flow;
+    }
+
     fn slot(i: usize) -> Option<usize> {
         TARGETS.iter().position(|&target| target == i)
     }

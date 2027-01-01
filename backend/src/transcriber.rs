@@ -2,6 +2,9 @@
 use super::*;
 #[path = "overall.rs"]
 mod overall;
+#[path = "transcript_feedback.rs"]
+mod transcript_feedback;
+use ielts_feedback::transcript::{Target, Tracking};
 #[path = "speaking_preview.rs"]
 mod preview;
 use accounts::database_error;
@@ -411,6 +414,8 @@ struct Review {
     overall: Option<ielts_feedback::refinement::Overall>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     style: Option<Style>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transcripts: Option<Tracking>,
     #[serde(default)]
     marking: Marking,
 }
@@ -544,6 +549,7 @@ pub(super) async fn read(
                 c.overall = Some(ielts_feedback::refinement::Overall::new(&c.criteria));
             }
             if row.ai_status == "ready" && row.speech_provider == "Groq" {
+                c.ensure_tracking(row.version);
                 c.style.get_or_insert_with(Style::default);
             }
             json!({"version":row.version,"saved_at":row.saved_at,"content":c})
@@ -564,6 +570,28 @@ pub(super) async fn save(
         return Err(StatusCode::CONFLICT);
     }
     let mut c = input.content;
+    let omitted_transcripts = c.transcripts.is_none();
+    if row.ai_status == "ready" && row.speech_provider == "Groq" {
+        let Some(mut prior) = row.content.as_ref().map(|old| old.tracking(row.version)) else {
+            return Err(StatusCode::CONFLICT);
+        };
+        if let Some(next) = &c.transcripts {
+            if !next.same_original(&prior) {
+                return Err(StatusCode::UNPROCESSABLE_ENTITY);
+            }
+        } else {
+            // Older clients cannot invalidate per-field Undo.
+            for i in 0..row.count as usize {
+                prior.forget(Target::Answer(i));
+            }
+            for target in Target::CRITERIA {
+                prior.forget(target);
+            }
+            c.transcripts = Some(prior);
+        }
+    } else if !omitted_transcripts {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     let omitted_style = c.style.is_none();
     let stored_style = row.content.as_ref().and_then(|old| old.style.as_ref());
     if omitted_style {
@@ -602,13 +630,14 @@ pub(super) async fn save(
         saved_at=CASE WHEN content=$3 THEN saved_at ELSE now() END,content=$3
         WHERE file_id=$1 AND (version=$2 OR content=$3)
         RETURNING jsonb_build_object('version',version,'saved_at',extract(epoch FROM saved_at)::bigint,
-        'content',content - array_remove(ARRAY[CASE WHEN $4 THEN 'overall' END,CASE WHEN $5 THEN 'style' END],NULL))",
+        'content',content - array_remove(ARRAY[CASE WHEN $4 THEN 'overall' END,CASE WHEN $5 THEN 'style' END,CASE WHEN $6 THEN 'transcripts' END],NULL))",
     )
     .bind(id)
     .bind(input.version)
     .bind(DbJson(c))
     .bind(omitted_overall)
     .bind(omitted_style)
+    .bind(omitted_transcripts)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?
@@ -706,8 +735,24 @@ pub(super) async fn release(
 }
 
 impl Review {
+    fn tracking(&self, version: i64) -> Tracking {
+        self.transcripts.clone().unwrap_or_else(|| {
+            Tracking::new(
+                self.answers.iter().map(|a| a.transcript.as_str()),
+                version == 1,
+            )
+        })
+    }
+
+    fn ensure_tracking(&mut self, version: i64) {
+        if self.transcripts.is_none() {
+            self.transcripts = Some(self.tracking(version));
+        }
+    }
+
     fn valid_for(&self, count: usize) -> bool {
         self.answers.len() == count
+            && self.transcripts.as_ref().is_none_or(|t| t.valid(count))
             && self.style.as_ref().is_none_or(|s| s.valid(count))
             && valid(&self.feedback, 5000)
             && self.criteria.iter().all(|s| valid(s, 2000))

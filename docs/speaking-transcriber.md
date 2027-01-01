@@ -46,6 +46,23 @@ Choose the wording that helps this learner. No score selects it automatically. T
 
 Manual reviews and OpenAI previews do not show these controls. If a request fails, your draft remains editable. Rewrite previews share the [daily allowance for overall suggestions](#update-overall-feedback).
 
+## Update feedback after correcting a transcript
+
+**Steps 23B.1d.6a–6d · [Staging checks pending](../deploy/render.md#verify-transcript-updates)**
+
+In a ready Groq draft in **Tools → Speaking Assessment** or **Course → Speaking Transcriber**, listen to the answer first. A student's written version may be more polished than their speech. Correct what the recognizer misheard and keep spoken grammar mistakes, repetitions and hesitations. Remove identifying details before requesting suggestions.
+
+1. Edit directly or choose **Paste transcript** under the answer. Check the replacement and choose **Replace transcript** or **Cancel**. The paste box is temporary until you replace the text. **View original transcript** shows the answer from the initial preview. Older edited drafts show **View saved version** instead. **Restore this version** and **Undo transcript change** affect only that answer. The full **Original Whisper transcript** stays intact.
+2. Wait for autosave. **Transcript changed** means the current text differs from the last version considered for that answer. Returning to that text clears the reminder. Editing and saving alone make no Groq calls.
+3. For one answer, choose **Suggest update** beside **Feedback on this answer**. Compare the current note with the proposed wording. Choose **Use suggestion**, **Keep mine** or **Try again**. Keeping the note acknowledges the correction. You can also request a suggestion when the transcript looks unchanged.
+4. For several changes, choose **Review feedback updates** under **Original Whisper transcript**. Changed, nonempty answers start selected. Add or remove answers and optionally include organization, lexical resource or grammar. Choose **Preview feedback updates**. Each proposal starts unchecked. Choose individual updates or **Select all updates**, then **Apply selected updates**. Skipped answers keep their reminders. **Keep current feedback** clears reminders only for answer notes shown in the comparison. If you request only IELTS comments, **Keep current IELTS comments** leaves all answer reminders in place. The other transcripts provide context for IELTS comments.
+5. Check the four IELTS comments. **Review overall feedback next** takes you to the [practice goal](#update-overall-feedback) after your choices. Request that suggestion separately once the approved comments have saved. This avoids basing the goal on discarded wording.
+6. Review any accepted updates or undo them beside the field, even after reopening. Check the recording, scoring and sharing choices again before returning a course review. Only the current transcripts you explicitly share go to the student.
+
+Groq receives the saved question and transcript for each selected answer. Selecting an IELTS comment includes **all nonempty answers** for context. A batch uses one request in the review's current feedback style. Suggestions can incur charges. There is no new recording upload, transcription or Azure check. Pronunciation, timestamps, word exclusions and scores stay unchanged. Organization feedback preserves known pacing advice. For a manually edited or rewritten fluency comment, the comparison shows new advice appended to the existing text. Remove any repetition before release.
+
+If an update fails, retry or continue editing. Changes in the draft dismiss the comparison. A new request always uses a saved revision. Suggestions, comparison history and undo details stay private. Manual and OpenAI drafts do not offer Groq updates.
+
 ## Update overall feedback
 
 In **Tools** or a course, open an authorized Groq preview. Review the four IELTS comments first. If you have just checked pronunciation, apply any suggested replacements you want to use. The reminder beside **Overall feedback** appears when the comments change. You can also request a new suggestion without running a pronunciation check.
@@ -55,9 +72,9 @@ In **Tools** or a course, open an authorized Groq preview. Review the four IELTS
 3. Choose **Use suggestion** to replace only the overall text. Wait for **Last saved**. **Undo overall feedback update** restores the previous wording even after reopening the draft. Typing in the overall field clears this undo step.
 4. In a course, check the review again before previewing and returning feedback. Tools reviews stay private.
 
-Overall suggestions and style rewrites share **10 requests per review per UTC day**. Retries and failed calls to Groq count toward the limit. After reaching it, keep editing manually or reopen the review after midnight UTC.
+Overall suggestions, style rewrites and transcript updates share **10 requests per review per UTC day**. Retries and failed calls to Groq count toward the limit. After reaching it, keep editing manually or reopen the review after midnight UTC.
 
-Each request sends Groq the four saved comments. Remove identifying details from them first. The app does not attach the audio, transcript, previous overall text or scores. There is no Azure charge for this action. Editing a comment or the overall field discards a pending suggestion. Leaving the editor discards any unaccepted suggestion. If generation fails, use **Retry** or continue writing. Manual reviews, OpenAI previews and withdrawn permissions do not enable this action.
+Each overall request sends Groq the four saved comments. Remove identifying details from them first. The app does not attach the audio, transcript, previous overall text or scores. There is no Azure charge for this action. Editing a comment or the overall field discards a pending suggestion. Leaving the editor discards any unaccepted suggestion. If generation fails, use **Retry** or continue writing. Manual reviews, OpenAI previews and withdrawn permissions do not enable this action.
 
 ## Private preview notifications
 
@@ -121,6 +138,10 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | [23B.1d.4 · Overall feedback](#update-overall-feedback) | Request a short Groq suggestion from the four saved comments in Tools or a course. | [PR #94 deployed and migration 0040 verified](../deploy/render.md#staging-results-for-pr-94). [Live Groq walkthrough pending](../deploy/render.md#verify-overall-feedback). |
 | [23B.1d.5a · Simple English](#choose-the-feedback-style) | Choose A2 wording per Groq review. | Check examples and comprehension with new learners. |
 | [23B.1d.5b · Change feedback style](#change-a-saved-draft) | Compare a rewrite with saved feedback. | Keep, selectively apply or undo. |
+| [23B.1d.6a · Answer updates](#update-feedback-after-correcting-a-transcript) | Suggest a note from a saved correction. | Compare, keep, retry or undo. |
+| [23B.1d.6b · Batch updates](#update-feedback-after-correcting-a-transcript) | Select answers and compare one batch. | Verify skipped fields and reminders. |
+| [23B.1d.6c · IELTS comments](#update-feedback-after-correcting-a-transcript) | Update text-based criteria, then review the goal. | Verify pacing and pronunciation remain intact. |
+| [23B.1d.6d · Transcript history](#update-feedback-after-correcting-a-transcript) | Paste, compare, restore or undo. | Check against the recording. |
 | [23B.1e · Tutor validation](../BRD.md#speaking-transcriber-sequence) | Compare suggestions with tutor judgments. | Evaluate false alarms, missed issues, cost and teacher time. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 

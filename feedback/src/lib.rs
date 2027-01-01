@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod refinement;
+pub mod transcript;
 
 pub type Scores = [Option<f64>; 4];
 
