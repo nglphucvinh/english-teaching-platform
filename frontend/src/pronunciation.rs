@@ -604,6 +604,8 @@ pub(super) fn Panel(
     checking: RwSignal<bool>,
     assessing: RwSignal<bool>,
     pending: RwSignal<bool>,
+    edited_note: RwSignal<bool>,
+    switching: RwSignal<bool>,
 ) -> impl IntoView {
     let guidance_id = if desk.course.is_none() {
         "tools-clip-guidance"
@@ -632,10 +634,18 @@ pub(super) fn Panel(
         original: StoredValue::new(BTreeSet::new()),
         revision: StoredValue::new(0),
         page: RwSignal::new(0),
-        edited_note: RwSignal::new(false),
+        edited_note,
         generated: RwSignal::new(false),
         retry: RwSignal::new(None),
     };
+    Effect::new(move |_| {
+        if switching.get() {
+            state.evidence.set(None);
+            state.suggestion.set(String::new());
+            state.retry.set(None);
+            state.inform("");
+        }
+    });
     let job = status.job.filter(|_| !status.stale);
     let start = RwSignal::new(job.map(|j| j.start_ms).or(status.start_ms).unwrap_or(0));
     let end = RwSignal::new(job.map(|j| j.end_ms).or(status.end_ms).unwrap_or(0));
@@ -904,7 +914,7 @@ pub(super) fn Panel(
                 <span class="check-error-flag">{move || state.note.with(|n| matches!(n, Notice::Failure {..}).then_some("Error"))}</span>
             </summary>
             <p>"Select 1–180 seconds of learner speech. Listen first to exclude other speakers. Only you can see these results. Scores never change grades."</p>
-            <fieldset disabled=move||state.busy.get()||desk.busy.get()||pending.get()>
+            <fieldset disabled=move||switching.get()||state.busy.get()||desk.busy.get()||pending.get()>
                 {move||state.status.get().saved.map(|clips|view!{
                     <label>"Saved clips"
                         <select on:change=move|ev|{

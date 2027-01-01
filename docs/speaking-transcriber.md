@@ -25,6 +25,25 @@ The backend prefers Groq when configured and supports explicit OpenAI selection.
 
 The teacher sees each answer with its transcript and note, then four criterion comments and a practice goal. The teacher listens, corrects the draft and checks it before release. If a correction changes the meaning or grammar, revisit the related comments. Editing does not send the recording again. Scores remain optional and teacher-entered. The student sees only what the teacher returns, plus the recording and questions shared for any permission request.
 
+## Choose the feedback style
+
+In **Tools → Speaking Assessment** or a course, choose **Groq · Private preview** under **Prepare feedback**. Standard English is the default for each new review. Tick **Use simple English for feedback (A2)** to request everyday words, short sentences, clear examples and one manageable practice goal. Open **See an example** and try the checkbox before saving. The example changes on your device without using Groq.
+
+- **Standard English** — Expand your answer by giving a reason for your preference. For example, “I like jeans because they are comfortable.”
+- **Simple English (A2)** — Say what you like. Then say why. Try “I like jeans because they are comfortable.”
+
+Choose the wording that helps this learner. No score selects it automatically. The choice applies to answer notes, the four IELTS comments, overall feedback, later pronunciation and pacing advice, and retries. The transcript keeps the learner’s own words and mistakes. Questions, recording, timing and scores stay unchanged. Students never see a style label. Check that the advice is accurate and that the learner can follow the practice instructions.
+
+### Change a saved draft
+
+1. Open a ready Groq draft. Finish any pronunciation check, save or discard word choices and add or dismiss a pending practice note. Wait for the draft to save.
+2. Beside **Feedback style**, choose **Change**. Pick **Standard English** or **Simple English (A2)**. Remove identifying details from your comments before requesting a rewrite.
+3. Choose **Preview rewritten feedback**. This sends Groq the saved answer notes, four comments and overall feedback, including teacher edits. No recording, transcript, scores or private history are attached. A preview may incur a Groq charge. The app does not run Azure again.
+4. Compare the changed fields. Each starts unchecked. Pick individual rewrites or **Select all changes**, then **Apply selected feedback**. **Keep current feedback** dismisses the preview without changing the draft. Leaving, editing or starting another check discards a pending preview.
+5. The selected style applies to future suggestions. Unticked text stays as written. After a rewrite, new pronunciation checks offer replacements for review. **Undo feedback rewrite** restores the previous wording and style, even after reopening, until a subsequent draft text edit. Applying or undoing clears approval and transcript sharing. Check the recording again before returning a course review.
+
+Manual reviews and OpenAI previews do not show these controls. If a request fails, your draft remains editable. Rewrite previews share the [daily allowance for overall suggestions](#update-overall-feedback).
+
 ## Update overall feedback
 
 In **Tools** or a course, open an authorized Groq preview. Review the four IELTS comments first. If you have just checked pronunciation, apply any suggested replacements you want to use. The reminder beside **Overall feedback** appears when the comments change. You can also request a new suggestion without running a pronunciation check.
@@ -34,7 +53,7 @@ In **Tools** or a course, open an authorized Groq preview. Review the four IELTS
 3. Choose **Use suggestion** to replace only the overall text. Wait for **Last saved**. **Undo overall feedback update** restores the previous wording even after reopening the draft. Typing in the overall field clears this undo step.
 4. In a course, check the review again before previewing and returning feedback. Tools reviews stay private.
 
-Each review allows **10 requests per UTC day**. Retries and failed calls to Groq count toward the limit. After reaching it, keep editing manually or reopen the review after midnight UTC.
+Overall suggestions and style rewrites share **10 requests per review per UTC day**. Retries and failed calls to Groq count toward the limit. After reaching it, keep editing manually or reopen the review after midnight UTC.
 
 Each request sends Groq the four saved comments. Remove identifying details from them first. The app does not attach the audio, transcript, previous overall text or scores. There is no Azure charge for this action. Editing a comment or the overall field discards a pending suggestion. Leaving the editor discards any unaccepted suggestion. If generation fails, use **Retry** or continue writing. Manual reviews, OpenAI previews and withdrawn permissions do not enable this action.
 
@@ -114,6 +133,8 @@ In a private review, open **Pronunciation · Private listening checks** and play
 Groq [refines eligible comments automatically](azure-pronunciation.md#automatic-ielts-feedback-refinement) unless you choose to review the words first. If Azure heard “awesome” during a hesitation, choose **Exclude** on that row. Choose **Generate Groq feedback** for the first request or **Update Groq feedback** for revised advice. Check **IELTS Speaking feedback** and correct the transcript separately if needed.
 
 ## Implementation and remaining safeguards
+
+Steps **23B.1d.5a** and **23B.1d.5b** add [simple English and teacher-controlled rewrites](#choose-the-feedback-style) in both workflows. [Verify on staging](../deploy/render.md#verify-feedback-style) before tutor evaluation. Ask learners to explain the advice in their own words and try the practice goal. Record misunderstandings and any lost corrections or uncertainty.
 
 - [Processing](../backend/src/speaking_preview.rs) uses direct audio with OpenAI. Groq transcribes first and drafts feedback from text. In Groq mode the teacher must listen to evaluate pronunciation and pace. The initial preview suggests a practice exercise. The separate pronunciation check can then use Azure measurements to draft a more specific note. The prompt asks for uncertainty when evidence is weak, omission of examiner speech and no scores. Check for invented words, incorrect speaker attribution, instructions embedded in the recording and unsupported judgments.
 - [Deployment and API details](../README.md#transcriber-api-and-deployment) cover private storage, permission modes, retry limits and manual recovery. Keep other speakers out of the selected clip. Set retention and deletion rules for recordings, drafts and released copies before using real student data.

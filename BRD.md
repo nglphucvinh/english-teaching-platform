@@ -504,6 +504,12 @@ Teacher-uploaded recordings and private previews are on staging. On 27 December 
 | 23B.1e · Tutor evaluation | Compare observations with teacher judgments across accents, devices, noise and spontaneous answers. | Record false alarms, missed issues, review time and operating cost before a classroom decision. |
 | 23C · Scoring pilot | Compare F33 and F34 with independent raters using consented audio | Private evaluation only, no automatic final grading |
 
+**Feedback accessibility before tutor evaluation**
+
+- [23B.1d.5a](docs/speaking-transcriber.md#choose-the-feedback-style) lets teachers request simple English (A2) for one Groq review. Use everyday language for notes and coaching. Keep the original evidence, student wording, IELTS criteria and teacher scores. Never infer the choice from a band.
+- [23B.1d.5b](docs/speaking-transcriber.md#change-a-saved-draft) lets teachers preview a text-only rewrite, choose individual changes or keep their draft, then undo a saved change. Keep the setting and history private. Require a fresh teacher review before release.
+- During 23B.1e, ask new IELTS learners to explain the feedback and demonstrate the practice task. Have tutors check accuracy, tone and preservation of evidence limits.
+
 ### AI scope
 
 - **Existing and planned enhancements.** F26 keeps optional speaking transcription and teacher review. F27 drafts feedback for the teacher. F28 offers grammar and spelling suggestions during practice. F29 explains vocabulary with examples. F30 drafts questions from authorized materials for teacher approval.

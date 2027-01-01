@@ -317,6 +317,7 @@ struct Clip {
     size_bytes: i64,
     enrollment: i64,
     groq: bool,
+    simple_english: bool,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -407,6 +408,7 @@ impl Review<'_> {
                 }
             })?;
         sqlx::query_as("SELECT f.object_key,f.filename,f.size_bytes,$2::bigint AS enrollment,
+          COALESCE((r.content->'style'->>'simple')::boolean,false) AS simple_english,
           (r.speech_provider='Groq' AND (NOT r.permission_requested OR (r.ai_mode='request' AND r.allow_transcription))) AS groq
           FROM speaking_reviews r JOIN assignment_files f ON f.id=r.file_id
           WHERE r.file_id=$1 AND ($3::int IS NULL OR r.az_tries=$3)

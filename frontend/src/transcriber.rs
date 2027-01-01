@@ -1,6 +1,8 @@
 use super::*;
 use ielts_feedback::Released;
 use workspace::{Icon, ReviewTarget};
+#[path = "feedback_style.rs"]
+mod feedback_style;
 #[path = "overall.rs"]
 mod overall;
 #[path = "pronunciation.rs"]
@@ -586,6 +588,7 @@ fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
     let file = Attachment::new();
     let provider = desk.provider.get_value().unwrap_or_default();
     let name = provider.name();
+    let simple = RwSignal::new(false);
     let mode = RwSignal::new(if desk.provider.get_value().is_some() {
         "private"
     } else {
@@ -614,6 +617,9 @@ fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
         let mut data = json!({"title":title.get_untracked().trim(),"part":part.get_untracked(),
             "questions":prompts.get_untracked(),
             "ai_mode":mode.get_untracked(),"speech_provider":provider});
+        if provider == SpeechProvider::Groq && mode.get_untracked() == "private" {
+            data["simple_english"] = json!(simple.get_untracked());
+        }
         if let Some(id) = student.get_untracked() {
             data["student_id"] = json!(id);
         }
@@ -632,7 +638,7 @@ fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
             data-unsaved=move||(!title.with(String::is_empty) || !prompts.with(Vec::is_empty) || file.audio.with(Option::is_some)).then_some("true")>
             <fieldset disabled=move||desk.busy.get()>
                 <legend>"New speaking review"</legend>
-                {desk.course.is_some().then(||view!{<label>"Student"<select required on:change=move|e|{student.set(event_target_value(&e).parse().ok());}>
+                {desk.course.is_some().then(||view!{<label>"Student"<select required on:change=move|e|{simple.set(false);student.set(event_target_value(&e).parse().ok());}>
                     <option value="">"Choose an enrolled student"</option>
                     {move||students.with(|v|v.iter().map(|m|view!{<option value=m.student_id.to_string()>{format!("{} · {}",m.display_name,m.email)}</option>}).collect_view())}
                 </select></label>})}
@@ -656,12 +662,14 @@ fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
                 {if desk.provider.get_value().is_some(){
                     view!{<div class="voice-card voice-mode">
                         <label>"Prepare feedback"<select aria-label="Prepare feedback" on:change=move|e|{
+                            simple.set(false);
                             mode.set(match event_target_value(&e).as_str(){"private"=>"private",_=>"manual"});
                         }>
                             <option value="private">{format!("{name} · Private preview")}</option>
                             <option value="manual">"Manual review"</option>
                         </select></label>
                         <Show when=move||mode.get()=="private">
+                            {(provider==SpeechProvider::Groq).then(||view!{<feedback_style::OptionField simple=simple />})}
                             <small>{provider.preview_info()}" Saving starts processing immediately and may incur charges. "{if desk.course.is_none(){"Only you can access the review."}else{"The preview stays private until you return feedback."}}</small>
                         </Show>
                         <Show when=move||mode.get()=="manual"><small>"Saving a manual review keeps the recording and questions on the platform."</small></Show>
@@ -1016,6 +1024,9 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
     let criteria = RwSignal::new(<[String; 4]>::default());
     let history = RwSignal::new(None::<ielts_feedback::refinement::Refinement>);
     let overall = RwSignal::new(None::<ielts_feedback::refinement::Overall>);
+    let style = RwSignal::new(None::<ielts_feedback::refinement::Style>);
+    let edited_note = RwSignal::new(false);
+    let switching = RwSignal::new(false);
     let can_suggest = assisted
         && provider == SpeechProvider::Groq
         && desk.provider.get_value() == Some(provider)
@@ -1037,6 +1048,9 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
         true,
         move || {
             let mut data = json!({"answers":answers.get(),"feedback":message.get(),"marking":editor.marking.get(),"criteria":criteria.get()});
+            if let Some(saved) = style.get() {
+                data["style"] = json!(saved);
+            }
             if let Some(tracked) = history.get() {
                 data["refinement"] = json!(tracked);
             }
@@ -1053,6 +1067,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                 message.set(data["feedback"].as_str().unwrap_or_default().into());
                 editor.restore(&data);
                 criteria.set(serde_json::from_value(data["criteria"].clone()).unwrap_or_default());
+                style.set(serde_json::from_value(data["style"].clone()).unwrap_or_default());
                 history.set(serde_json::from_value(data["refinement"].clone()).unwrap_or_default());
                 overall.set(serde_json::from_value(data["overall"].clone()).unwrap_or_default());
                 alternatives.set(Default::default());
@@ -1062,6 +1077,11 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
             }
         },
     );
+    Effect::new(move |_| {
+        if draft.ready() {
+            switching.set(false);
+        }
+    });
     read_preview_when_visible(desk, detail.preview_item, move || draft.ready());
     let ready = move || {
         draft.ready()
@@ -1108,6 +1128,13 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
         }
     };
     let invalidate = move || {
+        if style.with_untracked(|s| s.as_ref().is_some_and(|s| s.previous.is_some())) {
+            style.update(|s| {
+                if let Some(s) = s {
+                    s.previous = None;
+                }
+            });
+        }
         reviewed.set(false);
         share.set(false);
         editor.approved.set(false);
@@ -1145,12 +1172,17 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
     view! {
         {draft.notice()}
         <div hidden=move||preview.get()>
-            <pronunciation::Panel desk=desk id=id status=detail.pronunciation audio=audio duration=duration remaining=remaining append=append refinement=refinement checking=checking assessing=assessing pending=pending_words />
+            <pronunciation::Panel desk=desk id=id status=detail.pronunciation audio=audio duration=duration remaining=remaining append=append refinement=refinement checking=checking assessing=assessing pending=pending_words edited_note=edited_note switching=switching />
         </div>
         <fieldset class="voice-editor account-form" disabled=move||desk.busy.get()||!draft.editable() hidden=move||preview.get()>
             {assisted.then(||view!{
                 <div class="voice-card voice-mode">
                     <small class="eyebrow">{format!("Private preview · {} draft",provider.name())}</small>
+                    {can_suggest.then(||view!{
+                        <feedback_style::Change desk=desk id=id draft=draft controls=refinement answers=answers
+                            message=message overall=overall style=style switching=switching
+                            blocked=Signal::derive(move||checking.get()||pending_words.get()||edited_note.get()) />
+                    })}
                     <h4>"Check the transcript and feedback"</h4>
                     <p>"Listen for recognition errors and edit the answers and comments below. Recheck all four criteria after changing a transcript. Only you can see this draft."</p>
                 </div>

@@ -74,12 +74,13 @@ async fn groq_feedback(
     provider: &Provider,
     exercise: Value,
     transcript: &str,
+    simple: bool,
     count: usize,
 ) -> Result<Review, StatusCode> {
     let input = json!({"exercise":exercise,"transcript":transcript});
     let data = json!({
         "model":"openai/gpt-oss-20b", "reasoning_effort":"low",
-        "messages":[{"role":"system","content":GROQ_INSTRUCTIONS},{"role":"user","content":input.to_string()}],
+        "messages":[{"role":"system","content":feedback_instructions(GROQ_INSTRUCTIONS,simple)},{"role":"user","content":input.to_string()}],
         "response_format":{"type":"json_schema","json_schema":{
             "name":"speaking_preview","strict":true,"schema":schema(count)
         }}
@@ -92,14 +93,29 @@ async fn groq_feedback(
     }
     let mut draft = parse_review(&choice["message"]["content"], count)
         .map_err(|_| call.failed("invalid_response"))?;
-    draft.criteria[0] = format!(
-        "Based on the transcript only. {} Check pace and pauses on playback.",
-        draft.criteria[0]
-    );
-    draft.criteria[3] = format!(
-        "Practice suggestion only. Pronunciation needs a listening check. {}",
-        draft.criteria[3]
-    );
+    draft.style = Some(Style {
+        simple,
+        previous: None,
+    });
+    if simple {
+        draft.criteria[0] = format!(
+            "This uses only your words. {} Listen to check your speed and pauses.",
+            draft.criteria[0]
+        );
+        draft.criteria[3] = format!(
+            "This is for practice. Listen to check your sounds. {}",
+            draft.criteria[3]
+        );
+    } else {
+        draft.criteria[0] = format!(
+            "Based on the transcript only. {} Check pace and pauses on playback.",
+            draft.criteria[0]
+        );
+        draft.criteria[3] = format!(
+            "Practice suggestion only. Pronunciation needs a listening check. {}",
+            draft.criteria[3]
+        );
+    }
     if !draft.valid_for(count) {
         return Err(call.failed("invalid_response"));
     }
@@ -146,6 +162,7 @@ fn parse_review(text: &Value, count: usize) -> Result<Review, StatusCode> {
         criteria,
         refinement: None,
         overall: None,
+        style: None,
         feedback: draft.feedback,
         marking: Marking::default(),
     };
@@ -160,6 +177,7 @@ fn parse_review(text: &Value, count: usize) -> Result<Review, StatusCode> {
 
 #[derive(FromRow)]
 struct Input {
+    initial_simple_english: bool,
     draft_transcript: Option<String>,
     object_key: String,
     filename: String,
@@ -181,7 +199,7 @@ impl Job {
     async fn input(self, state: &AppState, user: &AuthenticatedUser) -> Result<Input, StatusCode> {
         let mut tx = access(&state.database, user, self.course, true, false).await?;
         let source = sqlx::query_as(
-            "SELECT f.object_key,f.filename,f.size_bytes,r.draft_transcript,r.questions,r.part,COALESCE(e.version,0) AS enrollment_version
+            "SELECT f.object_key,f.filename,f.size_bytes,r.draft_transcript,r.questions,r.part,r.initial_simple_english,COALESCE(e.version,0) AS enrollment_version
              FROM speaking_reviews r JOIN assignment_files f ON r.file_id=f.id
              LEFT JOIN enrollments e ON e.course_id=r.course_id AND e.student_id=r.student_id
              LEFT JOIN app_users u ON u.id=r.student_id JOIN app_users t ON t.id=r.teacher_id
@@ -259,7 +277,14 @@ impl Job {
                     text
                 };
                 check_access().await?;
-                groq_feedback(provider, exercise, &transcript, count).await?
+                groq_feedback(
+                    provider,
+                    exercise,
+                    &transcript,
+                    source.initial_simple_english,
+                    count,
+                )
+                .await?
             }
             Service::OpenAI => {
                 let mime = materials::content_type(&source.filename, true)?;

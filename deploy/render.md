@@ -114,6 +114,15 @@ Deploy the API with [migration 0039](../backend/migrations/0039_private_preview_
 4. Verify that only the owner can request suggestions. In the course, check the recording again and return the review. Verify the learner sees only the accepted feedback and no undo history. Confirm the Tools review stays private. Record the deployed commit, live quality, latency and cost before tutor validation.
 5. Check that the daily count increases once per Groq request and survives edits. The limit is 10 attempts per review per UTC day. Use the local simulated provider tests to exercise exhaustion without spending the live allowance.
 
+### Verify feedback style
+
+Deploy the API through [migration 0041](../backend/migrations/0041_speaking_feedback_style.sql) before the frontend. Check the successful SQLx row and SHA-384 checksum on staging Neon. Existing reviews default to Standard English. No new key or service is required.
+
+1. With synthetic speech, try [simple English](../docs/speaking-transcriber.md#choose-the-feedback-style) in Tools and an active course. Confirm the default resets per learner, manual mode hides the checkbox and the example makes no request. Check a new A2 preview and reopen it.
+2. Check notes, each criterion and the practice goal. Compare the transcript with the recording. Verify the chosen style in pronunciation coaching, retries and overall suggestions. Confirm the evidence limits remain clear.
+3. Edit a note and enter scores. Preview a rewrite, keep it unchanged, then preview again and apply just one change. Reopen and undo. Check both directions, narrow screens, stale drafts, approval reset and that the saved Azure assessment and exclusions remain available. Record latency, cost and errors. A preview uses one shared daily suggestion slot without another audio request.
+4. Return only the approved course review. Verify the learner sees no style, discarded suggestions or private history. Confirm the Tools review stays private.
+
 ### Verify speaking notifications on staging
 
 Use synthetic audio and test accounts within the existing provider budget. Cover **Tools → Speaking Assessment** and an active course. Record the configured preview provider and repeat when the other provider is available.

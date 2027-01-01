@@ -28,6 +28,11 @@ impl Refinement {
         let coherence = initial
             .strip_prefix("Based on the transcript only. ")
             .and_then(|s| s.strip_suffix(" Check pace and pauses on playback."))
+            .or_else(|| {
+                initial
+                    .strip_prefix("This uses only your words. ")
+                    .and_then(|s| s.strip_suffix(" Listen to check your speed and pauses."))
+            })
             .unwrap_or(initial)
             .trim()
             .to_owned();
@@ -174,6 +179,66 @@ impl Overall {
         let previous = self.previous.take()?;
         self.basis = previous.basis;
         Some(previous.feedback)
+    }
+}
+
+/// Only feedback fields travel through a style change. A snapshot never contains
+/// the recording, transcripts, times, questions, marking or another style.
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Comments {
+    pub notes: Vec<String>,
+    pub criteria: [String; 4],
+    pub feedback: String,
+}
+
+impl Comments {
+    pub fn fields(&self) -> impl Iterator<Item = &String> {
+        self.notes
+            .iter()
+            .chain(&self.criteria)
+            .chain([&self.feedback])
+    }
+
+    pub fn fields_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.notes
+            .iter_mut()
+            .chain(&mut self.criteria)
+            .chain([&mut self.feedback])
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Style {
+    pub simple: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous: Option<BeforeRewrite>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BeforeRewrite {
+    pub comments: Comments,
+    pub refinement: Option<Refinement>,
+    pub overall: Option<Overall>,
+}
+
+impl Style {
+    pub fn valid(&self, count: usize) -> bool {
+        self.previous.as_ref().is_none_or(|old| {
+            let valid = |s: &str, max| !s.contains('\0') && s.chars().count() <= max;
+            old.comments.notes.len() == count
+                && old
+                    .comments
+                    .notes
+                    .iter()
+                    .chain(&old.comments.criteria)
+                    .all(|s| valid(s, 2000))
+                && valid(&old.comments.feedback, 5000)
+                && old.refinement.as_ref().is_none_or(Refinement::valid)
+                && old.overall.as_ref().is_none_or(Overall::valid)
+        })
     }
 }
 
