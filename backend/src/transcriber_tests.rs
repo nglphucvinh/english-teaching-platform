@@ -17,6 +17,15 @@ impl Class {
         mode: &str,
         provider: &str,
     ) -> (String, String, String) {
+        self.make_with_style(request, mode, provider, false).await
+    }
+    async fn make_with_style(
+        &self,
+        request: bool,
+        mode: &str,
+        provider: &str,
+        simple: bool,
+    ) -> (String, String, String) {
         let response = self
             .client
             .raw(
@@ -35,6 +44,9 @@ impl Class {
             serde_json::from_slice(&to_bytes(response.into_body(), 100).await.unwrap()).unwrap();
         let mut data = json!({"student_id":self.student_id,"file_id":id,
             "ai_mode":mode,"speech_provider":provider,"part":"1","questions":["Are you interested in fashion?","What clothes do you wear?"],"title":"Fashion"});
+        if simple {
+            data["simple_english"] = json!(true);
+        }
         if request {
             data["permission_requested"] = json!(true);
         }
@@ -50,14 +62,29 @@ impl Class {
                 .call("POST", &self.reviews(), &self.teacher, denied, 422)
                 .await;
         }
-        for _ in 0..2 {
-            assert_eq!(
-                self.client
-                    .call("POST", &self.reviews(), &self.teacher, data.clone(), 201)
-                    .await,
-                id
-            );
-        }
+        let url = self.reviews();
+        let submit = || {
+            self.client
+                .call("POST", &url, &self.teacher, data.clone(), 201)
+        };
+        let (first, retry) = tokio::join!(submit(), submit());
+        assert_eq!(first, id);
+        assert_eq!(retry, id);
+        let mut other_style = data.clone();
+        other_style["simple_english"] = json!(!simple);
+        self.client
+            .call(
+                "POST",
+                &self.reviews(),
+                &self.teacher,
+                other_style,
+                if provider == "Groq" && mode != "manual" {
+                    409
+                } else {
+                    422
+                },
+            )
+            .await;
         let mut changed = data;
         changed["title"] = json!("Other");
         self.client
@@ -759,7 +786,9 @@ async fn groq_reuses_private_whisper_text_and_checks_provider_consent(pool: PgPo
             let input=body["messages"][1]["content"].as_str().unwrap();
             assert!(input.contains("I wear jeans.") && input.contains("interested in fashion"));
             assert!(!input.contains("name.wav") && !input.contains("audio") && !input.contains("student_id"));
-            if attempts.fetch_add(1,Ordering::SeqCst)==0 {
+            let attempt=attempts.fetch_add(1,Ordering::SeqCst);
+            assert_eq!(body["messages"][0]["content"].as_str().unwrap().contains("CEFR A2"),attempt<2);
+            if attempt==0 {
                 return Json(json!({"choices":[{"finish_reason":"length"}]}));
             }
             Json(json!({"choices":[{"finish_reason":"stop","message":{"content":suggestions().to_string()}}]}))
@@ -769,7 +798,7 @@ async fn groq_reuses_private_whisper_text_and_checks_provider_consent(pool: PgPo
     let server = tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
     let client = Client::with_transcriber(&pool, Some(Provider::local_for(addr, Service::Groq)));
     let c = class_with_client(&pool, client).await;
-    let (path, save, _) = c.make_with_provider(true, "request", "Groq").await;
+    let (path, save, _) = c.make_with_style(true, "request", "Groq", true).await;
     let consent = format!("{path}/consent");
     let other = Client::with_transcriber(&pool, Some(Provider::local(addr)));
     let student_session = other.login("student@example.com", 200).await;
@@ -814,8 +843,19 @@ async fn groq_reuses_private_whisper_text_and_checks_provider_consent(pool: PgPo
         .call("GET", &save, &c.teacher, Value::Null, 200)
         .await;
     let criteria = &draft["content"]["criteria"];
-    assert!(criteria[0].as_str().unwrap().contains("transcript only"));
-    assert!(criteria[3].as_str().unwrap().contains("listening check"));
+    assert_eq!(draft["content"]["style"]["simple"], true);
+    assert!(
+        criteria[0]
+            .as_str()
+            .unwrap()
+            .contains("Listen to check your speed")
+    );
+    assert!(
+        criteria[3]
+            .as_str()
+            .unwrap()
+            .contains("Listen to check your sounds")
+    );
     assert_eq!(
         draft["content"]["refinement"]["coherence"],
         "Connect the two ideas."
@@ -969,6 +1009,7 @@ async fn mock_coach(
 enum CoachGate {
     Preview(Arc<tokio::sync::Notify>),
     Overall(Arc<tokio::sync::Barrier>),
+    Simple,
 }
 
 async fn mock_coach_with_gate(
@@ -980,6 +1021,27 @@ async fn mock_coach_with_gate(
         .route("/v1/audio/transcriptions",post(||async {Json(json!({"text":"A little. I wear jeans."}))}))
         .route("/v1/chat/completions",post(move |Json(body):Json<Value>| async move {
         let schema=&body["response_format"]["json_schema"];
+        let simple=body["messages"][0]["content"].as_str().unwrap().contains("CEFR A2");
+        if matches!(gate,Some(CoachGate::Simple)) {
+            assert_eq!(simple,schema["name"]!="speaking_rewrite");
+        }
+        if schema["name"]=="speaking_rewrite" {
+            let input:Value=serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+            assert_eq!(input.as_object().unwrap().len(),3);
+            assert_eq!(input["notes"].as_array().unwrap().len(),2);
+            if matches!(gate,Some(CoachGate::Simple)) {
+                assert_eq!(input["notes"],json!(["My own note.","Name an occasion."]));
+            }
+            assert_eq!(input["criteria"].as_array().unwrap().len(),4);
+            assert!(input["feedback"].is_string());
+            assert!(!input.to_string().contains("I wear jeans."));
+            let mut output=input;
+            output["notes"][0]=json!("Say why you like it.");
+            output["criteria"][1]=json!("Say what your clothes are made of.");
+            output["feedback"]=json!(if simple {"Say why."} else {"Explain your choice."});
+            counter.fetch_add(1,Ordering::SeqCst);
+            return Json(json!({"choices":[{"finish_reason":"stop","message":{"content":output.to_string()}}]})).into_response();
+        }
         if schema["name"]=="speaking_preview" {
             if let Some(CoachGate::Preview(gate)) = gate {
                 // Seed a failed course preview and a ready Tools draft. Hold the
@@ -1435,6 +1497,108 @@ async fn overall_tools_suggestions_are_private_to_the_owner(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn simple_english_stays_private_and_rewrites_only_saved_feedback(pool: PgPool) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (provider, server) =
+        mock_coach_with_gate(calls.clone(), Coach::Success, Some(CoachGate::Simple)).await;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let client = Client::with_pronunciation(
+        &pool,
+        Some(provider),
+        crate::materials::Storage::new(Arc::new(object_store::memory::InMemory::new())),
+        None,
+        Some(crate::pronunciation::Provider::fake(60, gate.clone())),
+    );
+    let c = class_with_client(&pool, client).await;
+    let (path, save, _) = c.make_with_style(false, "private", "Groq", true).await;
+    wait_for(&c, &path, "ready").await;
+    let load = || c.client.call("GET", &save, &c.teacher, Value::Null, 200);
+    let initial = load().await;
+    assert_eq!(initial["content"]["style"]["simple"], true);
+    let mut legacy = initial["content"].clone();
+    legacy.as_object_mut().unwrap().remove("style");
+    legacy["answers"][0]["note"] = json!("My own note.");
+    let old = c
+        .client
+        .call(
+            "PUT",
+            &save,
+            &c.teacher,
+            json!({"version":initial["version"],"content":legacy}),
+            200,
+        )
+        .await;
+    assert!(old["content"].get("style").is_none());
+    let saved = load().await;
+    assert_eq!(saved["content"]["style"]["simple"], true);
+    let endpoint = format!("{path}/overall");
+    let version = &saved["version"];
+    c.client
+        .call(
+            "POST",
+            &endpoint,
+            &c.teacher,
+            json!({"version":version}),
+            200,
+        )
+        .await;
+    gate.notify_one();
+    let result = c
+        .client
+        .call(
+            "POST",
+            &format!("{path}/pronunciation"),
+            &c.teacher,
+            json!({"start_ms":0,"end_ms":1000,"attempts":0}),
+            200,
+        )
+        .await;
+    assert!(result["suggestion"].is_string());
+    let body = json!({"version":version,"rewrite_simple_english":false});
+    c.client
+        .call(
+            "POST",
+            &endpoint,
+            &c.teacher,
+            json!({"version":version,"rewrite_simple_english":true}),
+            422,
+        )
+        .await;
+    c.client
+        .call(
+            "POST",
+            &endpoint,
+            &c.teacher,
+            json!({"version":initial["version"],"rewrite_simple_english":false}),
+            409,
+        )
+        .await;
+    let preview = c
+        .client
+        .call("POST", &endpoint, &c.teacher, body, 200)
+        .await;
+    assert_eq!(preview["feedback"], "Explain your choice.");
+    assert_eq!(load().await, saved);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    let mut changed = saved["content"].clone();
+    changed["style"]["simple"] = json!(false);
+    changed["feedback"] = preview["feedback"].clone();
+    let updated = c
+        .client
+        .call(
+            "PUT",
+            &save,
+            &c.teacher,
+            json!({"version":version,"content":changed}),
+            200,
+        )
+        .await;
+    assert_eq!(updated["content"]["answers"][0]["note"], "My own note.");
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM pronunciation_results WHERE suggestion IS NULL AND fluency_suggestion IS NULL AND evidence IS NOT NULL").fetch_one(&pool).await.unwrap(),1);
+    server.abort();
+}
+
+#[sqlx::test]
 async fn overall_budget_survives_edits_and_serializes_the_last_reservation(pool: PgPool) {
     let calls = Arc::new(AtomicUsize::new(0));
     let (provider, server) = mock_coach(calls.clone(), Coach::Success).await;
@@ -1483,6 +1647,15 @@ async fn overall_budget_survives_edits_and_serializes_the_last_reservation(pool:
     let request = json!({"version":saved["version"]});
     c.client
         .call("POST", &endpoint, &c.teacher, request.clone(), 429)
+        .await;
+    c.client
+        .call(
+            "POST",
+            &endpoint,
+            &c.teacher,
+            json!({"version":saved["version"],"rewrite_simple_english":true}),
+            429,
+        )
         .await;
     assert_eq!(calls.load(Ordering::SeqCst), 10);
     sqlx::query("UPDATE speaking_reviews SET overall_day=overall_day-1")
@@ -1809,6 +1982,7 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
     assert_eq!(report["released"]["criteria"][3], comment);
     assert_eq!(report["released"]["feedback"], "Accepted overall comment.");
     assert!(report["released"].get("overall").is_none());
+    assert!(report["released"].get("style").is_none());
     assert!(!report.to_string().contains("Private overall comment."));
     c.client
         .call(
@@ -2013,14 +2187,10 @@ async fn tool_recording_with_provider(c: &Class, part: &str, mode: &str, provide
     c.client
         .call("POST", &c.reviews(), &c.teacher, course, 409)
         .await;
-    for _ in 0..2 {
-        assert_eq!(
-            c.client
-                .call("POST", TOOLS, &c.teacher, data.clone(), 201)
-                .await,
-            id
-        );
-    }
+    let submit = || c.client.call("POST", TOOLS, &c.teacher, data.clone(), 201);
+    let (first, retry) = tokio::join!(submit(), submit());
+    assert_eq!(first, id);
+    assert_eq!(retry, id);
     id
 }
 

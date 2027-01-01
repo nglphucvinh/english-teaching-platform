@@ -1,6 +1,6 @@
 # English Teaching Platform checklist
 
-**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. [Step 23B.1d.4 is deployed and migration 0040 is verified](deploy/render.md#staging-results-for-pr-94). Test [overall feedback](deploy/render.md#verify-overall-feedback), [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
+**Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. [Step 23B.1d.4 is deployed and migration 0040 is verified](deploy/render.md#staging-results-for-pr-94). Steps 23B.1d.5a and 23B.1d.5b add [simple English and selective rewrites](docs/speaking-transcriber.md#choose-the-feedback-style) locally. [Verify feedback style](deploy/render.md#verify-feedback-style) after deployment. Test [overall feedback](deploy/render.md#verify-overall-feedback), [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -421,9 +421,23 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Verify [migration 0040](backend/migrations/0040_overall_suggestion_budget.sql) on staging Neon. All 39 versions and checksums matched. Confirmed both budget columns, the zero default and the nonnegative constraint.
 - [ ] [Exercise overall feedback on staging](deploy/render.md#verify-overall-feedback) in both Tools and a course. Record quality, latency and cost with live Groq before tutor validation.
 
+#### Step 23B.1d.5a — Simple English for Groq feedback
+
+- [x] Add an optional [A2 choice and local example](docs/speaking-transcriber.md#choose-the-feedback-style) to Tools and course Groq previews. Default to Standard English for each review.
+- [x] Keep the style through preview retries, reopening, pronunciation coaching and overall suggestions. Preserve evidence, transcripts, scoring and teacher control.
+- [ ] Verify [migration 0041](backend/migrations/0041_speaking_feedback_style.sql) and [both workflows on staging](deploy/render.md#verify-feedback-style).
+
+#### Step 23B.1d.5b — Change feedback style
+
+- [x] Preview a [text-only rewrite](docs/speaking-transcriber.md#change-a-saved-draft) in either direction. Share the overall suggestion budget. Protect manual edits with explicit selection and one saved undo step.
+- [x] Discard stale suggestions, reset approvals on apply and undo, retain Azure evidence and exclusions, and keep style and history private.
+- [x] Test both directions, selective acceptance, manual edit protection and Undo after reopening with [simulated providers](PROJECT_STATUS.md#steps-23b1d5a-and-23b1d5b--feedback-style).
+- [ ] Verify live Groq quality, privacy, latency and cost on staging.
+
 **Follow-up phases**
 
 - [ ] **23B.1e** Validate with the tutor and record quality, time saved and costs before deciding on classroom use.
+  - [ ] Ask learners to explain the advice and try the practice goal. Check that simpler feedback preserves corrections, uncertainty and respectful tone.
   - [ ] Assess longer, spontaneous answers with the tutor using authorized samples. Check uncertain transcripts, mixed speakers, different accents and devices. Document how often proposed replay markers help or mislead the reviewer.
 
 **Step 23C** · Keep automated pronunciation scoring and band estimates (F33 and F34) in a private validation pilot. The remaining simulator and formal assessment checks stay open.

@@ -7,7 +7,10 @@ mod preview;
 use accounts::database_error;
 use axum::extract::Query;
 use courses::{ItemPath, WorkspacePath, workspace_access as access};
-use ielts_feedback::{Marking, refinement::Refinement};
+use ielts_feedback::{
+    Marking,
+    refinement::{Comments, Refinement, Style},
+};
 pub(super) use overall::suggest;
 use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
@@ -29,6 +32,19 @@ pub(super) struct New {
     openai_permission: bool,
     speech_provider: Option<String>,
     provider_permission: Option<bool>,
+    #[serde(default)]
+    simple_english: bool,
+}
+
+pub(crate) fn feedback_instructions(base: &str, simple: bool) -> String {
+    if !simple {
+        return base.to_owned();
+    }
+    format!("{base}\nUse simple English (CEFR A2) for all student feedback, including answer notes and practice goals.
+Use everyday words. Aim for eight to twelve words per sentence and one idea at a time.
+Explain necessary technical words simply. Keep examples, corrections and evidence accurate.
+Give clear steps the learner can try. Be encouraging and respectful to adults.
+Never label the learner or mention their level. Do not simplify transcripts, quotations or questions.")
 }
 
 fn valid(text: &str, limit: usize) -> bool {
@@ -45,7 +61,9 @@ pub(super) async fn create(
     // A legacy transcription grant never implies permission for automatic feedback.
     let mode = new.ai_mode.as_deref().unwrap_or("manual");
     let provider = new.speech_provider.as_deref().unwrap_or("OpenAI");
-    if new.openai_permission && provider != "OpenAI" {
+    if (new.openai_permission && provider != "OpenAI")
+        || (new.simple_english && (provider != "Groq" || mode == "manual"))
+    {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
     // New teacher uploads rely on the platform agreement. Honor explicit
@@ -74,6 +92,10 @@ pub(super) async fn create(
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
+    // Keep reserve=true. workspace_access locks the course (FOR UPDATE) or
+    // private teacher (FOR NO KEY UPDATE) until commit. A concurrent submit
+    // waits here, then its separate READ COMMITTED query sees the winning
+    // review before trying to consume the same staged file.
     let mut tx = access(&state.database, &user, course, true, true).await?;
     let enrollment: i64 = if course.is_some() {
         sqlx::query_scalar(
@@ -92,7 +114,7 @@ pub(super) async fn create(
     };
     // The staged file is the retry key. Never reassign it to another learner.
     let prior: Option<bool> = sqlx::query_scalar(
-        "SELECT student_id IS NOT DISTINCT FROM $3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8 AND speech_provider=$9
+        "SELECT student_id IS NOT DISTINCT FROM $3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8 AND speech_provider=$9 AND initial_simple_english=$11
          FROM speaking_reviews WHERE file_id=$1 AND course_id IS NOT DISTINCT FROM $2 AND teacher_id=$10",
     )
     .bind(new.file_id)
@@ -105,6 +127,7 @@ pub(super) async fn create(
     .bind(mode)
     .bind(provider)
     .bind(user.id)
+    .bind(new.simple_english)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -139,10 +162,10 @@ pub(super) async fn create(
     }
     sqlx::query(
         "INSERT INTO speaking_reviews(file_id,course_id,teacher_id,student_id,
-        title,part,questions,permission_requested,ai_mode,ai_status,ai_authorized_at,draft_started_at,ai_tries,speech_provider,preview_enrollment)
+        title,part,questions,permission_requested,ai_mode,ai_status,ai_authorized_at,draft_started_at,ai_tries,speech_provider,preview_enrollment,initial_simple_english)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
             CASE WHEN $9='private' THEN now() END,CASE WHEN $9='private' THEN now() END,
-            CASE WHEN $9='private' THEN 1 ELSE 0 END,$11,$12)",
+            CASE WHEN $9='private' THEN 1 ELSE 0 END,$11,$12,$13)",
     )
     .bind(new.file_id)
     .bind(course)
@@ -156,6 +179,7 @@ pub(super) async fn create(
     .bind(status)
     .bind(provider)
     .bind((mode=="private").then_some(enrollment))
+    .bind(new.simple_english)
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -385,6 +409,8 @@ struct Review {
     refinement: Option<Refinement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     overall: Option<ielts_feedback::refinement::Overall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    style: Option<Style>,
     #[serde(default)]
     marking: Marking,
 }
@@ -517,6 +543,9 @@ pub(super) async fn read(
             if row.ai_status == "ready" && row.speech_provider == "Groq" && c.overall.is_none() {
                 c.overall = Some(ielts_feedback::refinement::Overall::new(&c.criteria));
             }
+            if row.ai_status == "ready" && row.speech_provider == "Groq" {
+                c.style.get_or_insert_with(Style::default);
+            }
             json!({"version":row.version,"saved_at":row.saved_at,"content":c})
         }
     }))
@@ -535,8 +564,20 @@ pub(super) async fn save(
         return Err(StatusCode::CONFLICT);
     }
     let mut c = input.content;
-    // Older editors omit private overall tracking. Preserve it across other
-    // edits, but never let Undo overwrite a manually rewritten practice goal.
+    let omitted_style = c.style.is_none();
+    let stored_style = row.content.as_ref().and_then(|old| old.style.as_ref());
+    if omitted_style {
+        // Old clients cannot tell whether a later edit invalidates style Undo.
+        c.style = stored_style.map(|old| Style {
+            simple: old.simple,
+            previous: None,
+        });
+    } else if row.ai_status != "ready" || row.speech_provider != "Groq" {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let style_changed =
+        stored_style.is_some_and(|s| s.simple) != c.style.as_ref().is_some_and(|s| s.simple);
+    // Preserve legacy overall tracking except when the teacher rewrites the goal.
     let omitted_overall = c.overall.is_none();
     if omitted_overall
         && let Some(DbJson(saved)) = row.content
@@ -561,16 +602,31 @@ pub(super) async fn save(
         saved_at=CASE WHEN content=$3 THEN saved_at ELSE now() END,content=$3
         WHERE file_id=$1 AND (version=$2 OR content=$3)
         RETURNING jsonb_build_object('version',version,'saved_at',extract(epoch FROM saved_at)::bigint,
-        'content',CASE WHEN $4 THEN content - 'overall' ELSE content END)",
+        'content',content - array_remove(ARRAY[CASE WHEN $4 THEN 'overall' END,CASE WHEN $5 THEN 'style' END],NULL))",
     )
     .bind(id)
     .bind(input.version)
     .bind(DbJson(c))
     .bind(omitted_overall)
+    .bind(omitted_style)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?
     .ok_or(StatusCode::PRECONDITION_FAILED)?;
+    if style_changed {
+        // Retain Azure evidence and exclusions. Retire only old-language coaching
+        // and invalidate any outstanding writer's revision and generation claim.
+        sqlx::query(
+            "UPDATE pronunciation_results SET suggestion=NULL,fluency_suggestion=NULL,
+            generating_until=NULL,feedback_rejections='{}',revision=revision+1 WHERE file_id=$1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        sqlx::query("UPDATE pronunciation_jobs SET feedback_issue=NULL WHERE file_id=$1 AND feedback_issue IS NOT NULL")
+            .bind(id).execute(&mut *tx).await.map_err(database_error)?;
+    }
     tx.commit().await.map_err(database_error)?;
     Ok(Json(saved))
 }
@@ -652,6 +708,7 @@ pub(super) async fn release(
 impl Review {
     fn valid_for(&self, count: usize) -> bool {
         self.answers.len() == count
+            && self.style.as_ref().is_none_or(|s| s.valid(count))
             && valid(&self.feedback, 5000)
             && self.criteria.iter().all(|s| valid(s, 2000))
             && self.refinement.as_ref().is_none_or(Refinement::valid)

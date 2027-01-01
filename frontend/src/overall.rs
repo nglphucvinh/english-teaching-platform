@@ -81,7 +81,7 @@ pub(super) fn Field(
                 .unwrap_or_else(|| Overall::new(&criteria.get_untracked()));
             message.update(|current| record.accept(&criteria.get_untracked(), current, text));
             history.set(Some(record));
-            controls.invalidate.run(());
+            controls.text_changed.run(());
             reset();
         }
     };
@@ -99,14 +99,14 @@ pub(super) fn Field(
         {
             history.set(Some(record));
             message.set(previous);
-            controls.invalidate.run(());
+            controls.text_changed.run(());
             reset();
             state.set(State::Restored);
         }
     };
     let edit = move |e| {
         reset();
-        controls.invalidate.run(());
+        controls.text_changed.run(());
         if history.with_untracked(Option::is_some) {
             history.set(Some(Overall::new(&criteria.get_untracked())));
         }

@@ -150,7 +150,9 @@ flowchart TD
     U --> B{"How should the review start?"}
     A["Course → Speaking"] --> V["Choose the student, exercise and recording"]
     V --> B
-    B -->|Private AI preview| C["Groq or OpenAI processes the recording in the background"]
+    B -->|Groq preview| AD["Choose standard or simple English for this review"]
+    AD --> C["Process the recording in the background"]
+    B -->|OpenAI preview| C
     B -->|Manual| M["Teacher writes the transcript and feedback"]
     C --> W["Check the review or reopen it from history or Inbox"]
     W -->|Failed| R{"Retry the preview?"}
@@ -173,7 +175,12 @@ flowchart TD
     H -->|Without Groq| O["Save any changes to word choices"]
     N --> G["Check the transcript and feedback against the recording"]
     O --> G
-    G --> AA{"Request an overall suggestion from a Groq preview?"}
+    G --> AE{"Change the feedback style in a Groq draft?"}
+    AE -->|Skip or unavailable| AA{"Request an overall suggestion from a Groq preview?"}
+    AE -->|Change| AF["Preview rewritten comments and select changes"]
+    AF -->|Keep current| AA
+    AF -->|Apply| AG["Check the saved wording or undo"]
+    AG --> AA
     AA -->|Skip or unavailable| I{"Enough evidence for all four scores?"}
     AA -->|Suggest update| AB["Compare with the current overall feedback"]
     AB -->|Try again| AA
@@ -187,6 +194,8 @@ flowchart TD
     Q -->|Course| K["Approve any estimate and choose whether to share corrected transcripts"]
     K --> L["Preview and return feedback to the selected student"]
 ```
+
+**[Feedback style](../speaking-transcriber.md#choose-the-feedback-style)** A rewrite uses the saved answer notes, criterion comments and overall text. It keeps transcripts and scoring unchanged.
 
 **[Overall feedback](../speaking-transcriber.md#update-overall-feedback)** Only the four saved comments go to Groq. The teacher can request a suggestion after a pronunciation check or manual edits. An unaccepted suggestion stays in the open editor.
 
