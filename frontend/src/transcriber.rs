@@ -1128,6 +1128,15 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
         }
     };
     let invalidate = move || {
+        reviewed.set(false);
+        share.set(false);
+        editor.approved.set(false);
+        preview.set(false);
+    };
+    // A rewrite only restores text. Keep its undo step across timestamp,
+    // rubric and pronunciation evidence changes that leave the text intact.
+    let text_changed = move || {
+        invalidate();
         if style.with_untracked(|s| s.as_ref().is_some_and(|s| s.previous.is_some())) {
             style.update(|s| {
                 if let Some(s) = s {
@@ -1135,10 +1144,6 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                 }
             });
         }
-        reviewed.set(false);
-        share.set(false);
-        editor.approved.set(false);
-        preview.set(false)
     };
     let refinement = refinement::Controls {
         enabled: assisted && provider == SpeechProvider::Groq,
@@ -1147,6 +1152,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
         alternatives,
         editable: Signal::derive(move || draft.editable() && !desk.busy.get() && !preview.get()),
         invalidate: Callback::new(move |()| invalidate()),
+        text_changed: Callback::new(move |()| text_changed()),
     };
     let remaining = Signal::derive(move || {
         if draft.editable() {
@@ -1161,7 +1167,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
         if text.is_empty() || text.chars().count() > remaining.get_untracked() {
             return;
         }
-        invalidate();
+        text_changed();
         criteria.update(|v| {
             if !v[3].is_empty() {
                 v[3].push('\n');
@@ -1210,10 +1216,10 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                         </div>
                         <label>{if private{"Transcript"}else{"Student transcript"}}<textarea rows="4" maxlength="50000"
                             prop:value=move||answers.with(|a|a[i].transcript.clone())
-                            on:input=move|e|{invalidate();answers.update(|a|a[i].transcript=event_target_value(&e))}></textarea></label>
+                            on:input=move|e|{text_changed();answers.update(|a|a[i].transcript=event_target_value(&e))}></textarea></label>
                         <label>"Feedback on this answer"<textarea rows="2" maxlength="2000"
                             prop:value=move||answers.with(|a|a[i].note.clone())
-                            on:input=move|e|{invalidate();answers.update(|a|a[i].note=event_target_value(&e))}></textarea></label>
+                            on:input=move|e|{text_changed();answers.update(|a|a[i].note=event_target_value(&e))}></textarea></label>
                     </article>
                 }
             }).collect_view()}

@@ -54,7 +54,7 @@ pub(super) fn Change(
     let error = RwSignal::new("");
     let notice = RwSignal::new("");
     let request = StoredValue::new(0_u64);
-    let suggestion = RwSignal::new(None::<Comments>);
+    let suggestion = RwSignal::new(None::<(Comments, Comments)>);
     let selected = RwSignal::new(Vec::<bool>::new());
     let comparing = move || suggestion.with(Option::is_some);
     let ready = move || draft.ready() && !blocked.get() && !switching.get();
@@ -65,7 +65,13 @@ pub(super) fn Change(
         error.set("");
         suggestion.set(None);
     };
-    // This also discards late results after a conflict, edit or clip check.
+    // Invalidate immediately on edits, including before autosave changes state.
+    Effect::new(move |_| {
+        answers.track();
+        controls.criteria.track();
+        message.track();
+        reset();
+    });
     Effect::new(move |_| {
         if !draft.ready() || blocked.get() {
             reset();
@@ -81,6 +87,7 @@ pub(super) fn Change(
             return;
         }
         let revision = request.get_value();
+        let source = current();
         let body =
             json!({"version":draft.version(),"rewrite_simple_english":target.get_untracked()});
         let url = format!("{}/{id}/overall", desk.url());
@@ -95,14 +102,18 @@ pub(super) fn Change(
             if request.try_get_value() != Some(revision) {
                 return;
             }
+            if source != current() {
+                reset();
+                return;
+            }
             busy.set(false);
             match result {
-                Ok(new) if new == current() => {
+                Ok(new) if new == source => {
                     error.set("The wording is already the same. Your feedback is unchanged.")
                 }
                 Ok(new) => {
                     selected.set(vec![false; new.notes.len() + 5]);
-                    suggestion.set(Some(new));
+                    suggestion.set(Some((source, new)));
                 }
                 Err(accounts::USAGE_LIMIT) => {
                     error.set("Daily suggestion limit reached. Try again after 00:00 UTC.")
@@ -136,11 +147,17 @@ pub(super) fn Change(
         if !ready() || !any() {
             return;
         }
-        let Some(new) = suggestion.get_untracked() else {
+        let Some((source, new)) = suggestion.get_untracked() else {
             return;
         };
+        // The click may run before an effect can close a stale comparison.
+        if current() != source {
+            reset();
+            notice.set("Feedback changed. Preview the rewrite again.");
+            return;
+        }
         let previous = BeforeRewrite {
-            comments: current(),
+            comments: source,
             refinement: controls.history.get_untracked(),
             overall: overall.get_untracked(),
         };
@@ -202,8 +219,7 @@ pub(super) fn Change(
                 </fieldset>
                 <small>"Groq receives the saved answer notes, IELTS comments and overall feedback, including your edits. No audio or transcript is sent again. A preview may incur charges."</small>
                 <p role="alert" class="error-message" hidden=move||error.get().is_empty()>{move||error.get()}</p>
-                {move||suggestion.get().map(|new|{
-                    let old=current();
+                {move||suggestion.get().map(|(old,new)|{
                     let names=(1..=old.notes.len()).map(|i|format!("Answer {i}"))
                         .chain(ielts_feedback::Rubric::Speaking.criteria().map(str::to_owned))
                         .chain(["Overall feedback".to_owned()]);
@@ -224,7 +240,7 @@ pub(super) fn Change(
                         <div class="rewrite-comparison">
                             <button type="button" class="link-button" on:click=move|_|selected.set(changed.clone())>"Select all changes"</button>
                             {rows}
-                            <small>"Unselected comments stay as written. Future suggestions use the new style. You can undo until your next edit."</small>
+                            <small>"Unselected comments stay as written. Future suggestions use the new style. You can undo until your next text edit."</small>
                         </div>
                     }
                 })}

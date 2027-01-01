@@ -92,6 +92,10 @@ pub(super) async fn create(
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
+    // Keep reserve=true. workspace_access locks the course (FOR UPDATE) or
+    // private teacher (FOR NO KEY UPDATE) until commit. A concurrent submit
+    // waits here, then its separate READ COMMITTED query sees the winning
+    // review before trying to consume the same staged file.
     let mut tx = access(&state.database, &user, course, true, true).await?;
     let enrollment: i64 = if course.is_some() {
         sqlx::query_scalar(

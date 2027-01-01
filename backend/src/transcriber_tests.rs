@@ -62,14 +62,14 @@ impl Class {
                 .call("POST", &self.reviews(), &self.teacher, denied, 422)
                 .await;
         }
-        for _ in 0..2 {
-            assert_eq!(
-                self.client
-                    .call("POST", &self.reviews(), &self.teacher, data.clone(), 201)
-                    .await,
-                id
-            );
-        }
+        let url = self.reviews();
+        let submit = || {
+            self.client
+                .call("POST", &url, &self.teacher, data.clone(), 201)
+        };
+        let (first, retry) = tokio::join!(submit(), submit());
+        assert_eq!(first, id);
+        assert_eq!(retry, id);
         let mut other_style = data.clone();
         other_style["simple_english"] = json!(!simple);
         self.client
@@ -1029,6 +1029,9 @@ async fn mock_coach_with_gate(
             let input:Value=serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
             assert_eq!(input.as_object().unwrap().len(),3);
             assert_eq!(input["notes"].as_array().unwrap().len(),2);
+            if matches!(gate,Some(CoachGate::Simple)) {
+                assert_eq!(input["notes"],json!(["My own note.","Name an occasion."]));
+            }
             assert_eq!(input["criteria"].as_array().unwrap().len(),4);
             assert!(input["feedback"].is_string());
             assert!(!input.to_string().contains("I wear jeans."));
@@ -2184,14 +2187,10 @@ async fn tool_recording_with_provider(c: &Class, part: &str, mode: &str, provide
     c.client
         .call("POST", &c.reviews(), &c.teacher, course, 409)
         .await;
-    for _ in 0..2 {
-        assert_eq!(
-            c.client
-                .call("POST", TOOLS, &c.teacher, data.clone(), 201)
-                .await,
-            id
-        );
-    }
+    let submit = || c.client.call("POST", TOOLS, &c.teacher, data.clone(), 201);
+    let (first, retry) = tokio::join!(submit(), submit());
+    assert_eq!(first, id);
+    assert_eq!(retry, id);
     id
 }
 

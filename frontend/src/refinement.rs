@@ -11,6 +11,7 @@ pub(super) struct Controls {
     pub alternatives: RwSignal<[Option<String>; 4]>,
     pub editable: Signal<bool>,
     pub invalidate: Callback<()>,
+    pub text_changed: Callback<()>,
 }
 
 impl Controls {
@@ -61,7 +62,7 @@ impl Controls {
         }
         let mut message = String::new();
         if !updated.is_empty() {
-            self.invalidate.run(());
+            self.text_changed.run(());
             self.history.set(history);
             self.criteria.set(comments);
             message = format!(
@@ -78,7 +79,7 @@ impl Controls {
     }
 
     pub fn edit(self, i: usize, value: String) {
-        self.invalidate.run(());
+        self.text_changed.run(());
         if TARGETS.contains(&i) {
             self.history.update(|h| {
                 if let Some(h) = h {
@@ -97,7 +98,7 @@ impl Controls {
             .as_mut()
             .is_some_and(|h| h.undo(i, &mut comments[i]))
         {
-            self.invalidate.run(());
+            self.text_changed.run(());
             self.history.set(history);
             self.criteria.set(comments);
             self.alternatives.update(|a| a[i] = Some(prior));
