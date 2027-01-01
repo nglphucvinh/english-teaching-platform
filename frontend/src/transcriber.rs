@@ -1,6 +1,8 @@
 use super::*;
 use ielts_feedback::Released;
 use workspace::{Icon, ReviewTarget};
+#[path = "overall.rs"]
+mod overall;
 #[path = "pronunciation.rs"]
 mod pronunciation;
 #[path = "refinement.rs"]
@@ -1013,6 +1015,11 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
     let legacy = detail.item.ai_mode == "manual" && detail.item.requested;
     let criteria = RwSignal::new(<[String; 4]>::default());
     let history = RwSignal::new(None::<ielts_feedback::refinement::Refinement>);
+    let overall = RwSignal::new(None::<ielts_feedback::refinement::Overall>);
+    let can_suggest = assisted
+        && provider == SpeechProvider::Groq
+        && desk.provider.get_value() == Some(provider)
+        && (!detail.item.requested || detail.item.allowed);
     let alternatives = RwSignal::new(<[Option<String>; 4]>::default());
     let checking = RwSignal::new(false);
     let assessing = RwSignal::new(false);
@@ -1033,6 +1040,9 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
             if let Some(tracked) = history.get() {
                 data["refinement"] = json!(tracked);
             }
+            if let Some(tracked) = overall.get() {
+                data["overall"] = json!(tracked);
+            }
             data
         },
         move |data| {
@@ -1044,6 +1054,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                 editor.restore(&data);
                 criteria.set(serde_json::from_value(data["criteria"].clone()).unwrap_or_default());
                 history.set(serde_json::from_value(data["refinement"].clone()).unwrap_or_default());
+                overall.set(serde_json::from_value(data["overall"].clone()).unwrap_or_default());
                 alternatives.set(Default::default());
                 reviewed.set(false);
                 share.set(false);
@@ -1182,8 +1193,7 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                     {refinement.actions(i,name)}
                 }).collect_view()}
             </article>
-            <label>{if private{"Overall feedback and practice goal"}else{"Overall feedback (required)"}}<textarea rows="4" maxlength="5000" prop:value=move||message.get()
-                on:input=move|e|{invalidate();message.set(event_target_value(&e))}></textarea></label>
+            <overall::Field desk=desk id=id draft=draft controls=refinement message=message history=overall enabled=can_suggest />
             <small>"Listen before scoring pronunciation and fluency. Leave Speaking unchecked for short samples or insufficient evidence."</small>
             <feedback::Rubrics editor=editor writing=false speaking=true private=private />
             {(assisted && !private).then(||view!{

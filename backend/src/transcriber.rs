@@ -1,11 +1,14 @@
 //! Private teacher uploads. A learner sees a permission request or a finished review.
 use super::*;
+#[path = "overall.rs"]
+mod overall;
 #[path = "speaking_preview.rs"]
 mod preview;
 use accounts::database_error;
 use axum::extract::Query;
 use courses::{ItemPath, WorkspacePath, workspace_access as access};
 use ielts_feedback::{Marking, refinement::Refinement};
+pub(super) use overall::suggest;
 use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
 
@@ -380,6 +383,8 @@ struct Review {
     criteria: [String; 4],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     refinement: Option<Refinement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    overall: Option<ielts_feedback::refinement::Overall>,
     #[serde(default)]
     marking: Marking,
 }
@@ -509,6 +514,9 @@ pub(super) async fn read(
             {
                 c.refinement = Some(Refinement::from_preview(&c.criteria));
             }
+            if row.ai_status == "ready" && row.speech_provider == "Groq" && c.overall.is_none() {
+                c.overall = Some(ielts_feedback::refinement::Overall::new(&c.criteria));
+            }
             json!({"version":row.version,"saved_at":row.saved_at,"content":c})
         }
     }))
@@ -526,7 +534,16 @@ pub(super) async fn save(
     if row.release_request.is_some() {
         return Err(StatusCode::CONFLICT);
     }
-    let c = input.content;
+    let mut c = input.content;
+    // Older editors omit private overall tracking. Preserve it across other
+    // edits, but never let Undo overwrite a manually rewritten practice goal.
+    let omitted_overall = c.overall.is_none();
+    if omitted_overall
+        && let Some(DbJson(saved)) = row.content
+        && saved.feedback == c.feedback
+    {
+        c.overall = saved.overall;
+    }
     if !matches!(row.ai_status.as_str(), "none" | "cancelled" | "ready") {
         return Err(StatusCode::CONFLICT);
     }
@@ -536,17 +553,20 @@ pub(super) async fn save(
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
+    // Echo the shape understood by the caller so an old autosaver's
+    // comparison of its local and acknowledged snapshots can settle.
     let saved: Value = sqlx::query_scalar(
         "UPDATE speaking_reviews SET
         version=version+CASE WHEN content=$3 THEN 0 ELSE 1 END,
         saved_at=CASE WHEN content=$3 THEN saved_at ELSE now() END,content=$3
         WHERE file_id=$1 AND (version=$2 OR content=$3)
         RETURNING jsonb_build_object('version',version,'saved_at',extract(epoch FROM saved_at)::bigint,
-        'content',content)",
+        'content',CASE WHEN $4 THEN content - 'overall' ELSE content END)",
     )
     .bind(id)
     .bind(input.version)
     .bind(DbJson(c))
+    .bind(omitted_overall)
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?
@@ -635,6 +655,10 @@ impl Review {
             && valid(&self.feedback, 5000)
             && self.criteria.iter().all(|s| valid(s, 2000))
             && self.refinement.as_ref().is_none_or(Refinement::valid)
+            && self
+                .overall
+                .as_ref()
+                .is_none_or(ielts_feedback::refinement::Overall::valid)
             && self.answers.iter().all(|a| {
                 valid(&a.transcript, 50000)
                     && valid(&a.note, 2000)

@@ -1,5 +1,5 @@
 //! Private state carried by the existing versioned speaking draft.
-//! Only the two acoustic criteria participate. No scores are stored here.
+//! Only acoustic comments can change automatically. Overall feedback requires acceptance.
 use serde::{Deserialize, Serialize};
 
 pub const FLUENCY: usize = 0;
@@ -111,6 +111,72 @@ impl Refinement {
     }
 }
 
+/// Last criteria considered by the teacher and a single, private undo step.
+/// Keep the old basis too so undo restores the correct reminder after reopening.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Overall {
+    basis: [String; 4],
+    previous: Option<Previous>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Previous {
+    feedback: String,
+    basis: [String; 4],
+}
+
+impl Overall {
+    pub fn new(criteria: &[String; 4]) -> Self {
+        Self {
+            basis: criteria.clone(),
+            previous: None,
+        }
+    }
+
+    pub fn valid(&self) -> bool {
+        let valid = |values: &[String; 4]| {
+            values
+                .iter()
+                .all(|v| !v.contains('\0') && v.chars().count() <= 2000)
+        };
+        valid(&self.basis)
+            && self.previous.as_ref().is_none_or(|p| {
+                valid(&p.basis) && !p.feedback.contains('\0') && p.feedback.chars().count() <= 5000
+            })
+    }
+
+    pub fn changed(&self, criteria: &[String; 4]) -> bool {
+        self.basis != *criteria
+    }
+
+    pub fn acknowledge(&mut self, criteria: &[String; 4]) {
+        self.basis.clone_from(criteria);
+    }
+
+    pub fn accept(&mut self, criteria: &[String; 4], current: &mut String, suggestion: String) {
+        if *current == suggestion {
+            self.acknowledge(criteria);
+            return;
+        }
+        self.previous = Some(Previous {
+            feedback: std::mem::replace(current, suggestion),
+            basis: std::mem::replace(&mut self.basis, criteria.clone()),
+        });
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.previous.is_some()
+    }
+
+    pub fn undo(&mut self) -> Option<String> {
+        let previous = self.previous.take()?;
+        self.basis = previous.basis;
+        Some(previous.feedback)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,6 +189,29 @@ mod tests {
             "Practice suggestion only.",
         ]
         .map(str::to_owned)
+    }
+
+    #[test]
+    fn overall_undo_restores_the_original_reminder_and_handles_repeated_updates() {
+        let mut comments = sample();
+        let mut record = Overall::new(&comments);
+        let mut feedback = String::new();
+        comments[1] = "Use concrete examples.".into();
+        assert!(record.changed(&comments));
+        record.accept(&comments, &mut feedback, "First suggestion.".into());
+        assert!(!record.changed(&comments));
+        let mut copy = record.clone();
+        assert_eq!(copy.undo().as_deref(), Some(""));
+        assert!(copy.changed(&comments));
+        assert!(copy.undo().is_none());
+        comments[2] = "Check your verbs.".into();
+        record.acknowledge(&comments);
+        assert!(record.can_undo() && !record.changed(&comments));
+        record.accept(&comments, &mut feedback, "Second suggestion.".into());
+        assert_eq!(record.undo().as_deref(), Some("First suggestion."));
+        assert!(!record.changed(&comments));
+        comments[3] = "x".repeat(2001);
+        assert!(!Overall::new(&comments).valid());
     }
 
     #[test]
