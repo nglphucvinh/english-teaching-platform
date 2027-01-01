@@ -1045,8 +1045,11 @@ async fn mock_coach_with_gate(
                 assert!(answer["question"].is_string() && answer["transcript"].is_string());
             }
             if matches!(gate,Some(CoachGate::Simple)) {
-                assert_eq!(input["answer_1"],json!({"question":"Are you interested in fashion?","transcript":"Yes, I like fashion."}));
-                assert_eq!(input.as_object().unwrap().len(),if keys.len()==1{1}else{2});
+                let mut expected=json!({"answer_1":{"question":"Are you interested in fashion?","transcript":"Yes, I like fashion."}});
+                if keys.iter().any(|key|matches!(key.as_str(),Some("coherence"|"vocabulary"|"grammar"|"answer_2"))) {
+                    expected["answer_2"]=json!({"question":"What clothes do you wear?","transcript":"I wear jeans every day."});
+                }
+                assert_eq!(input,expected);
             }
             counter.fetch_add(1,Ordering::SeqCst);
             return Json(json!({"choices":[{"finish_reason":"stop","message":{"content":output.to_string()}}]})).into_response();
@@ -2898,6 +2901,7 @@ async fn corrected_transcripts_use_only_saved_evidence_in_the_saved_style(pool: 
     let mut content = initial["content"].clone();
     assert_eq!(content["transcripts"]["rows"][0]["original"], "A little.");
     content["answers"][0]["transcript"] = json!("Yes, I like fashion.");
+    content["answers"][1]["transcript"] = json!("I wear jeans every day.");
     content["answers"][0]["note"] = json!("Private correction.");
     let mut invalid = content.clone();
     invalid["transcripts"]["rows"][0]["original"] = json!("Tampered");

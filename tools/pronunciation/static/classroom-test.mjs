@@ -451,9 +451,11 @@ async function checkTools() {
   await suggestAnswer.click();
   await button(answer,"Retry").click();
   await answer.getByText("Explain what you like.").waitFor();
+  const previousNote="My newer words.";
+  assert.equal(await notes.inputValue(),previousNote);
   await button(answer,"Keep mine").click();
+  assert.equal(await notes.inputValue(),previousNote);
   await reminder.waitFor({state:"hidden"});
-  const previousNote=await notes.inputValue();
   await suggestAnswer.click();
   await button(answer,"Use suggestion").click();
   assert.equal(await notes.inputValue(),"Explain what you like.");
@@ -797,11 +799,28 @@ async function checkClassroom() {
     await reviewed.check();
     await transcripts.first().fill("Yes, I like fashion.");
     assert.equal(await reviewed.isChecked(),false);
+    // Only the corrected answer starts selected. IELTS comments can
+    // use both transcripts as evidence without reviewing either note.
+    assert.equal(await transcripts.last().inputValue(),"I wear jeans.");
+    await button(batch,"Review feedback updates").click();
+    const firstAnswer=batch.getByLabel("Answer 1",{exact:true});
+    const secondAnswer=batch.getByLabel("Answer 2",{exact:true});
+    assert.ok(await firstAnswer.isChecked());
+    assert.ok(await secondAnswer.isEnabled());
+    assert.equal(await secondAnswer.isChecked(),false);
+    await firstAnswer.uncheck();
+    await batch.getByLabel("Lexical resource").check();
+    await button(batch,"Preview feedback updates").click();
+    await batch.getByText(/Answer reminders will stay/).waitFor();
+    await button(batch,"Keep current IELTS comments").click();
+    await batch.getByText(/Transcript changed for answer 1/).waitFor();
+    assert.equal(await lexical.inputValue(),"Name a fabric.");
+    assert.equal(await notes.first().inputValue(),"Give a reason.");
     await transcripts.last().fill("I wear jeans every day.");
     await batch.getByText(/2 transcripts changed/).waitFor();
     await button(batch,"Review feedback updates").click();
-    assert.ok(await batch.getByLabel("Answer 1",{exact:true}).isChecked());
-    assert.ok(await batch.getByLabel("Answer 2",{exact:true}).isChecked());
+    assert.ok(await firstAnswer.isChecked());
+    assert.ok(await secondAnswer.isChecked());
     await batch.getByLabel(/organization only/).check();
     await batch.getByLabel("Lexical resource").check();
     await batch.getByLabel("Review overall feedback next").check();

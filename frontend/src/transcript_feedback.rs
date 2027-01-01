@@ -183,6 +183,14 @@ impl Updates {
         });
     }
 
+    // Only notes shown in the comparison can be acknowledged. Other
+    // transcripts are evidence for the criteria, not reviewed answer notes.
+    fn compares_notes(self) -> bool {
+        self.session
+            .comparison
+            .with(|rows| rows.iter().any(|p| matches!(p.target, Target::Answer(_))))
+    }
+
     fn finish(self, keep: bool) {
         let s = self.session;
         let rows = s.comparison.get_untracked();
@@ -228,7 +236,9 @@ impl Updates {
                 }
             }
         }
-        self.tracking.set(Some(history));
+        if !keep || self.compares_notes() {
+            self.tracking.set(Some(history));
+        }
         if !keep {
             self.controls.text_changed.run(());
         }
@@ -329,10 +339,19 @@ fn Compare(updates: Updates, batch: bool) -> impl IntoView {
                         </div>
                     }
                 }).collect_view()}
+                {batch.then(||view!{
+                    <small>{move||if updates.compares_notes(){
+                        "Keep current feedback clears reminders only for the answer notes shown here."
+                    }else{
+                        "Only IELTS comments are shown. Answer reminders will stay until you review those notes."
+                    }}</small>
+                })}
                 <div class="course-actions">
                     <button class="primary-button" type="button" disabled=move||!updates.ready()||s.apply.with(Vec::is_empty)
                         on:click=move|_|updates.finish(false)>{if batch{"Apply selected updates"}else{"Use suggestion"}}</button>
-                    <button class="secondary-button" type="button" on:click=move|_|updates.finish(true)>{if batch{"Keep current feedback"}else{"Keep mine"}}</button>
+                    <button class="secondary-button" type="button" on:click=move|_|updates.finish(true)>
+                        {move||if !batch{"Keep mine"}else if updates.compares_notes(){"Keep current feedback"}else{"Keep current IELTS comments"}}
+                    </button>
                     <button class="link-button" type="button" on:click=move|_|updates.generate()>"Try again"</button>
                 </div>
             </Show>
