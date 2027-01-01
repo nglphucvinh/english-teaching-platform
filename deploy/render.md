@@ -54,6 +54,14 @@ Expect `First administrator created.` If an admin already exists, check the proj
 
 **Existing staging service.** Open [etp-api-staging on Render](https://dashboard.render.com/). The **Events** page shows the commit and build status. Use **Logs** to diagnose failures and [check HTTPS health](https://etp-api-staging.onrender.com/api/health) after each deploy. The root URL has no homepage. The API is publicly reachable and accepts student registrations. Use synthetic data only.
 
+### Speaking draft compatibility
+
+**Deploy the API first.** [PR #98](#staging-results-for-pr-98) added `transcripts` to the private JSON in `speaking_reviews.content` without a SQL migration. Older APIs reject this field when loading a draft, so teachers cannot reopen or save affected reviews through those instances.
+
+When upgrading from a pre-#98 API, pause speaking draft writes until every serving instance supports transcript history. The new API can save this field even for an older frontend. Remove incompatible instances from traffic before resuming writes, then deploy the updated frontend.
+
+**Keep a compatible API during rollback.** Once any draft contains `transcripts`, keep an API that supports it even if you roll back the frontend. If an older API is already serving requests, route traffic back to a compatible build and verify that a synthetic review with saved history reopens and saves.
+
 Under **Environment**, `APP_ENV` and `PORT` are ordinary variables. The direct Neon URL, generated JWT secret and six R2 settings are in one service-specific [secret file](https://render.com/docs/configure-environment-variables#secret-files) named `.env`. Render places it in the native service root, where the backend loads it at startup. Preserve the other entries when rotating a credential. Avoid duplicating the file's keys as variables because existing environment values take precedence. Never put this file in Git or the static site.
 
 Store local copies of R2 credentials in a password manager. Keep them out of chat, logs and Neon’s `.env.local`.
@@ -116,7 +124,7 @@ Deploy the API with [migration 0039](../backend/migrations/0039_private_preview_
 
 ### Verify transcript updates
 
-**[Steps 23B.1d.6a–6d are deployed on Render staging](#staging-results-for-pr-98).** Use synthetic speech for the remaining teacher checks. No migration, new service or key is required. Retain the existing Groq credentials and request limits. Once a draft stores transcript history, keep a compatible API deployed for that draft.
+**[Steps 23B.1d.6a–6d are deployed on Render staging](#staging-results-for-pr-98).** Use synthetic speech for the remaining teacher checks. No migration, new service or key is required. Retain the existing Groq credentials and request limits. Keep a [compatible API](#speaking-draft-compatibility) on every instance that serves drafts with transcript history, including during rollback.
 
 1. In Tools and a course, create authorized [Groq previews](../docs/speaking-transcriber.md#update-feedback-after-correcting-a-transcript) using synthetic speech. Try both feedback styles. Verify manual mode hides suggestions.
 2. Paste a replacement and cancel, then replace it. Verify the original, restore and undo. Reopen after saving and check the reminder. Confirm no provider calls during edits.
@@ -570,4 +578,4 @@ Keep production disabled until the [launch checklist](../checklist.md#step-18--p
 
 - **Recovery drill.** Pause all writers including cleanup. Take a logical PostgreSQL dump over a direct connection and copy the matching private R2 objects with their keys intact. Store encrypted copies off-provider with a checksum manifest and the commit ID. Restore into a fresh isolated Neon project and bucket. Verify row counts, file contents, accounts and denied access. The [VM snapshot script](snapshot.sh) assumes Compose and a local database. A managed-service recovery procedure still needs to be tested.
 - **Release.** Limit deploy access, require approval of a CI-tested commit and use [manual deploys](https://render.com/docs/deploys) for the API first, then the frontend. Verify each service's commit ID. Keep the GitHub VM variable `PRODUCTION_ENABLED` unset or false. GitHub's VM approval does not gate Render deploys.
-- **Rollback.** Record the previous working commits. Revert both services to compatible releases if needed. Redeploying code leaves PostgreSQL and R2 unchanged. For incompatible data changes, stop writes and use the rehearsed restore before switching traffic.
+- **Rollback.** Record the previous working commits. Before reverting either service, check [speaking draft compatibility](#speaking-draft-compatibility). Keep the API compatible with all saved drafts. Redeploying code leaves PostgreSQL and R2 unchanged. For incompatible data changes, stop writes and use the rehearsed restore before switching traffic.
