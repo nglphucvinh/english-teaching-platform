@@ -7,12 +7,57 @@ import sys
 import threading
 
 MAX_SECONDS = 180
+MAX_PHONEMES = 24
+NBEST = 5
+MAX_RESULT_BYTES = 1024 * 1024
 
 
 def score(value):
     if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 100:
         raise ValueError("Invalid score")
     return value
+
+
+def symbol(value):
+    if (not isinstance(value, str) or not value or not value.isprintable()
+            or len(value.encode()) > 16 or any(c.isspace() for c in value)):
+        raise ValueError("Invalid phoneme")
+    return value
+
+
+def top_matches(choices):
+    """Keep only the leading sound(s). A candidate score is not accuracy."""
+    if not isinstance(choices, list) or not 1 <= len(choices) <= NBEST:
+        return []
+    try:
+        ranked = [(symbol(c["Phoneme"]), score(c["Score"])) for c in choices]
+    except (TypeError, KeyError, ValueError, OverflowError):
+        return []
+    best = max(points for _, points in ranked)
+    return list(dict.fromkeys(name for name, points in ranked if points == best))
+
+
+def sound_evidence(phonemes):
+    # Never present a partial word as its complete sound sequence.
+    if not isinstance(phonemes, list):
+        return None, []
+    lowest = None
+    sounds = []
+    for item in phonemes:
+        try:
+            assessment = item["PronunciationAssessment"]
+            accuracy = score(assessment["AccuracyScore"])
+            name = symbol(item["Phoneme"])
+        except (TypeError, KeyError, ValueError, OverflowError):
+            continue
+        if lowest is None or accuracy < lowest["accuracy"]:
+            lowest = {"symbol": name, "accuracy": accuracy}
+        if len(phonemes) <= MAX_PHONEMES:
+            sounds.append({
+                "symbol": name, "accuracy": accuracy,
+                "top": top_matches(assessment.get("NBestPhonemes")),
+            })
+    return lowest, sounds if len(sounds) == len(phonemes) else []
 
 
 def markers(results, length_ms):
@@ -36,15 +81,12 @@ def markers(results, length_ms):
             end = round((word["Offset"] + word["Duration"]) / 10000)
             if not 0 <= start < end <= length_ms:
                 raise ValueError("Invalid word timing")
-            sounds = [
-                {"symbol": item["Phoneme"], "accuracy": score(item["PronunciationAssessment"]["AccuracyScore"])}
-                for item in word.get("Phonemes", [])
-                if item.get("Phoneme") and "AccuracyScore" in item.get("PronunciationAssessment", {})
-            ]
+            lowest, sounds = sound_evidence(word.get("Phonemes"))
             candidates.append({
                 "word": word["Word"], "start_ms": start, "end_ms": end,
                 "accuracy": accuracy, "flagged": flagged,
-                "sound": min(sounds, key=lambda sound: sound["accuracy"], default=None),
+                "sound": lowest,
+                **({"sounds": sounds} if sounds else {}),
             })
         flow = row.get("PronunciationAssessment", {}).get("FluencyScore")
         if flow is not None and count > previous:
@@ -78,6 +120,8 @@ def create_recognizer(sdk, key, region):
         granularity=sdk.PronunciationAssessmentGranularity.Phoneme,
         enable_miscue=False,
     )
+    assessment.phoneme_alphabet = "IPA"
+    assessment.nbest_phoneme_count = NBEST
     assessment.apply_to(recognizer)
     return recognizer, stream, assessment
 
@@ -141,11 +185,24 @@ def recognize(pcm, sdk):
     return markers(rows, len(pcm) // 32)
 
 
+def encode_result(result):
+    # Preserve every review occurrence under the API's 1 MiB worker limit.
+    data = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
+    if len(data) > MAX_RESULT_BYTES:
+        for cue in result["cues"]:
+            cue.pop("sounds", None)
+        data = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
+        if len(data) > MAX_RESULT_BYTES:
+            raise ValueError("Oversized assessment")
+    return data
+
+
 if __name__ == "__main__":
     try:
         import azure.cognitiveservices.speech as sdk
 
-        print(json.dumps(recognize(sys.stdin.buffer.read(MAX_SECONDS * 32000 + 1), sdk)))
+        pcm = sys.stdin.buffer.read(MAX_SECONDS * 32000 + 1)
+        sys.stdout.buffer.write(encode_result(recognize(pcm, sdk)))
     except AssessmentCancelled as error:
         sys.exit(error.exit_code)
     except Exception:

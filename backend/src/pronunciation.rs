@@ -202,6 +202,11 @@ impl Provider {
         #[cfg(test)]
         if let Some(gate) = &self.mock {
             gate.notified().await;
+            let detail = |symbol: &str, accuracy, top: &[&str]| SoundDetail {
+                symbol: symbol.into(),
+                accuracy,
+                top: top.iter().map(|s| s.to_string()).collect(),
+            };
             let mut evidence = Evidence {
                 accuracy: 82.5,
                 accuracy_sum: Some(9240.0),
@@ -215,6 +220,17 @@ impl Provider {
                         symbol: "k".into(),
                         accuracy: 60.0,
                     }),
+                    sounds: vec![
+                        detail("k", 60.0, &["k"]),
+                        detail("ʌ", 84.0, &["ə", "ʌ"]),
+                        detail("m", 77.0, &["n"]),
+                        detail("f", 90.0, &[]),
+                        detail("ɚ", 85.0, &["ɚ"]),
+                        detail("t", 92.0, &["t"]),
+                        detail("ə", 98.0, &["ə"]),
+                        detail("b", 88.0, &["b"]),
+                        detail("l", 95.0, &["l"]),
+                    ],
                     start_ms: 100,
                     end_ms: 400,
                     word: "comfortable".into(),
@@ -235,7 +251,28 @@ impl Provider {
                         },
                         accuracy: if i == 25 { 52.0 } else { 70.0 },
                         flagged: true,
-                        sound: None,
+                        // Exercise an older single-sound result and a wording mismatch.
+                        sound: match i {
+                            1 => Some(Sound {
+                                symbol: "ih".into(),
+                                accuracy: 61.0,
+                            }),
+                            25 => Some(Sound {
+                                symbol: "ɔ".into(),
+                                accuracy: 45.0,
+                            }),
+                            _ => None,
+                        },
+                        sounds: if i == 25 {
+                            vec![
+                                detail("ɔ", 45.0, &["ɔ"]),
+                                detail("s", 82.0, &["s"]),
+                                detail("ə", 82.0, &["ə"]),
+                                detail("m", 82.0, &["m"]),
+                            ]
+                        } else {
+                            vec![]
+                        },
                     });
                 }
                 evidence.attention = 26;
@@ -313,6 +350,22 @@ struct Assessment {
     feedback_rejections: validation::Rejections,
 }
 
+type SoundLists = sqlx::types::Json<Vec<Vec<SoundDetail>>>;
+
+#[derive(FromRow)]
+struct SavedAssessment {
+    #[sqlx(flatten)]
+    result: Assessment,
+    sound_details: Option<SoundLists>,
+}
+
+impl SavedAssessment {
+    fn into_result(mut self) -> Assessment {
+        self.result.evidence.attach_sounds(self.sound_details);
+        self.result
+    }
+}
+
 #[derive(FromRow)]
 struct Clip {
     sync_active: bool,
@@ -335,6 +388,31 @@ struct Cue {
     accuracy: f64,
     flagged: bool,
     sound: Option<Sound>,
+    // Private to the review. Coaching explicitly selects only the old single sound.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sounds: Vec<SoundDetail>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoundDetail {
+    symbol: String,
+    accuracy: f64,
+    top: Vec<String>,
+}
+
+impl SoundDetail {
+    fn valid(&self) -> bool {
+        let valid_symbol = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 16
+                && !s.chars().any(|c| c.is_control() || c.is_whitespace())
+        };
+        valid_symbol(&self.symbol)
+            && (0.0..=100.0).contains(&self.accuracy)
+            && self.top.len() <= 5
+            && self.top.iter().all(|s| valid_symbol(s))
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -357,6 +435,29 @@ struct Evidence {
 }
 
 impl Evidence {
+    // Older replicas reject unknown cue fields. Move the lists out before
+    // serializing evidence, and restore them only for the owning teacher.
+    fn take_sounds(&mut self) -> Option<SoundLists> {
+        self.cues.iter().any(|cue| !cue.sounds.is_empty()).then(|| {
+            sqlx::types::Json(
+                self.cues
+                    .iter_mut()
+                    .map(|cue| std::mem::take(&mut cue.sounds))
+                    .collect(),
+            )
+        })
+    }
+
+    fn attach_sounds(&mut self, lists: Option<SoundLists>) {
+        if let Some(sqlx::types::Json(lists)) = lists
+            && lists.len() == self.cues.len()
+        {
+            for (cue, sounds) in self.cues.iter_mut().zip(lists) {
+                cue.sounds = sounds;
+            }
+        }
+    }
+
     async fn compare_whisper(
         &mut self,
         tx: &mut sqlx::PgConnection,
@@ -396,6 +497,9 @@ impl Evidence {
             return Err(FAILED);
         }
         for cue in &mut self.cues {
+            if cue.sounds.len() > 24 || !cue.sounds.iter().all(SoundDetail::valid) {
+                cue.sounds.clear();
+            }
             if cue.start_ms < 0
                 || cue.start_ms >= cue.end_ms
                 || cue.end_ms > input.end_ms - input.start_ms
@@ -488,18 +592,20 @@ pub(super) async fn status(
     };
     let mut tx = access(&state.database, &user, course, true, false).await?;
     let clip = review.authorized(&mut tx, None).await?;
-    let (mut data, evidence): (Value, Option<sqlx::types::Json<Evidence>>) = sqlx::query_as(
+    let (mut data, evidence, sounds) = sqlx::query_as::<_, (Value, Option<sqlx::types::Json<Evidence>>, Option<SoundLists>)>(
         "SELECT jsonb_build_object('state',j.state,'error_status',j.error_status,
            'result',CASE WHEN j.state='ready' THEN jsonb_build_object(
                'cached',false,'revision',p.revision,'excluded',p.excluded,
                'suggestion',p.suggestion,
                'fluency_suggestion',p.fluency_suggestion,'feedback_issue',j.feedback_issue) END),
-               CASE WHEN j.state='ready' THEN p.evidence END
+               CASE WHEN j.state='ready' THEN p.evidence END,
+               CASE WHEN j.state='ready' THEN p.sound_details END
          FROM pronunciation_job_status j LEFT JOIN pronunciation_results p USING(file_id,start_ms,end_ms)
          WHERE j.file_id=$1 AND j.id=$2 AND j.enrollment=$3"
     ).bind(id).bind(query.job).bind(clip.enrollment)
      .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(CONFLICT)?;
     if let Some(sqlx::types::Json(mut evidence)) = evidence {
+        evidence.attach_sounds(sounds);
         evidence.compare_whisper(&mut tx, id).await?;
         data["result"]["evidence"] = json!(evidence);
     }
@@ -542,8 +648,8 @@ pub(super) async fn assess(
     if clip.sync_active || active_job(&mut tx, id).await?.is_some() {
         return Err(CONFLICT);
     }
-    let saved: Option<Assessment> = sqlx::query_as(
-        "SELECT evidence,revision,excluded,suggestion,fluency_suggestion,feedback_rejections FROM pronunciation_results
+    let saved = sqlx::query_as::<_, SavedAssessment>(
+        "SELECT evidence,sound_details,revision,excluded,suggestion,fluency_suggestion,feedback_rejections FROM pronunciation_results
          WHERE file_id=$1 AND start_ms=$2 AND end_ms=$3",
     )
     .bind(id)
@@ -551,7 +657,8 @@ pub(super) async fn assess(
     .bind(input.end_ms)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(database_error)?;
+    .map_err(database_error)?
+    .map(SavedAssessment::into_result);
     if let Some(revision) = input.refresh_revision {
         // Only an explicit request can spend quota again on an older truncated clip.
         let old = saved.ok_or(CONFLICT)?;
@@ -836,19 +943,23 @@ impl Review<'_> {
         if active_job(&mut tx, id).await? != job {
             return Err(CONFLICT);
         }
+        let sounds = evidence.take_sounds();
         let revision: i32 = sqlx::query_scalar(
-            "INSERT INTO pronunciation_results(file_id,start_ms,end_ms,evidence) VALUES ($1,$2,$3,$4)
+            "INSERT INTO pronunciation_results(file_id,start_ms,end_ms,evidence,sound_details) VALUES ($1,$2,$3,$4,$5)
              ON CONFLICT (file_id,start_ms,end_ms) DO UPDATE SET evidence=excluded.evidence,
+                sound_details=excluded.sound_details,
                 revision=pronunciation_results.revision+1, excluded='{}',
                 suggestion=NULL,fluency_suggestion=NULL,generating_until=NULL,feedback_rejections='{}'
-             WHERE pronunciation_results.revision=$5 RETURNING revision",
+             WHERE pronunciation_results.revision=$6 RETURNING revision",
         )
         .bind(id)
         .bind(input.start_ms)
         .bind(input.end_ms)
         .bind(sqlx::types::Json(&evidence))
+        .bind(&sounds)
         .bind(input.refresh_revision)
         .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(CONFLICT)?;
+        evidence.attach_sounds(sounds);
         if let Some(job) = job {
             // Publish the evidence and its job marker atomically. An older
             // result for the same interval cannot mask an interrupted recheck.
@@ -878,6 +989,35 @@ impl Review<'_> {
 #[cfg(test)]
 mod tests {
     use super::{Assessment, BYTES_PER_MS, Provider, decoded_clip, json};
+
+    #[test]
+    fn optional_sound_details_fail_closed_without_losing_review_words() {
+        let input =
+            serde_json::from_value(json!({"start_ms":500,"end_ms":2000,"attempts":0})).unwrap();
+        let valid = json!({"symbol":"i","accuracy":100.0,"top":["ɪ","i"]});
+        for sounds in [
+            json!([valid]),
+            json!([{"symbol":"k","accuracy":101,"top":[]}]),
+            json!([{"symbol":"k","accuracy":60,"top":["two words"]}]),
+            json!([{"symbol":"k","accuracy":60,"top":["a","b","c","d","e","f"]}]),
+            json!(vec![valid.clone(); 25]),
+        ] {
+            let mut evidence: super::Evidence = serde_json::from_value(json!({
+                "accuracy":68, "accuracy_sum":68, "words":1, "attention":1,
+                "cues":[{"word":"prefer","start_ms":100,"end_ms":600,"accuracy":68,
+                    "flagged":false,"sounds":sounds}]
+            }))
+            .unwrap();
+            evidence.validate(&input).unwrap();
+            let cue = &evidence.cues[0];
+            assert_eq!(cue.start_ms, 600);
+            if sounds == json!([valid]) {
+                assert_eq!(json!(cue.sounds), sounds);
+            } else {
+                assert!(cue.sounds.is_empty());
+            }
+        }
+    }
 
     #[test]
     fn pronunciation_preserves_fractional_end_and_pads_only_a_small_tail_gap() {

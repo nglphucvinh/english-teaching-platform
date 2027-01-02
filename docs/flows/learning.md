@@ -172,8 +172,9 @@ flowchart TD
     X -->|Ready| AW{"Reliable wording differences?"}
     D -->|Saved clip| AW
     AW -->|Yes| AX["Compare Azure and original Whisper wording, then replay the phrase"]
-    AW -->|No| H["Review all candidates and exclude or restore individual occurrences"]
-    AX --> H
+    AW -->|No| AY["Replay the phrase and inspect optional private sound details"]
+    AX --> AY
+    AY --> H["Review all candidates and exclude or restore individual occurrences"]
     H -->|Groq| N["Generate or update feedback if needed"]
     H -->|Without Groq| O["Save any changes to word choices"]
     N --> G["Check the transcript and feedback against the recording"]

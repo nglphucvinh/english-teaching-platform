@@ -411,6 +411,11 @@ mod tests {
                 accuracy: 60.0,
                 flagged: true,
                 sound: None,
+                sounds: vec![SoundDetail {
+                    symbol: "ɪ".into(),
+                    accuracy: 60.0,
+                    top: vec!["i".into(), "ɪ".into()],
+                }],
             })
             .collect();
         result.excluded = vec![0, 17];
@@ -425,6 +430,7 @@ mod tests {
         }
         assert!(!payload.to_string().contains("_ms"));
         assert!(!payload.to_string().contains("private-alternative"));
+        assert!(words.iter().all(|w| w.get("sounds").is_none()));
         assert_eq!(payload["words_assessed"], 24);
     }
 

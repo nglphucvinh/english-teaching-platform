@@ -1176,7 +1176,7 @@ async fn mock_coach_with_gate(
         let input=body["messages"][1]["content"].as_str().unwrap();
         let coaching: Value = serde_json::from_str(input).unwrap();
         assert!(coaching["review_words"].as_array().unwrap().iter().all(|w|
-            w.get("whisper_word").is_none() && w["word"] != "little" && w["word"] != "some"));
+            w.get("sounds").is_none() && w.get("whisper_word").is_none() && w["word"] != "little" && w["word"] != "some"));
         match coaching["words_assessed"].as_u64().unwrap() {
             112 => {
                 assert!(input.contains("comfortable") && input.contains("82.5"));
@@ -1556,18 +1556,24 @@ async fn pronunciation_only_explicit_legacy_refresh_spends_more_quota(pool: PgPo
     c.client
         .call("POST", &path, &c.teacher, run.clone(), 409)
         .await;
-    sqlx::query("UPDATE pronunciation_results SET evidence=jsonb_set(evidence-'accuracy_sum','{attention}','26')")
+    sqlx::query("UPDATE pronunciation_results SET evidence=jsonb_set(evidence-'accuracy_sum','{attention}','26'), sound_details=NULL")
         .execute(&pool).await.unwrap();
     let mut open = run.clone();
     open["refresh_revision"] = Value::Null;
     let old = c.client.call("POST", &path, &c.teacher, open, 200).await;
     assert_eq!(old["evidence"]["attention"], 26);
+    assert!(old["evidence"]["cues"][0].get("sounds").is_none());
+    assert_eq!(old["evidence"]["cues"][0]["sound"]["symbol"], "k");
     assert_eq!(old["cached"], true);
     gate.notify_one();
     let fresh = c.client.call("POST", &path, &c.teacher, run, 200).await;
     assert_eq!(fresh["cached"], false);
     assert_eq!(fresh["revision"], 1);
     assert_eq!(fresh["evidence"]["attention"], 1);
+    assert_eq!(
+        fresh["evidence"]["cues"][0]["sounds"][1]["top"],
+        json!(["ə", "ʌ"])
+    );
     assert_eq!(
         sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")
             .fetch_one(&pool)
@@ -2049,11 +2055,21 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
         )
         .await;
     assert_eq!(result["evidence"]["cues"][0]["whisper_word"], "little");
-    let stored: Value = sqlx::query_scalar("SELECT evidence FROM pronunciation_results")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert!(stored["cues"][0].get("whisper_word").is_none());
+    let (stored, sounds): (Value, Value) =
+        sqlx::query_as("SELECT evidence, sound_details FROM pronunciation_results")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    // The pre-8c API rejects *any* unknown field in the cached cue.
+    assert_eq!(
+        stored["cues"][0],
+        json!({
+            "word":"comfortable", "start_ms":1100, "end_ms":1400,
+            "accuracy":64.0, "flagged":true, "sound":{"symbol":"k","accuracy":60.0}
+        })
+    );
+    assert_eq!(sounds[0][1]["top"], json!(["ə", "ʌ"]));
+    assert_eq!(sounds[0], result["evidence"]["cues"][0]["sounds"]);
     let saved_check = c
         .client
         .call(
@@ -2073,6 +2089,7 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
         poll["result"]["evidence"]["cues"][0]["whisper_word"],
         "some"
     );
+    assert_eq!(poll["result"]["evidence"]["cues"][0]["sounds"], sounds[0]);
     assert!(tracking.apply(3, &mut comment, result["suggestion"].as_str().unwrap()));
     content["criteria"][3] = json!(comment);
     content["refinement"] = json!(tracking);
@@ -2105,6 +2122,7 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
         .call("GET", &path, &c.student, Value::Null, 200)
         .await;
     assert!(report.get("whisper_words").is_none());
+    assert!(!report.to_string().contains("\"sounds\""));
     assert!(
         sqlx::query_scalar::<_, bool>("SELECT whisper_words IS NULL FROM speaking_reviews")
             .fetch_one(&pool)

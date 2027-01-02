@@ -6,7 +6,14 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from src.azure_speech import AssessmentCancelled, markers, recognize
+from src.azure_speech import AssessmentCancelled, encode_result, markers, recognize
+
+
+def phone(name, accuracy, *matches):
+    return {"Phoneme": name, "PronunciationAssessment": {
+        "AccuracyScore": accuracy,
+        "NBestPhonemes": [{"Phoneme": label, "Score": value} for label, value in matches],
+    }}
 
 
 def word(ms=200, error="Mispronunciation", accuracy=53):
@@ -49,6 +56,10 @@ class SpeechTests(unittest.TestCase):
         self.assertTrue(all(c["flagged"] for c in result["cues"]))
         self.stream.write.assert_called_once_with(self.pcm)
         self.assertEqual(self.sdk.PronunciationAssessmentConfig.call_args.kwargs["reference_text"], "")
+        config = self.sdk.PronunciationAssessmentConfig.return_value
+        self.assertEqual(config.phoneme_alphabet, "IPA")
+        self.assertEqual(config.nbest_phoneme_count, 5)
+        config.apply_to.assert_called_once_with(self.recognizer)
         self.sdk.PronunciationAssessmentConfig.return_value.enable_prosody_assessment.assert_not_called()
         self.recognizer.stop_continuous_recognition.assert_called_once()
 
@@ -101,6 +112,54 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(result["accuracy_sum"], sum(range(40, 66)))
         self.assertEqual(result["attention"], 26)
         self.assertEqual([c["start_ms"] for c in result["cues"]], list(range(0, 6500, 250)))
+
+    def test_only_review_words_keep_ordered_sounds_and_top_ties(self):
+        phones = [
+            phone("w", 44, ("w", 100), ("v", 60)),
+            phone("i", 100, ("e", 62), ("ɪ", 100), ("i", 100), ("i", 100)),
+            phone("w", 80, ("v", 90), ("w", 55)),
+        ]
+        result = markers([{"Words": [
+            dict(word(error="None", accuracy=75), Phonemes=phones),
+            dict(word(ms=31000, accuracy=85), Phonemes=phones),
+        ]}], 35000)
+        self.assertEqual(result["attention"], 1)
+        cue = result["cues"][0]
+        self.assertEqual(cue["start_ms"], 31000)
+        self.assertTrue(cue["flagged"])
+        self.assertEqual(cue["accuracy"], 85)
+        self.assertEqual(cue["sound"], {"symbol": "w", "accuracy": 44})
+        self.assertEqual(cue["sounds"], [
+            {"symbol": "w", "accuracy": 44, "top": ["w"]},
+            {"symbol": "i", "accuracy": 100, "top": ["ɪ", "i"]},
+            {"symbol": "w", "accuracy": 80, "top": ["v"]},
+        ])
+        self.assertEqual(json.loads(encode_result(result)), result)
+
+    def test_incomplete_or_excessive_sound_data_keeps_the_word(self):
+        def cue(phones):
+            return markers([{"Words": [dict(word(), Phonemes=phones)]}], 1000)["cues"][0]
+
+        one = phone("i", 80)
+        for invalid in [None, {}, phone(" ", 53), phone("k", -1), phone("k", True)]:
+            partial = cue([one, invalid])
+            self.assertNotIn("sounds", partial)
+            self.assertEqual(partial["sound"]["symbol"], "i")
+        self.assertNotIn("sounds", cue([one] * 25))
+        for choices in [None, [], {}, [None], [{}], [{"Score": 80, "Phoneme": "a"}] * 6,
+                        [{"Score": 80, "Phoneme": "i"}, {"Score": False, "Phoneme": "k"}]]:
+            one["PronunciationAssessment"]["NBestPhonemes"] = choices
+            self.assertEqual(cue([one])["sounds"][0]["top"], [])
+
+    def test_output_budget_falls_back_to_every_original_cue(self):
+        phones = [phone("ə", 64, ("ə", 95), ("ʌ", 95))] * 24
+        rows = [{"Words": [dict(word(i * 180), Phonemes=phones) for i in range(950)]}]
+        result = markers(rows, 180000)
+        data = encode_result(result)
+        self.assertLessEqual(len(data), 1024 * 1024)
+        cues = json.loads(data)["cues"]
+        self.assertEqual(len(cues), 950)
+        self.assertTrue(all("sounds" not in cue and cue["sound"]["symbol"] == "ə" for cue in cues))
 
     def test_lower_scores_sounds_and_weighted_fluency(self):
         low = word(ms=50, error="None", accuracy=73)

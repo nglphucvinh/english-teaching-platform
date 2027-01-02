@@ -191,6 +191,26 @@ Use these two settings on the API service. Keep the repository root and native R
 
 For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verify [both automatic updates](../docs/azure-pronunciation.md#automatic-ielts-feedback-refinement), undo one and edit the other. Save, reload and check a different interval. Both teacher choices should remain in place with optional replacements. Confirm that opening the saved interval does not change the draft or Azure usage. Return feedback and check the student copy for reviewed comments only.
 
+### Verify pronunciation sound details
+
+Deploy the API with [migration 0044](../backend/migrations/0044_pronunciation_sound_details.sql) before the frontend. It adds a nullable `pronunciation_results.sound_details` JSONB column. Existing API replicas can still read the original evidence during rollout. Older assessments have no detailed list and need no backfill. Keep 0044 in the migration history if reverting application changes. No credentials or budget changes are needed. The offline Speech runtime check verifies IPA and five candidate sounds.
+
+Verify migration 44 succeeded on staging Neon. Check for the nullable JSONB column and validated constraint without reading private results.
+
+```sql
+SELECT version, success FROM _sqlx_migrations WHERE version = 44;
+SELECT data_type, is_nullable FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name = 'pronunciation_results'
+  AND column_name = 'sound_details';
+SELECT convalidated FROM pg_constraint
+WHERE conrelid = 'public.pronunciation_results'::regclass
+  AND conname = 'sound_details_match_cues';
+```
+
+1. Follow the [word review walkthrough](#verify-pronunciation-word-review) with synthetic speech in Tools and a course. On a new interval with replay words, confirm [**Sound details**](../docs/azure-pronunciation.md#inspect-sound-details) starts closed when available. Check keyboard navigation, phone wrapping and phrase replay.
+2. Check that the wording comparison stays first and that selecting a sound leaves the included count, draft and band controls unchanged. Use the local browser tests for deterministic ties and mismatches.
+3. Reopen the same interval and an older one. Check that neither costs another Azure request. Verify the student copy contains only reviewed feedback and no private sound list.
+
 ### Verify pronunciation word review
 
 **[Steps 23B.1d.8a and 8b are deployed on Render staging and migration 0043 is verified](#staging-results-for-pr-103).** No new secret, service or backfill is required. Migration 0043 includes a database trigger so older API replicas can still release feedback and withdraw consent during a rolling deployment. Both operations clear stored word timings before the privacy constraint runs. Use synthetic speech in both Tools and a course. Start a fresh Groq preview and check an interval with a nonzero start. Confirm that word timings were saved using only a presence check, without printing words or the recording. Compare the interval with an older text-only review.
