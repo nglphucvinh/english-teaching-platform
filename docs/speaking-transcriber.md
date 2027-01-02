@@ -1,6 +1,6 @@
 # Speaking transcriber for teachers
 
-**[Transcript updates](../deploy/render.md#staging-results-for-pr-98) and [simple English rewrites](../deploy/render.md#staging-results-for-pr-96) are on Render staging · 1 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**[Private review folders](#organize-private-reviews), [transcript updates](#update-feedback-after-correcting-a-transcript) and [simple English rewrites](#choose-the-feedback-style) are on Render staging · 2 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Private assessments in Tools
 
@@ -12,7 +12,7 @@ Edits save automatically. Choose **View saved review** to read the transcript al
 
 ## Organize private reviews
 
-**Steps 23B.1d.7a–7d** · [Staging verification pending](../deploy/render.md#verify-private-review-folders).
+**Steps 23B.1d.7a–7d · [Deployed on Render staging in PR #100](../deploy/render.md#staging-results-for-pr-100)**
 
 1. Open **Tools → Speaking Assessment → Private review history**. **All reviews** shows every part, newest first. Existing reviews start in **Ungrouped**. Choose **New folder** and enter a short label such as Phuoc. Each teacher has a separate set of folders. Names must be unique ignoring case, 1–60 characters after trimming, and different from the two built-in views.
 2. Select a folder to see its reviews. On a phone, use **View folder**. Search titles and folder names within the current view, filter by part or sort by date or title. Clear filters by choosing another folder. Open a review and return to the same view. For a name change use **Folder actions (•••) → Rename folder**.
@@ -20,7 +20,7 @@ Edits save automatically. Choose **View saved review** to read the transcript al
 4. Choose **Move**, or tick several reviews and choose **Move selected**. Choose an existing destination or enter a new name and choose **Create folder and move**. On desktop you can also drag a grip onto a highlighted folder or **Ungrouped**. Dropping on blank space or **All reviews** cancels. **Undo** restores the previous locations, including a selection from different folders. Moves leave the recording, draft, review date and provider work unchanged.
 5. For **Folder actions (•••) → Delete folder**, check the whole folder count, including reviews hidden by filters. **Keep all reviews** is selected by default. **Delete folder only** moves the reviews to **Ungrouped**. To erase them, explicitly choose **Delete the folder and all reviews** and confirm the red button showing the number of reviews. This permanently deletes their recordings, transcripts, feedback, scores and pronunciation checks. There is no Undo for deletion. Cancel or press Escape to back out.
 
-If another tab changes the folder or reviews, refresh history and check again. Wait until processing finishes and refresh before deleting a folder with its contents. You can still remove just the folder during processing. Recording cleanup follows the [same rules as single deletion](#deleting-a-review).
+If you opened Tools before the deployment, reload the page to see the folder controls. If another tab changes a folder or moves a review, choose **Refresh history** and check its current location before deleting. Wait until processing finishes and refresh before deleting a folder with its contents. You can still remove just the folder during processing. Recording cleanup follows the [same rules as single deletion](#deleting-a-review).
 
 ## Current teacher workflow
 
