@@ -29,7 +29,7 @@ pub(super) struct CheckStatus {
     end_ms: Option<i32>,
     stale: bool,
     attempts: Option<i32>,
-    groq: bool,
+    pub(super) groq: bool,
     saved: Option<Vec<[i32; 2]>>,
 }
 
@@ -221,7 +221,7 @@ fn label(start: i32, end: i32) -> String {
     format!("{:.3}–{:.3} s", start as f64 / 1000., end as f64 / 1000.)
 }
 
-fn play(audio: Audio, start: i32, end: i32) {
+pub(super) fn play(audio: Audio, start: i32, end: i32) {
     if let Some(player) = audio.get_untracked() {
         play_clip(&player, start, end);
     }
@@ -263,6 +263,7 @@ enum Notice {
 
 #[derive(Clone, Copy)]
 struct PanelState {
+    automatic: Option<part_one::Controls>,
     status: RwSignal<CheckStatus>,
     refinement: refinement::Controls,
     busy: RwSignal<bool>,
@@ -427,6 +428,7 @@ impl PanelState {
                     "refresh_revision":refresh.then_some(revision),
                     "defer_feedback":defer,
                     "background": !update && !reopening,
+                    "cached_only":reopening,
                     "start_ms": start_ms,
                     "end_ms": end_ms
                 });
@@ -501,8 +503,11 @@ impl PanelState {
                     if existing.is_some() { data.cached = true; }
                     self.revision.set_value(data.revision);
                     self.original.set_value(data.excluded.clone());
-                    self.excluded.set(data.excluded);
-                    self.pending.set(false);
+                    let staged=self.automatic.and_then(|a|a.words.get_untracked())
+                        .filter(|w|w["clip"]==json!([start_ms,end_ms]) && w["revision"]==data.revision)
+                        .and_then(|w|serde_json::from_value(w["excluded"].clone()).ok());
+                    self.pending.set(staged.is_some());
+                    self.excluded.set(staged.unwrap_or(data.excluded));
                     let note = data.suggestion.as_deref();
                     let flow = data.fluency_suggestion.as_deref().filter(|_|data.evidence.fluency.is_some());
                     let retry = if update && !selection_changed { self.retry.get_untracked() } else { None };
@@ -567,7 +572,12 @@ impl PanelState {
 }
 
 // Keep the explanation and the control state in sync, independently of API notices.
-fn clip_issue(loaded: bool, duration: f64, start: i32, end: i32) -> Option<&'static str> {
+pub(super) fn clip_issue(
+    loaded: bool,
+    duration: f64,
+    start: i32,
+    end: i32,
+) -> Option<&'static str> {
     if !loaded {
         Some(
             "To enable playback and pronunciation checks, choose “Load recording” above and wait for the audio player.",
@@ -601,6 +611,7 @@ fn clip_issue(loaded: bool, duration: f64, start: i32, end: i32) -> Option<&'sta
 
 #[component]
 pub(super) fn Panel(
+    automatic: Option<part_one::Controls>,
     desk: Desk,
     id: i64,
     status: CheckStatus,
@@ -625,6 +636,7 @@ pub(super) fn Panel(
         submitting.try_set(false);
     });
     let state = PanelState {
+        automatic,
         status: RwSignal::new(status.clone()),
         busy: checking,
         assessing,
@@ -658,6 +670,20 @@ pub(super) fn Panel(
     let job = status.job.filter(|_| !status.stale);
     let start = RwSignal::new(job.map(|j| j.start_ms).or(status.start_ms).unwrap_or(0));
     let end = RwSignal::new(job.map(|j| j.end_ms).or(status.end_ms).unwrap_or(0));
+    let choice = automatic.and_then(|a| a.clip);
+    if let Some([a, b]) = choice {
+        start.set(a);
+        end.set(b);
+    }
+    let initial_saved = choice.is_some_and(|clip| {
+        status
+            .saved
+            .as_ref()
+            .is_some_and(|clips| clips.contains(&clip))
+    });
+    let resume = automatic.is_some_and(|a| a.resume);
+    let advanced = RwSignal::new(!initial_saved || resume);
+    let managed = automatic.is_some();
     let mut previous = 0;
     if let Some(job) = job {
         match job.state {
@@ -678,6 +704,27 @@ pub(super) fn Panel(
     let details = NodeRef::<leptos::html::Details>::new();
     let progress = NodeRef::<leptos::html::Div>::new();
     let expanded = RwSignal::new(false);
+    if managed {
+        let opened = StoredValue::new(false);
+        Effect::new(move |_| {
+            if let Some(el) = details.get()
+                && !opened.get_value()
+                && refinement.editable.get()
+            {
+                opened.set_value(true);
+                el.set_open(true);
+                if initial_saved {
+                    state.azure(
+                        desk,
+                        id,
+                        start.get_untracked(),
+                        end.get_untracked(),
+                        Action::Check,
+                    );
+                }
+            }
+        });
+    }
     if status.follow
         && let Some(job) = job
     {
@@ -878,7 +925,13 @@ pub(super) fn Panel(
     let offer_praat = move || !azure_available() || state.azure_failed.get();
     let azure = move |_| {
         let (from, to) = (start.get_untracked(), end.get_untracked());
-        state.azure(desk, id, from, to, Action::Check);
+        if let Some(auto) = automatic
+            && (resume || !untrack(saved) || Some([from, to]) != auto.clip)
+        {
+            auto.submit.run(json!({"clip":[from,to]}));
+        } else {
+            state.azure(desk, id, from, to, Action::Check);
+        }
     };
     let local = move |_| {
         let Some(player) = audio.get_untracked() else {
@@ -912,7 +965,7 @@ pub(super) fn Panel(
     };
     view! {
         <details node_ref=details class="voice-card pronunciation" tabindex="-1"
-            data-unsaved=move||(pending.get() || state.edited_note.get()).then_some("true")
+            data-unsaved=move||((!managed&&pending.get()) || state.edited_note.get()).then_some("true")
             on:toggle=move |_|{expanded.set(details.get_untracked().is_some_and(|d|d.open()));position()}>
             <summary>"Pronunciation · Private listening checks"
                 <span class="check-state">{move||{
@@ -922,8 +975,15 @@ pub(super) fn Panel(
                 }}</span>
                 <span class="check-error-flag">{move || state.note.with(|n| matches!(n, Notice::Failure {..}).then_some("Error"))}</span>
             </summary>
-            <p>"Select 1–180 seconds of learner speech. Listen first to exclude other speakers. Only you can see these results. Scores never change grades."</p>
-            <fieldset disabled=move||switching.get()||state.busy.get()||desk.busy.get()||pending.get()>
+            {initial_saved.then(||view!{
+                <div class="course-actions">
+                    <strong>{format!("Checked · {}",label(start.get_untracked(),end.get_untracked()))}</strong>
+                    <button type="button" class="link-button" disabled=move||pending.get()||checking.get()||desk.busy.get()
+                        on:click=move|_|advanced.update(|v| *v = !*v)>{move||if advanced.get(){"Hide timestamps"}else{"Change timestamps"}}</button>
+                </div>
+            })}
+            <p hidden=move||!advanced.get()>"Select 1–180 seconds of learner speech. Listen first to exclude other speakers. Only you can see these results. Scores never change grades."</p>
+            <fieldset hidden=move||!advanced.get() disabled=move||switching.get()||state.busy.get()||desk.busy.get()||pending.get()>
                 {move||state.status.get().saved.map(|clips|view!{
                     <label>"Saved clips"
                         <select on:change=move|ev|{
@@ -973,12 +1033,13 @@ pub(super) fn Panel(
                     if p.stale{"Enrollment changed. Use Praat for this recording."}
                     else if saved(){"This clip has a saved assessment. Reopening it uses no Azure quota."}
                     else if !p.enabled{"Azure is unavailable. Praat can check pauses on this device."}
+                    else if managed{"Azure checks the selected clip. Groq then updates the IELTS comments and overall feedback."}
                     else if p.groq && state.defer.get(){"Azure checks the selected clip. You choose when to send reviewed examples to Groq."}
                     else if p.groq && refinement.enabled{"Azure receives only this clip. Groq updates untouched Fluency and coherence and Pronunciation comments. Your edits stay in place."}
                     else if p.groq{"Azure receives only the clip. Groq uses the scores and selected words to draft feedback."}
                     else {"Azure receives only the selected clip."}
                 }}</p>
-                <Show when=move||state.status.with(|p|p.groq && p.enabled && !p.stale) && !saved()>
+                <Show when=move||!managed && state.status.with(|p|p.groq && p.enabled && !p.stale) && !saved()>
                     <label class="review-first">
                         <input type="checkbox" prop:checked=move||state.defer.get()
                             on:change=move|ev|state.defer.set(event_target_checked(&ev))/>
@@ -988,8 +1049,8 @@ pub(super) fn Panel(
                 <div class="course-actions">
                     <Show when=azure_available>
                         <button type="button" class="primary-button" on:click=azure
-                            aria-describedby=guidance_id disabled=move||(!saved()&&issue().is_some())||!refinement.editable.get()>
-                            {move||if assessing.get(){"Checking…"}else if saved(){"View saved assessment"}else{"Check with Azure"}}
+                            aria-describedby=guidance_id disabled=move||(!saved()&&issue().is_some())||!refinement.editable.get()||automatic.is_some_and(|a|!a.allowed.get())>
+                            {move||if assessing.get(){"Checking…"}else if saved()&&managed&&choice!=Some([start.get(),end.get()]){"Use saved assessment"}else if saved()&&resume{"Resume feedback"}else if saved(){"View saved assessment"}else if choice==Some([start.get(),end.get()]){"Retry Azure check"}else{"Check with Azure"}}
                         </button>
                     </Show>
                     <Show when=offer_praat>
@@ -1015,6 +1076,7 @@ pub(super) fn Panel(
                     <a href="/pronunciation/NOTICE.txt" target="_blank" rel="noopener noreferrer">"Praat source and license"</a>
                 </small>
             </fieldset>
+            <Show when=move||!advanced.get() && state.evidence.with(Option::is_none)>{state.notice(false)}</Show>
             {move||state.evidence.get().map(|data|{
                 let submit=move |action| state.azure(desk,id,start.get_untracked(),end.get_untracked(),action);
                 let locked=move||state.busy.get()||!refinement.editable.get();
@@ -1048,17 +1110,18 @@ pub(super) fn Panel(
                         <div class="word-review-actions" class:pending=move||pending.get()>
                             <span role="status">{move||{
                                 let n=state.excluded.with(|s|s.len());
-                                if pending.get(){format!("{n} excluded · Unsaved changes")}
+                                if pending.get()&&managed{format!("{n} excluded · Regenerate to update feedback")}else if pending.get(){format!("{n} excluded · Unsaved changes")}
                                 else if n>0 {format!("{n} excluded from feedback")}
                                 else {String::new()}
                             }}</span>
                             <Show when=move||pending.get()>
                                 <button type="button" class="link-button" disabled=locked on:click=move |_|{
+                                    if let Some(auto)=automatic{auto.words.set(None)}
                                     state.excluded.set(state.original.get_value());
                                     pending.set(false);
                                 }>"Discard changes"</button>
                             </Show>
-                            <Show when=move||pending.get()||(groq && (!state.generated.get() || state.retry.get().is_some()))>
+                            <Show when=move||!managed&&(pending.get()||(groq && (!state.generated.get() || state.retry.get().is_some())))>
                                 <button type="button" class="primary-button" disabled=locked
                                     on:click=move |_|submit(Action::Update)>
                                     {move||if state.busy.get(){"Saving…"}else if !groq{"Save word choices"}
@@ -1129,9 +1192,13 @@ fn replay_row(
             if !s.remove(&i) {
                 s.insert(i);
             }
-            state
-                .pending
-                .set(state.original.with_value(|original| s != original));
+            let changed = state.original.with_value(|original| s != original);
+            state.pending.set(changed);
+            if let Some(auto) = state.automatic {
+                auto.words.set(changed.then(
+                    || json!({"clip":auto.clip,"excluded":s,"revision":state.revision.get_value()}),
+                ));
+            }
             state.inform("");
         });
     };

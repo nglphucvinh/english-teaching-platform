@@ -4,6 +4,8 @@ use super::*;
 pub(super) mod folders;
 #[path = "overall.rs"]
 mod overall;
+#[path = "part_one.rs"]
+pub(super) mod part_one;
 #[path = "transcript_feedback.rs"]
 mod transcript_feedback;
 use ielts_feedback::transcript::{Target, Tracking};
@@ -24,6 +26,7 @@ use sqlx::types::Json as DbJson;
 #[serde(deny_unknown_fields)]
 pub(super) struct New {
     file_id: i64,
+    part_one: Option<part_one::Plan>,
     folder_id: Option<i64>,
     student_id: Option<i64>,
     title: String,
@@ -67,6 +70,15 @@ pub(super) async fn create(
     // A legacy transcription grant never implies permission for automatic feedback.
     let mode = new.ai_mode.as_deref().unwrap_or("manual");
     let provider = new.speech_provider.as_deref().unwrap_or("OpenAI");
+    if let Some(plan) = &new.part_one
+        && (course.is_some()
+            || new.part != "1"
+            || provider != "Groq"
+            || mode != "private"
+            || !plan.valid())
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     if (new.openai_permission && provider != "OpenAI")
         || (new.simple_english && (provider != "Groq" || mode == "manual"))
     {
@@ -121,7 +133,7 @@ pub(super) async fn create(
     };
     // The staged file is the retry key. Never reassign it to another learner.
     let prior: Option<bool> = sqlx::query_scalar(
-        "SELECT student_id IS NOT DISTINCT FROM $3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8 AND speech_provider=$9 AND initial_simple_english=$11 AND folder_id IS NOT DISTINCT FROM $12
+        "SELECT student_id IS NOT DISTINCT FROM $3 AND title=$4 AND part=$5 AND questions=$6 AND permission_requested=$7 AND ai_mode=$8 AND speech_provider=$9 AND initial_simple_english=$11 AND folder_id IS NOT DISTINCT FROM $12 AND auto_plan IS NOT DISTINCT FROM $13
          FROM speaking_reviews WHERE file_id=$1 AND course_id IS NOT DISTINCT FROM $2 AND teacher_id=$10",
     )
     .bind(new.file_id)
@@ -136,6 +148,7 @@ pub(super) async fn create(
     .bind(user.id)
     .bind(new.simple_english)
     .bind(new.folder_id)
+    .bind(new.part_one.as_ref().map(DbJson))
     .fetch_optional(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -173,10 +186,10 @@ pub(super) async fn create(
     }
     sqlx::query(
         "INSERT INTO speaking_reviews(file_id,course_id,teacher_id,student_id,
-        title,part,questions,permission_requested,ai_mode,ai_status,ai_authorized_at,draft_started_at,ai_tries,speech_provider,preview_enrollment,initial_simple_english,folder_id)
+        title,part,questions,permission_requested,ai_mode,ai_status,ai_authorized_at,draft_started_at,ai_tries,speech_provider,preview_enrollment,initial_simple_english,folder_id,auto_plan)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
             CASE WHEN $9='private' THEN now() END,CASE WHEN $9='private' THEN now() END,
-            CASE WHEN $9='private' THEN 1 ELSE 0 END,$11,$12,$13,$14)",
+            CASE WHEN $9='private' THEN 1 ELSE 0 END,$11,$12,$13,$14,$15)",
     )
     .bind(new.file_id)
     .bind(course)
@@ -192,6 +205,7 @@ pub(super) async fn create(
     .bind((mode=="private").then_some(enrollment))
     .bind(new.simple_english)
     .bind(new.folder_id)
+    .bind(new.part_one.as_ref().map(DbJson))
     .execute(&mut *tx)
     .await
     .map_err(database_error)?;
@@ -222,7 +236,9 @@ pub(super) async fn list(
              (SELECT state FROM pronunciation_job_status WHERE file_id=r.file_id AND enrollment=COALESCE(e.version,0)) END,
          'saved_at',CASE WHEN r.course_id IS NULL THEN extract(epoch FROM r.saved_at)::bigint END,
          'part',r.part,'requested',r.permission_requested,'allowed',r.allow_transcription,
-         'ai_status',CASE WHEN r.teacher_id=$2 THEN CASE WHEN r.ai_status='working'
+         'auto_stage',r.auto_stage,'auto_clip',r.auto_clip,'auto_error',r.auto_error,
+         'automatic',r.auto_plan IS NOT NULL AND r.ai_status<>'cancelled',
+         'ai_status',CASE WHEN r.teacher_id=$2 THEN CASE WHEN r.auto_until>now() THEN 'working' WHEN r.ai_status='working'
              AND r.draft_started_at<now()-interval '4 minutes' THEN 'failed' ELSE r.ai_status END END,
          'ai_mode',r.ai_mode,'speech_provider',r.speech_provider,'returned',r.released IS NOT NULL)
          FROM speaking_reviews r LEFT JOIN app_users u ON u.id=r.student_id
@@ -268,8 +284,11 @@ pub(super) async fn detail(
                    FROM pronunciation_results p WHERE p.file_id=r.file_id) END),
          'part',r.part,'questions',r.questions,'requested',r.permission_requested,'allowed',r.allow_transcription,
          'consent_version',r.consent_version,'released',r.released,'ai_mode',r.ai_mode,'speech_provider',r.speech_provider,
-         'ai_status',CASE WHEN r.teacher_id=$3 THEN CASE WHEN r.ai_status='working'
+         'auto_stage',r.auto_stage,'auto_clip',r.auto_clip,'auto_error',r.auto_error,
+         'automatic',r.auto_plan IS NOT NULL AND r.ai_status<>'cancelled',
+         'ai_status',CASE WHEN r.teacher_id=$3 THEN CASE WHEN r.auto_until>now() THEN 'working' WHEN r.ai_status='working'
              AND r.draft_started_at<now()-interval '4 minutes' THEN 'failed' ELSE r.ai_status END END,
+         'version',CASE WHEN r.teacher_id=$3 THEN r.version END,
          'generation',CASE WHEN r.teacher_id=$3 THEN r.draft_generation END,
          'cancelled',r.ai_status='cancelled',
          'preview_item',CASE WHEN r.teacher_id=$3 THEN (SELECT item FROM inbox_previews
@@ -418,6 +437,8 @@ struct Answer {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Review {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto_words: Option<part_one::Words>,
     answers: Vec<Answer>,
     feedback: String,
     #[serde(default)]
@@ -596,6 +617,9 @@ pub(super) async fn save(
         return Err(StatusCode::CONFLICT);
     }
     let mut c = input.content;
+    if let Some(words) = &c.auto_words {
+        part_one::validate_words(&mut tx, id, words).await?;
+    }
     let omitted_transcripts = c.transcripts.is_none();
     if row.ai_status == "ready" && row.speech_provider == "Groq" {
         let Some(mut prior) = row.content.as_ref().map(|old| old.tracking(row.version)) else {
@@ -631,6 +655,9 @@ pub(super) async fn save(
     }
     let style_changed =
         stored_style.is_some_and(|s| s.simple) != c.style.as_ref().is_some_and(|s| s.simple);
+    if style_changed && c.auto_words.is_some() {
+        return Err(StatusCode::CONFLICT);
+    }
     // Preserve legacy overall tracking except when the teacher rewrites the goal.
     let omitted_overall = c.overall.is_none();
     if omitted_overall
@@ -652,9 +679,10 @@ pub(super) async fn save(
     // comparison of its local and acknowledged snapshots can settle.
     let saved: Value = sqlx::query_scalar(
         "UPDATE speaking_reviews SET
+        auto_suggestion=CASE WHEN content=$3 THEN auto_suggestion END,
         version=version+CASE WHEN content=$3 THEN 0 ELSE 1 END,
         saved_at=CASE WHEN content=$3 THEN saved_at ELSE now() END,content=$3
-        WHERE file_id=$1 AND (version=$2 OR content=$3)
+        WHERE file_id=$1 AND (version=$2 OR content=$3) AND (auto_until IS NULL OR auto_until<=now())
         RETURNING jsonb_build_object('version',version,'saved_at',extract(epoch FROM saved_at)::bigint,
         'content',content - array_remove(ARRAY[CASE WHEN $4 THEN 'overall' END,CASE WHEN $5 THEN 'style' END,CASE WHEN $6 THEN 'transcripts' END],NULL))",
     )

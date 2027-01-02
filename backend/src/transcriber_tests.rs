@@ -2240,6 +2240,12 @@ async fn teacher_tools_browser(pool: PgPool) {
     run_classroom(pool, "tools").await;
 }
 
+#[sqlx::test]
+#[ignore = "requires trunk build, Chrome and the pilot's Playwright installation"]
+async fn part_one_browser(pool: PgPool) {
+    run_classroom(pool, "part-one").await;
+}
+
 async fn run_classroom(pool: PgPool, mode: &str) {
     // One 180-second clip fits. The next check must offer the local fallback.
     let scenario = if mode == "partial" {
@@ -3556,4 +3562,439 @@ async fn speaking_folder_blocks_deletion_during_synchronous_pronunciation(pool: 
             200,
         )
         .await;
+}
+
+async fn part_one_fixture(
+    pool: &PgPool,
+    scenario: Coach,
+    clip: Value,
+) -> (Class, i64, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    part_one_with_gate(pool, scenario, clip, None).await
+}
+
+async fn part_one_with_gate(
+    pool: &PgPool,
+    scenario: Coach,
+    clip: Value,
+    coach_gate: Option<CoachGate>,
+) -> (Class, i64, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (provider, server) = mock_coach_with_gate(calls.clone(), scenario, coach_gate).await;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let client = Client::with_pronunciation(
+        pool,
+        Some(provider),
+        crate::materials::Storage::new(Arc::new(object_store::memory::InMemory::new())),
+        None,
+        Some(crate::pronunciation::Provider::fake(180, gate.clone())),
+    );
+    let c = class_with_client(pool, client).await;
+    let id = stage_tool_audio(&c).await;
+    let data = json!({"file_id":id,"part":"1","ai_mode":"private","speech_provider":"Groq",
+        "title":"Fashion","questions":["Are you interested in fashion?","What clothes do you wear?"],
+        "part_one":{"duration_ms":if clip.is_null(){272000}else{180000},"clip":clip}});
+    for (field, val) in [
+        ("part", json!("2")),
+        ("speech_provider", json!("OpenAI")),
+        ("ai_mode", json!("manual")),
+        ("part_one", json!({"duration_ms":181000,"clip":[0,180001]})),
+        ("part_one", json!({"duration_ms":990,"clip":null})),
+        ("part_one", json!({"duration_ms":1000,"clip":[0,2000]})),
+    ] {
+        let mut bad = data.clone();
+        bad[field] = val;
+        c.client.call("POST", TOOLS, &c.teacher, bad, 422).await;
+    }
+    let post = || c.client.call("POST", TOOLS, &c.teacher, data.clone(), 201);
+    let (one, two) = tokio::join!(post(), post());
+    assert_eq!(one, two);
+    let mut different = data;
+    different["part_one"] = json!({"duration_ms":180000,"clip":[0,1000]});
+    c.client
+        .call("POST", TOOLS, &c.teacher, different, 409)
+        .await;
+    gate.notify_one();
+    (c, id, calls, server)
+}
+
+#[sqlx::test]
+async fn part_one_automatic_preview_and_combined_corrections(pool: PgPool) {
+    let (c, id, calls, server) = part_one_fixture(&pool, Coach::Success, json!([0, 180000])).await;
+    let url = format!("{TOOLS}/{id}");
+    let save = format!("/api/tools/drafts/transcriber/{id}");
+    let ready = wait_for(&c, &url, "ready").await;
+    assert_eq!(ready["auto_stage"], "complete", "{ready}");
+    assert_eq!(ready["pronunciation"]["attempts"], 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    let items: Vec<String> =
+        sqlx::query_scalar("SELECT label FROM inbox_notifications WHERE review_id=$1")
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(items, ["Ready for review · Fashion"]);
+    let mut d = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(
+        d["content"]["criteria"][0],
+        "Connect the two ideas. Practise pausing between phrases."
+    );
+    assert_eq!(
+        d["content"]["criteria"][3],
+        "Replay comfortable, then say it in a short sentence."
+    );
+    assert_eq!(
+        d["content"]["feedback"],
+        "Link your ideas and practise the last sound in jeans."
+    );
+    d["content"]["answers"][0]["transcript"] = json!("Yes, I like fashion.");
+    d["content"]["criteria"][1] = json!("Use the word linen.");
+    d["content"]["auto_words"] = json!({"clip":[0,180000],"revision":0,"excluded":[99]});
+    let put = |d: &Value| json!({"version":d["version"],"content":d["content"]});
+    c.client.call("PUT", &save, &c.teacher, put(&d), 422).await;
+    d["content"]["auto_words"]["excluded"] = json!([0]);
+    c.client.call("PUT", &save, &c.teacher, put(&d), 200).await;
+    let d = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(d["content"]["auto_words"]["excluded"], json!([0]));
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    let update = format!("{url}/regenerate");
+    let body = json!({"version":d["version"],"generation":0});
+    c.client
+        .call("POST", &update, &c.teacher, body.clone(), 200)
+        .await;
+    c.client.call("POST", &update, &c.teacher, body, 409).await;
+    let ready = wait_for(&c, &url, "ready").await;
+    assert_eq!(ready["auto_stage"], "protected", "{ready}");
+    assert_eq!(ready["pronunciation"]["attempts"], 1);
+    let d = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(d["content"]["answers"][0]["note"], "Explain what you like.");
+    assert_eq!(
+        d["content"]["criteria"][0],
+        "Link ideas with because. Practise pausing between phrases."
+    );
+    assert_eq!(d["content"]["criteria"][1], "Use the word linen.");
+    assert_eq!(
+        d["content"]["criteria"][3],
+        "Practise saying a short sentence clearly."
+    );
+    assert_eq!(
+        d["content"]["feedback"],
+        "Describe a shirt using the word linen."
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 5);
+    let cached = c
+        .client
+        .call(
+            "POST",
+            &format!("{url}/pronunciation"),
+            &c.teacher,
+            json!({"start_ms":0,"end_ms":180000,"attempts":1,"cached_only":true}),
+            200,
+        )
+        .await;
+    assert_eq!(cached["excluded"], json!([0]));
+    assert_eq!(cached["cached"], true);
+    server.abort();
+}
+
+#[sqlx::test]
+async fn part_one_deferred_clip_partial_retry_and_quota(pool: PgPool) {
+    let (c, id, calls, server) = part_one_fixture(&pool, Coach::Partial, Value::Null).await;
+    let url = format!("{TOOLS}/{id}");
+    let update = format!("{url}/regenerate");
+    let d = wait_for(&c, &url, "ready").await;
+    assert_eq!(d["auto_stage"], "select");
+    assert_eq!(d["pronunciation"]["attempts"], 0);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    c.client
+        .call(
+            "POST",
+            &update,
+            &c.teacher,
+            json!({"version":1,"generation":0,"clip":[12000,192001]}),
+            422,
+        )
+        .await;
+    c.client
+        .call(
+            "POST",
+            &update,
+            &c.teacher,
+            json!({"version":1,"generation":0,"clip":[12000,192000]}),
+            200,
+        )
+        .await;
+    let d = wait_for(&c, &url, "ready").await;
+    assert_eq!(d["auto_stage"], "coaching", "{d}");
+    assert_eq!(d["pronunciation"]["attempts"], 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    c.client
+        .call(
+            "POST",
+            &update,
+            &c.teacher,
+            json!({"version":d["version"],"generation":1}),
+            200,
+        )
+        .await;
+    let d = wait_for(&c, &url, "ready").await;
+    assert_eq!(d["auto_stage"], "complete", "{d}");
+    assert_eq!(d["pronunciation"]["attempts"], 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    assert_eq!(
+        sqlx::query_scalar::<_, i32>("SELECT used_seconds FROM pronunciation_budget")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        180
+    );
+    // A different clip would exceed the allowance. The previous result
+    // remains usable even when the budget cannot cover another second.
+    let select = |draft: &Value, clip: [i32; 2]| {
+        c.client.call(
+            "POST",
+            &update,
+            &c.teacher,
+            json!({"version":draft["version"], "generation":draft["generation"], "clip":clip}),
+            200,
+        )
+    };
+    select(&d, [0, 1000]).await;
+    let partial = wait_for(&c, &url, "ready").await;
+    assert_eq!(partial["auto_stage"], "azure");
+    assert_eq!(partial["auto_error"], 429);
+    assert_eq!(partial["pronunciation"]["attempts"], 1);
+    select(&partial, [12000, 192000]).await;
+    let restored = wait_for(&c, &url, "ready").await;
+    assert_eq!(restored["auto_stage"], "complete", "{restored}");
+    assert_eq!(restored["pronunciation"]["attempts"], 1);
+    server.abort();
+}
+
+#[sqlx::test]
+async fn part_one_retries_only_the_overall_after_invalid_suggestion(pool: PgPool) {
+    let (c, id, calls, server) = part_one_fixture(&pool, Coach::Success, json!([0, 180000])).await;
+    let url = format!("{TOOLS}/{id}");
+    let update = format!("{url}/regenerate");
+    let save = format!("/api/tools/drafts/transcriber/{id}");
+    let other = teacher(&c.client, &c.admin, "another@example.com").await;
+    let mut ready = wait_for(&c, &url, "ready").await;
+    for (actor, status) in [(&other, 404), (&c.student, 403)] {
+        c.client
+            .call(
+                "POST",
+                &update,
+                actor,
+                json!({"version":ready["version"],"generation":0}),
+                status,
+            )
+            .await;
+    }
+    for (comment, stage) in [
+        ("Reject score.", "overall"),
+        ("Use the word linen.", "protected"),
+    ] {
+        let mut d = c
+            .client
+            .call("GET", &save, &c.teacher, Value::Null, 200)
+            .await;
+        d["content"]["criteria"][1] = json!(comment);
+        let saved = c
+            .client
+            .call(
+                "PUT",
+                &save,
+                &c.teacher,
+                json!({"version":d["version"],"content":d["content"]}),
+                200,
+            )
+            .await;
+        c.client
+            .call(
+                "POST",
+                &update,
+                &c.teacher,
+                json!({"version":saved["version"],"generation":ready["generation"]}),
+                200,
+            )
+            .await;
+        ready = wait_for(&c, &url, "ready").await;
+        assert_eq!(ready["auto_stage"], stage, "{ready}");
+        assert_eq!(ready["pronunciation"]["attempts"], 1);
+        if stage == "overall" {
+            assert_eq!(ready["auto_error"], 502);
+        }
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    server.abort();
+}
+
+#[sqlx::test]
+async fn part_one_renews_before_dispatch_and_rejects_overlapping_retries(pool: PgPool) {
+    // Simulate arriving at the final stage with little time left on the lease.
+    sqlx::raw_sql(
+        "CREATE FUNCTION short_lease() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN NEW.auto_until=clock_timestamp()+interval '30 seconds'; RETURN NEW; END; $$;
+         CREATE TRIGGER shorten BEFORE UPDATE OF auto_stage ON speaking_reviews
+         FOR EACH ROW WHEN (NEW.auto_stage='overall') EXECUTE FUNCTION short_lease();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let (c, id, calls, server) = part_one_with_gate(
+        &pool,
+        Coach::Success,
+        json!([0, 180000]),
+        Some(CoachGate::Overall(barrier.clone())),
+    )
+    .await;
+    tokio::time::timeout(std::time::Duration::from_secs(10), barrier.wait())
+        .await
+        .unwrap();
+    let (version, generation, renewed): (i64, i64, bool) = sqlx::query_as(
+        "SELECT version,draft_generation,auto_until>clock_timestamp()+interval '9 minutes'
+         FROM speaking_reviews WHERE file_id=$1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(renewed);
+    let url = format!("{TOOLS}/{id}");
+    c.client
+        .call(
+            "POST",
+            &format!("{url}/regenerate"),
+            &c.teacher,
+            json!({"version":version,"generation":generation}),
+            409,
+        )
+        .await;
+    c.client
+        .call(
+            "POST",
+            &format!("{url}/overall"),
+            &c.teacher,
+            json!({"version":version}),
+            409,
+        )
+        .await;
+    barrier.wait().await;
+    assert_eq!(wait_for(&c, &url, "ready").await["auto_stage"], "complete");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    server.abort();
+
+    // Even with the review lock, a stale worker cannot renew a replacement's
+    // lease, switch stages, or resurrect an expired claim.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query(
+        "UPDATE speaking_reviews SET auto_stage='coaching',
+                 auto_until=clock_timestamp()+interval '1 minute' WHERE file_id=$1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for (g, stage) in [(generation - 1, "coaching"), (generation, "azure")] {
+        assert_eq!(
+            crate::transcriber::part_one::renew(&mut tx, id, g, stage).await,
+            Err(StatusCode::CONFLICT)
+        );
+    }
+    sqlx::query("UPDATE speaking_reviews SET auto_until=clock_timestamp() WHERE file_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::transcriber::part_one::renew(&mut tx, id, generation, "coaching").await,
+        Err(StatusCode::CONFLICT)
+    );
+}
+
+#[sqlx::test]
+async fn part_one_reuses_both_suggestions_after_interrupted_checkpoints(pool: PgPool) {
+    let (c, id, calls, server) = part_one_fixture(&pool, Coach::Success, json!([0, 180000])).await;
+    let url = format!("{TOOLS}/{id}");
+    let save = format!("/api/tools/drafts/transcriber/{id}");
+    let mut ready = wait_for(&c, &url, "ready").await;
+    let mut draft = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    draft["content"]["answers"][0]["transcript"] = json!("Yes, I like fashion.");
+    let saved = c
+        .client
+        .call(
+            "PUT",
+            &save,
+            &c.teacher,
+            json!({"version":draft["version"],"content":draft["content"]}),
+            200,
+        )
+        .await;
+    ready["version"] = saved["version"].clone();
+    // Only two suggestions remain today. The last retry must still succeed
+    // with a fully used daily allowance.
+    sqlx::query("UPDATE speaking_reviews SET overall_requests=8 WHERE file_id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Drop the first application of each saved response. Sequences survive a
+    // rolled-back checkpoint, so the next attempt can apply the same result.
+    sqlx::raw_sql(
+        "CREATE SEQUENCE applications;
+         CREATE FUNCTION interrupt_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN IF nextval('applications') IN (1,3) THEN RETURN NULL; END IF; RETURN NEW; END; $$;
+         CREATE TRIGGER interrupt BEFORE UPDATE OF auto_suggestion ON speaking_reviews
+         FOR EACH ROW WHEN (OLD.auto_suggestion IS NOT NULL AND NEW.auto_suggestion IS NULL)
+         EXECUTE FUNCTION interrupt_checkpoint();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (stage, requests) in [("transcripts", 2), ("overall", 3), ("complete", 3)] {
+        c.client
+            .call(
+                "POST",
+                &format!("{url}/regenerate"),
+                &c.teacher,
+                json!({"version":ready["version"],"generation":ready["generation"]}),
+                200,
+            )
+            .await;
+        ready = wait_for(&c, &url, "ready").await;
+        assert_eq!(ready["auto_stage"], stage, "{ready}");
+        let (count, pending): (i32, Option<String>) = sqlx::query_as(
+            "SELECT overall_requests,auto_suggestion->>'stage'
+             FROM speaking_reviews WHERE file_id=$1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(count, 7 + requests);
+        assert_eq!(pending.as_deref(), (stage != "complete").then_some(stage));
+        assert_eq!(calls.load(Ordering::SeqCst), requests as usize + 1);
+    }
+    let d = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(d["content"]["answers"][0]["note"], "Explain what you like.");
+    assert_eq!(
+        d["content"]["feedback"],
+        "Link your ideas and practise the last sound in jeans."
+    );
+    server.abort();
 }

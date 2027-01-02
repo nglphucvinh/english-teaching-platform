@@ -318,6 +318,8 @@ impl Provider {
 #[serde(deny_unknown_fields)]
 pub(super) struct Check {
     #[serde(default)]
+    cached_only: bool,
+    #[serde(default)]
     background: bool,
     #[serde(default)]
     retry_feedback: bool,
@@ -521,6 +523,7 @@ impl Evidence {
 }
 
 struct Review<'a> {
+    automatic: Option<i64>,
     course: Option<i64>,
     id: i64,
     user: &'a AuthenticatedUser,
@@ -586,6 +589,7 @@ pub(super) async fn status(
 ) -> Result<Json<Value>, StatusCode> {
     require_role(&user, "teacher")?;
     let review = Review {
+        automatic: None,
         course,
         id,
         user: &user,
@@ -629,6 +633,51 @@ pub(super) async fn assess(
     Path(ItemPath { course, id }): Path<ItemPath>,
     Json(input): Json<Check>,
 ) -> Result<(StatusCode, Json<Value>), StatusCode> {
+    assess_clip(user, state, course, id, input, None).await
+}
+
+// The pipeline owns the single preview notification. Reuse the synchronous
+// check inside its detached worker, then request coaching only from the cache.
+pub(super) async fn part_one(
+    user: &AuthenticatedUser,
+    state: &AppState,
+    id: i64,
+    generation: i64,
+    [start_ms, end_ms]: [i32; 2],
+    attempts: i32,
+    coaching: bool,
+) -> Result<Value, StatusCode> {
+    let input = Check {
+        start_ms,
+        end_ms,
+        attempts,
+        background: false,
+        cached_only: coaching,
+        retry_feedback: coaching,
+        defer_feedback: !coaching,
+        selection: None,
+        refresh_revision: None,
+    };
+    let (_, Json(result)) = assess_clip(
+        user.clone(),
+        state.clone(),
+        None,
+        id,
+        input,
+        Some(generation),
+    )
+    .await?;
+    Ok(result)
+}
+
+async fn assess_clip(
+    user: AuthenticatedUser,
+    state: AppState,
+    course: Option<i64>,
+    id: i64,
+    input: Check,
+    automatic: Option<i64>,
+) -> Result<(StatusCode, Json<Value>), StatusCode> {
     require_role(&user, "teacher")?;
     if input.attempts < 0
         || input.start_ms < 0
@@ -639,12 +688,33 @@ pub(super) async fn assess(
         return Err(INVALID);
     }
     let review = Review {
+        automatic,
         course,
         id,
         user: &user,
     };
     let mut tx = access(&state.database, &user, course, true, false).await?;
     let clip = review.authorized(&mut tx, Some(input.attempts)).await?;
+    if course.is_none() {
+        let (managed, active): (bool, Option<i64>) = sqlx::query_as(
+            "SELECT auto_plan IS NOT NULL AND ai_status<>'cancelled', CASE WHEN auto_until>now() THEN draft_generation END
+             FROM speaking_reviews WHERE file_id=$1",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        if active != automatic
+            || (managed
+                && automatic.is_none()
+                && (!input.cached_only
+                    || input.selection.is_some()
+                    || input.retry_feedback
+                    || input.refresh_revision.is_some()))
+        {
+            return Err(CONFLICT);
+        }
+    }
     if clip.sync_active || active_job(&mut tx, id).await?.is_some() {
         return Err(CONFLICT);
     }
@@ -725,7 +795,7 @@ pub(super) async fn assess(
                 .respond(&state, &input, result, true, generate)
                 .await?,
         ));
-    } else if input.retry_feedback || input.selection.is_some() {
+    } else if input.cached_only || input.retry_feedback || input.selection.is_some() {
         // A feedback change must never send audio, even on a cache miss.
         return Err(CONFLICT);
     }
@@ -758,6 +828,7 @@ pub(super) async fn assess(
         // after acceptance cannot cancel the work or its database writes.
         tokio::spawn(async move {
             let review = Review {
+                automatic: None,
                 course,
                 id,
                 user: &user,
@@ -866,6 +937,9 @@ impl Review<'_> {
         }
         if active_job(&mut tx, id).await? != job {
             return Err(CONFLICT);
+        }
+        if let Some(generation) = self.automatic {
+            transcriber::part_one::renew(&mut tx, id, generation, "azure").await?;
         }
         let lease = reserve(
             &mut tx,

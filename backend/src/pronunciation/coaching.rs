@@ -197,6 +197,9 @@ impl Review<'_> {
         let Ok(_slot) = provider.slots.try_acquire() else {
             return Ok(Some(Failure::Busy.report(&reference, 0, started, false)));
         };
+        if let Some(generation) = self.automatic {
+            transcriber::part_one::renew(&mut tx, self.id, generation, "coaching").await?;
+        }
         // The lease covers both 30s calls and at most 5s of backoff. Match the
         // claim as well as the revision so an expired worker cannot write later.
         let claim: Option<String> = sqlx::query_scalar(
@@ -247,6 +250,10 @@ impl Review<'_> {
                         access(&state.database, self.user, self.course, true, false).await?;
                     if !self.authorized(&mut tx, None).await?.groq {
                         return Err(CONFLICT);
+                    }
+                    if let Some(generation) = self.automatic {
+                        transcriber::part_one::renew(&mut tx, self.id, generation, "coaching")
+                            .await?;
                     }
                     let current: bool = sqlx::query_scalar(
                         "SELECT EXISTS(SELECT 1 FROM pronunciation_results
