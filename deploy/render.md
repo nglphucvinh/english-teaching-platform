@@ -193,7 +193,7 @@ For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verif
 
 ### Verify pronunciation word review
 
-For Steps 23B.1d.8a and 8b, confirm the API applied [0043](../backend/migrations/0043_whisper_words.sql). No new secret, service or backfill is required. Use synthetic speech in both Tools and a course. Start a fresh Groq preview and check an interval with a nonzero start. Confirm that word timings were saved using only a presence check, without printing words or the recording. Compare the interval with an older text-only review.
+For Steps 23B.1d.8a and 8b, confirm the API applied [0043](../backend/migrations/0043_whisper_words.sql). No new secret, service or backfill is required. Migration 0043 includes a database trigger so older API replicas can still release feedback and withdraw consent during a rolling deployment. Both operations clear stored word timings before the privacy constraint runs. Use synthetic speech in both Tools and a course. Start a fresh Groq preview and check an interval with a nonzero start. Confirm that word timings were saved using only a presence check, without printing words or the recording. Compare the interval with an older text-only review.
 
 When [**Wording differs**](../docs/azure-pronunciation.md#compare-azure-and-whisper) appears, expand a row on desktop and phone, replay it, exclude one occurrence and switch to **All**. Confirm that the same occurrence has **Restore**. If the providers agree or timings are uncertain, expect the plain list. Do not spend quota trying to force a disagreement. The local classroom test uses a deterministic mismatch.
 

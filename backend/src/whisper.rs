@@ -53,7 +53,7 @@ fn normalized(word: &str) -> Option<String> {
         && token
             .chars()
             .all(|c| c.is_alphabetic() || matches!(c, '\'' | '’' | '-')))
-    .then(|| token.replace(['\'', '’', '-'], "").to_lowercase())
+    .then(|| token.replace('’', "'").to_lowercase())
 }
 
 // Require a single dominant overlap in both directions. Never guess from the
@@ -99,6 +99,24 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&words).unwrap()[1],
             json!({"word":"some","start_ms":25020,"end_ms":25380})
+        );
+    }
+
+    #[test]
+    fn comparisons_preserve_contractions_and_hyphens() {
+        let words = timings(&json!([
+            {"start": 0.1, "end": 0.5, "word": "We’re,"},
+            {"start": 0.5, "end": 1.0, "word": "re-sign"}
+        ]))
+        .unwrap();
+        assert_eq!(difference(&words, 100, 500, "we're"), None);
+        assert_eq!(
+            difference(&words, 100, 500, "were").as_deref(),
+            Some("We’re,")
+        );
+        assert_eq!(
+            difference(&words, 500, 1000, "resign").as_deref(),
+            Some("re-sign")
         );
     }
 

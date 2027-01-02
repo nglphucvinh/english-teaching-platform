@@ -915,6 +915,44 @@ async fn groq_reuses_private_whisper_text_and_checks_provider_consent(pool: PgPo
     server.abort();
 }
 
+#[sqlx::test]
+async fn older_replicas_can_release_or_revoke_a_timed_review(pool: PgPool) {
+    let (provider, server) = mock_coach(Arc::new(AtomicUsize::new(0)), Coach::Success).await;
+    let c = class_with_client(&pool, Client::with_transcriber(&pool, Some(provider))).await;
+    let (path, _, _) = c.make_with_provider(true, "request", "Groq").await;
+    c.client
+        .call(
+            "PUT",
+            &format!("{path}/consent"),
+            &c.student,
+            json!({"version":0,"allow":true,"feedback":true,"speech_provider":"Groq"}),
+            200,
+        )
+        .await;
+    wait_for(&c, &path, "ready").await;
+    server.abort();
+
+    // Both updates deliberately omit the new column. Roll back the release so
+    // the withdrawal exercises the same review with its timing track intact.
+    let mut tx = pool.begin().await.unwrap();
+    let cleared: bool = sqlx::query_scalar(
+        "UPDATE speaking_reviews SET released='{}',release_request='{}',content=NULL,
+         draft_transcript=NULL WHERE whisper_words IS NOT NULL
+         RETURNING whisper_words IS NULL AND released IS NOT NULL",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(cleared);
+    tx.rollback().await.unwrap();
+    let revoked: bool = sqlx::query_scalar(
+        "UPDATE speaking_reviews SET allow_transcription=false,consent_version=consent_version+1
+         WHERE whisper_words IS NOT NULL
+         RETURNING whisper_words IS NULL AND NOT allow_transcription AND draft_transcript IS NOT NULL",
+    ).fetch_one(&pool).await.unwrap();
+    assert!(revoked);
+}
+
 async fn pronunciation_class(pool: &PgPool, budget: i32) -> (Class, Arc<tokio::sync::Notify>) {
     let gate = Arc::new(tokio::sync::Notify::new());
     let client = Client::with_pronunciation(
