@@ -416,7 +416,7 @@ For older [Step 23A reviews](deploy/render.md#staging-results-for-pr-51), permis
 
 ### Transcriber API and deployment
 
-[Teacher Tools is live on Render staging](deploy/render.md#staging-results-for-pr-86) and requires [migration 0036](backend/migrations/0036_teacher_tools.sql). Private folders require [migration 0042](backend/migrations/0042_private_speaking_folders.sql). Deploy the API before the matching frontend. [Staging Neon verification through 0042](deploy/render.md#staging-results-for-pr-100) confirmed all 41 migration checksums and the folder schema. The [signed-in folder walkthrough](deploy/render.md#verify-private-review-folders) remains open.
+[Teacher Tools is live on Render staging](deploy/render.md#staging-results-for-pr-86) and requires [migration 0036](backend/migrations/0036_teacher_tools.sql). Private folders require [migration 0042](backend/migrations/0042_private_speaking_folders.sql). Deploy the API before the matching frontend. [PR #103 deployed guided pronunciation review on Render staging](deploy/render.md#staging-results-for-pr-103). Neon verification through [migration 0043](backend/migrations/0043_whisper_words.sql) confirmed all 42 migration checksums, the word timing constraint and the cleanup trigger. The signed-in [word review](deploy/render.md#verify-pronunciation-word-review) and [folder](deploy/render.md#verify-private-review-folders) walkthroughs remain open.
 
 The private endpoints under `/api/tools` reuse the transcriber, audio uploads and draft editor. Each teacher has a separate allowance of 200 files and 2 GiB, including pending uploads and recordings awaiting cleanup. Course storage quotas are unchanged.
 

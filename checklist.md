@@ -2,9 +2,9 @@
 
 **Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. [Steps 23B.1d.5a and 23B.1d.5b are deployed and migration 0041 is verified](deploy/render.md#staging-results-for-pr-96). [Steps 23B.1d.6a–6d are deployed in PR #98](deploy/render.md#staging-results-for-pr-98). Test [transcript updates](deploy/render.md#verify-transcript-updates), [feedback style](deploy/render.md#verify-feedback-style), [overall feedback](deploy/render.md#verify-overall-feedback), [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
-**[Private review folders](docs/speaking-transcriber.md#organize-private-reviews)** · [Steps 23B.1d.7a–7d are deployed on Render staging in PR #100](deploy/render.md#staging-results-for-pr-100). Neon is verified through 0042. The [signed-in folder walkthrough](deploy/render.md#verify-private-review-folders) remains open.
+**[Private review folders](docs/speaking-transcriber.md#organize-private-reviews)** · [Steps 23B.1d.7a–7d are deployed on Render staging in PR #100](deploy/render.md#staging-results-for-pr-100). The [signed-in folder walkthrough](deploy/render.md#verify-private-review-folders) remains open.
 
-**[Guided pronunciation review](docs/azure-pronunciation.md#compare-azure-and-whisper)** · Steps 23B.1d.8a and 8b are pending merge and staging verification. Staging remains on 0042.
+**[Guided pronunciation review](docs/azure-pronunciation.md#compare-azure-and-whisper)** · [PR #103 is deployed on Render staging and migration 0043 is verified](deploy/render.md#staging-results-for-pr-103). The [signed-in walkthrough](deploy/render.md#verify-pronunciation-word-review) remains open.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -464,11 +464,11 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 
 #### Steps 23B.1d.8a and 8b — Guided pronunciation review
 
-Local workspace and browser checks passed with simulated providers. Keep the delivery items open until merge.
-
-- [ ] **23B.1d.8a** Merge private [Whisper word timing](backend/migrations/0043_whisper_words.sql) and conservative alignment with Azure occurrences. Keep legacy reviews and homework usable without timings.
-- [ ] **23B.1d.8b** Merge [Wording differs and All](docs/azure-pronunciation.md#compare-azure-and-whisper) in Tools and courses. Preserve all-page totals, stable occurrence choices and teacher edits.
-- [ ] Verify migration 0043 on staging Neon and run the [signed-in walkthrough](deploy/render.md#verify-pronunciation-word-review) with synthetic speech. Check saved assessments, missing timing data, mobile replay and release privacy.
+- [x] **23B.1d.8a** Capture private [Whisper word timing](backend/migrations/0043_whisper_words.sql) and conservative alignment with Azure occurrences. Keep legacy reviews and homework usable without timings.
+- [x] **23B.1d.8b** Show [Wording differs and All](docs/azure-pronunciation.md#compare-azure-and-whisper) in Tools and courses. Preserve all-page totals, stable occurrence choices and teacher edits.
+- [x] Merge [PR #103](https://github.com/nglphucvinh/english-teaching-platform/pull/103) at `03d124d` and deploy to Render staging. [Confirm main CI, health, anonymous access checks and the frontend bundle](deploy/render.md#staging-results-for-pr-103).
+- [x] Verify [migration 0043](backend/migrations/0043_whisper_words.sql) on staging Neon. [All 42 versions and checksums matched](deploy/render.md#staging-results-for-pr-103) on 2 January 2027. Confirmed the nullable column, validated privacy constraint and enabled cleanup trigger.
+- [ ] Run the [signed-in walkthrough](deploy/render.md#verify-pronunciation-word-review) with synthetic speech. Check saved assessments, missing timing data, mobile replay and release privacy.
 
 **Follow-up phases**
 
