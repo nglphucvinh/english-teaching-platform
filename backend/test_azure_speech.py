@@ -125,6 +125,9 @@ class SpeechTests(unittest.TestCase):
         ]}], 35000)
         self.assertEqual(result["attention"], 1)
         cue = result["cues"][0]
+        self.assertEqual(cue["start_ms"], 31000)
+        self.assertTrue(cue["flagged"])
+        self.assertEqual(cue["accuracy"], 85)
         self.assertEqual(cue["sound"], {"symbol": "w", "accuracy": 44})
         self.assertEqual(cue["sounds"], [
             {"symbol": "w", "accuracy": 44, "top": ["w"]},

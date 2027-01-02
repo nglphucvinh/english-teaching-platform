@@ -350,6 +350,22 @@ struct Assessment {
     feedback_rejections: validation::Rejections,
 }
 
+type SoundLists = sqlx::types::Json<Vec<Vec<SoundDetail>>>;
+
+#[derive(FromRow)]
+struct SavedAssessment {
+    #[sqlx(flatten)]
+    result: Assessment,
+    sound_details: Option<SoundLists>,
+}
+
+impl SavedAssessment {
+    fn into_result(mut self) -> Assessment {
+        self.result.evidence.attach_sounds(self.sound_details);
+        self.result
+    }
+}
+
 #[derive(FromRow)]
 struct Clip {
     sync_active: bool,
@@ -419,6 +435,29 @@ struct Evidence {
 }
 
 impl Evidence {
+    // Older replicas reject unknown cue fields. Move the lists out before
+    // serializing evidence, and restore them only for the owning teacher.
+    fn take_sounds(&mut self) -> Option<SoundLists> {
+        self.cues.iter().any(|cue| !cue.sounds.is_empty()).then(|| {
+            sqlx::types::Json(
+                self.cues
+                    .iter_mut()
+                    .map(|cue| std::mem::take(&mut cue.sounds))
+                    .collect(),
+            )
+        })
+    }
+
+    fn attach_sounds(&mut self, lists: Option<SoundLists>) {
+        if let Some(sqlx::types::Json(lists)) = lists
+            && lists.len() == self.cues.len()
+        {
+            for (cue, sounds) in self.cues.iter_mut().zip(lists) {
+                cue.sounds = sounds;
+            }
+        }
+    }
+
     async fn compare_whisper(
         &mut self,
         tx: &mut sqlx::PgConnection,
@@ -553,18 +592,20 @@ pub(super) async fn status(
     };
     let mut tx = access(&state.database, &user, course, true, false).await?;
     let clip = review.authorized(&mut tx, None).await?;
-    let (mut data, evidence): (Value, Option<sqlx::types::Json<Evidence>>) = sqlx::query_as(
+    let (mut data, evidence, sounds) = sqlx::query_as::<_, (Value, Option<sqlx::types::Json<Evidence>>, Option<SoundLists>)>(
         "SELECT jsonb_build_object('state',j.state,'error_status',j.error_status,
            'result',CASE WHEN j.state='ready' THEN jsonb_build_object(
                'cached',false,'revision',p.revision,'excluded',p.excluded,
                'suggestion',p.suggestion,
                'fluency_suggestion',p.fluency_suggestion,'feedback_issue',j.feedback_issue) END),
-               CASE WHEN j.state='ready' THEN p.evidence END
+               CASE WHEN j.state='ready' THEN p.evidence END,
+               CASE WHEN j.state='ready' THEN p.sound_details END
          FROM pronunciation_job_status j LEFT JOIN pronunciation_results p USING(file_id,start_ms,end_ms)
          WHERE j.file_id=$1 AND j.id=$2 AND j.enrollment=$3"
     ).bind(id).bind(query.job).bind(clip.enrollment)
      .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(CONFLICT)?;
     if let Some(sqlx::types::Json(mut evidence)) = evidence {
+        evidence.attach_sounds(sounds);
         evidence.compare_whisper(&mut tx, id).await?;
         data["result"]["evidence"] = json!(evidence);
     }
@@ -607,8 +648,8 @@ pub(super) async fn assess(
     if clip.sync_active || active_job(&mut tx, id).await?.is_some() {
         return Err(CONFLICT);
     }
-    let saved: Option<Assessment> = sqlx::query_as(
-        "SELECT evidence,revision,excluded,suggestion,fluency_suggestion,feedback_rejections FROM pronunciation_results
+    let saved = sqlx::query_as::<_, SavedAssessment>(
+        "SELECT evidence,sound_details,revision,excluded,suggestion,fluency_suggestion,feedback_rejections FROM pronunciation_results
          WHERE file_id=$1 AND start_ms=$2 AND end_ms=$3",
     )
     .bind(id)
@@ -616,7 +657,8 @@ pub(super) async fn assess(
     .bind(input.end_ms)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(database_error)?;
+    .map_err(database_error)?
+    .map(SavedAssessment::into_result);
     if let Some(revision) = input.refresh_revision {
         // Only an explicit request can spend quota again on an older truncated clip.
         let old = saved.ok_or(CONFLICT)?;
@@ -901,19 +943,23 @@ impl Review<'_> {
         if active_job(&mut tx, id).await? != job {
             return Err(CONFLICT);
         }
+        let sounds = evidence.take_sounds();
         let revision: i32 = sqlx::query_scalar(
-            "INSERT INTO pronunciation_results(file_id,start_ms,end_ms,evidence) VALUES ($1,$2,$3,$4)
+            "INSERT INTO pronunciation_results(file_id,start_ms,end_ms,evidence,sound_details) VALUES ($1,$2,$3,$4,$5)
              ON CONFLICT (file_id,start_ms,end_ms) DO UPDATE SET evidence=excluded.evidence,
+                sound_details=excluded.sound_details,
                 revision=pronunciation_results.revision+1, excluded='{}',
                 suggestion=NULL,fluency_suggestion=NULL,generating_until=NULL,feedback_rejections='{}'
-             WHERE pronunciation_results.revision=$5 RETURNING revision",
+             WHERE pronunciation_results.revision=$6 RETURNING revision",
         )
         .bind(id)
         .bind(input.start_ms)
         .bind(input.end_ms)
         .bind(sqlx::types::Json(&evidence))
+        .bind(&sounds)
         .bind(input.refresh_revision)
         .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(CONFLICT)?;
+        evidence.attach_sounds(sounds);
         if let Some(job) = job {
             // Publish the evidence and its job marker atomically. An older
             // result for the same interval cannot mask an interrupted recheck.
@@ -948,7 +994,7 @@ mod tests {
     fn optional_sound_details_fail_closed_without_losing_review_words() {
         let input =
             serde_json::from_value(json!({"start_ms":500,"end_ms":2000,"attempts":0})).unwrap();
-        let valid = json!({"symbol":"i","accuracy":100,"top":["ɪ","i"]});
+        let valid = json!({"symbol":"i","accuracy":100.0,"top":["ɪ","i"]});
         for sounds in [
             json!([valid]),
             json!([{"symbol":"k","accuracy":101,"top":[]}]),
@@ -965,7 +1011,11 @@ mod tests {
             evidence.validate(&input).unwrap();
             let cue = &evidence.cues[0];
             assert_eq!(cue.start_ms, 600);
-            assert_eq!(cue.sounds.len(), usize::from(sounds == json!([valid])));
+            if sounds == json!([valid]) {
+                assert_eq!(json!(cue.sounds), sounds);
+            } else {
+                assert!(cue.sounds.is_empty());
+            }
         }
     }
 

@@ -193,7 +193,19 @@ For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verif
 
 ### Verify pronunciation sound details
 
-Step 23B.1d.8c adds an optional field to private assessment JSON. No migration, backfill, credential or budget change is needed. The offline Speech runtime check verifies IPA and five candidate sounds. Deploy the API before the frontend and let old replicas drain before testing. Older API versions reject unknown cue fields. If the frontend needs a rollback, keep an API that understands `sounds` so new saved assessments remain readable.
+Deploy the API with [migration 0044](../backend/migrations/0044_pronunciation_sound_details.sql) before the frontend. It adds a nullable `pronunciation_results.sound_details` JSONB column. Existing API replicas can still read the original evidence during rollout. Older assessments have no detailed list and need no backfill. Keep 0044 in the migration history if reverting application changes. No credentials or budget changes are needed. The offline Speech runtime check verifies IPA and five candidate sounds.
+
+Verify migration 44 succeeded on staging Neon. Check for the nullable JSONB column and validated constraint without reading private results.
+
+```sql
+SELECT version, success FROM _sqlx_migrations WHERE version = 44;
+SELECT data_type, is_nullable FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name = 'pronunciation_results'
+  AND column_name = 'sound_details';
+SELECT convalidated FROM pg_constraint
+WHERE conrelid = 'public.pronunciation_results'::regclass
+  AND conname = 'sound_details_match_cues';
+```
 
 1. Follow the [word review walkthrough](#verify-pronunciation-word-review) with synthetic speech in Tools and a course. On a new interval with replay words, confirm [**Sound details**](../docs/azure-pronunciation.md#inspect-sound-details) starts closed when available. Check keyboard navigation, phone wrapping and phrase replay.
 2. Check that the wording comparison stays first and that selecting a sound leaves the included count, draft and band controls unchanged. Use the local browser tests for deterministic ties and mismatches.

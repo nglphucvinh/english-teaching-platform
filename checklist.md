@@ -6,7 +6,7 @@
 
 **[Guided pronunciation review](docs/azure-pronunciation.md#compare-azure-and-whisper)** · [PR #103 is deployed on Render staging and migration 0043 is verified](deploy/render.md#staging-results-for-pr-103). The [signed-in walkthrough](deploy/render.md#verify-pronunciation-word-review) remains open.
 
-**[Step 23B.1d.8c · Sound details](docs/azure-pronunciation.md#inspect-sound-details)** · Implemented locally. Merge, deploy and [check new and saved assessments](deploy/render.md#verify-pronunciation-sound-details) in Tools and a course. No new migration.
+**[Step 23B.1d.8c · Sound details](docs/azure-pronunciation.md#inspect-sound-details)** · Implemented locally. Merge, deploy and [check new and saved assessments](deploy/render.md#verify-pronunciation-sound-details) in Tools and a course. Verify [migration 0044](backend/migrations/0044_pronunciation_sound_details.sql) on staging Neon.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -477,7 +477,8 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 The [live SDK probe](docs/azure-pronunciation.md#live-sound-validation) returned five matches for all 326 sounds in three synthetic clips. Classroom validation remains open.
 
 - [ ] Merge the [worker](backend/src/azure_speech.py) and [teacher controls](frontend/src/pronunciation/sounds.rs). Keep contextual playback, tied ranks, missing data and legacy results usable. Preserve word choices, teacher edits and the single-sound coaching field.
-- [ ] Deploy the API and frontend to staging. [Check both review paths](deploy/render.md#verify-pronunciation-sound-details) on desktop and a phone, including wording differences, saved clips, quota reuse and student privacy.
+- [ ] Verify [migration 0044](backend/migrations/0044_pronunciation_sound_details.sql) on staging Neon after the API deploy. Check the nullable JSONB column and validated constraint that preserves cue alignment.
+- [ ] Deploy the frontend to staging. [Check both review paths](deploy/render.md#verify-pronunciation-sound-details) on desktop and a phone, including wording differences, saved clips, quota reuse and student privacy.
 
 **Follow-up phases**
 
