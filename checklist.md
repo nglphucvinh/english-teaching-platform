@@ -2,7 +2,7 @@
 
 **Steps 18 and 23 in progress** · [Reading and Writing practice](deploy/render.md#staging-results-for-pr-50), the [Speaking Transcriber](README.md#speaking-transcriber) and [Teacher Tools with background checks and notifications](deploy/render.md#staging-results-for-prs-88-to-92) are on Render staging. [Steps 23B.1d.5a and 23B.1d.5b are deployed and migration 0041 is verified](deploy/render.md#staging-results-for-pr-96). [Steps 23B.1d.6a–6d are deployed in PR #98](deploy/render.md#staging-results-for-pr-98). Test [transcript updates](deploy/render.md#verify-transcript-updates), [feedback style](deploy/render.md#verify-feedback-style), [overall feedback](deploy/render.md#verify-overall-feedback), [pronunciation word review](deploy/render.md#verify-pronunciation-word-review) and Praat fallback, then [test speaking notifications](deploy/render.md#verify-speaking-notifications-on-staging) before Step 23B.1e tutor validation and Listening. Production remains disabled.
 
-**[Private review folders](docs/speaking-transcriber.md#organize-private-reviews)** · Steps 23B.1d.7a–7d are implemented locally. [Deploy and verify migration 0042](deploy/render.md#verify-private-review-folders) before enabling the new frontend on staging.
+**[Private review folders](docs/speaking-transcriber.md#organize-private-reviews)** · [Steps 23B.1d.7a–7d are deployed on Render staging in PR #100](deploy/render.md#staging-results-for-pr-100). Neon is verified through 0042. The [signed-in folder walkthrough](deploy/render.md#verify-private-review-folders) remains open.
 
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
@@ -455,7 +455,10 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] **23B.1d.7c** Confirm full folder counts and default to keeping reviews. Recheck changes and processing before permanent deletion. Revoke audio access and queue cleanup.
 - [x] **23B.1d.7d** Search titles and folders, filter parts, sort by date or title and keep the selected view. Offer a folder picker and inline creation during upload.
 - [x] Run private folder integration tests and Chrome walkthroughs with synthetic recordings and simulated providers, including keyboard cancellation, Undo and the narrow layout.
-- [ ] Deploy the API first, verify [migration 0042](backend/migrations/0042_private_speaking_folders.sql) on Neon, then deploy the web build. Complete the [staging walkthrough](deploy/render.md#verify-private-review-folders) on desktop and a phone with synthetic reviews.
+- [x] Resolve all three Sourcery findings. Require current placement versions for private deletion, protect synchronous pronunciation checks and accept unchanged placements in mixed moves.
+- [x] Merge [PR #100](https://github.com/nglphucvinh/english-teaching-platform/pull/100) at `493b876` and deploy to Render staging. [Confirm main CI, both health endpoints, anonymous access checks and the frontend bundle](deploy/render.md#staging-results-for-pr-100).
+- [x] Verify [migration 0042](backend/migrations/0042_private_speaking_folders.sql) on staging Neon. [All 41 versions and checksums matched](deploy/render.md#staging-results-for-pr-100) on 2 January 2027. Confirmed the review columns, ownership constraints, indexes and folder status view.
+- [ ] Complete the [signed-in folder walkthrough](deploy/render.md#verify-private-review-folders) on desktop and a physical phone with synthetic reviews. Verify teacher isolation, deletion safeguards and R2 cleanup.
 
 **Follow-up phases**
 

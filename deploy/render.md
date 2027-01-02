@@ -124,11 +124,15 @@ Deploy the API with [migration 0039](../backend/migrations/0039_private_preview_
 
 ### Verify private review folders
 
-Steps 23B.1d.7a–7d require [migration 0042](../backend/migrations/0042_private_speaking_folders.sql). Deploy the API first. Confirm the intended commit and healthy database, then check the following on the staging Neon branch before deploying the matching web build. Expect a successful migration and both relations. No new provider keys or worker settings are needed.
+**[Steps 23B.1d.7a–7d are deployed on Render staging and migration 0042 is verified](#staging-results-for-pr-100).** To repeat the schema check on staging Neon, expect one successful [0042](../backend/migrations/0042_private_speaking_folders.sql) record, both relations and all three review columns. For future rollouts, deploy the API before the matching web build. No new provider keys or worker settings are needed.
 
 ```sql
 SELECT version, success FROM _sqlx_migrations WHERE version = 42;
 SELECT to_regclass('public.speaking_review_folders'), to_regclass('public.speaking_folder_status');
+SELECT column_name, data_type, is_nullable, column_default
+FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name = 'speaking_reviews'
+  AND column_name IN ('folder_id', 'folder_version', 'az_sync_until');
 ```
 
 1. Use test accounts and disposable synthetic recordings. Open [Private review history](../docs/speaking-transcriber.md#organize-private-reviews) in Tools. Check existing reviews appear in All reviews and Ungrouped. Create and rename a test folder. Check a second teacher, a learner and course Speaking cannot see it.
@@ -320,6 +324,22 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 
 With the current API migrations applied, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
 
+### Staging results for PR 100
+
+[PR #100](https://github.com/nglphucvinh/english-teaching-platform/pull/100) merged into `main` at [`493b876`](https://github.com/nglphucvinh/english-teaching-platform/commit/493b876ffcfd83f06f7831518a382d5b93718d61) on 1 January 2027. [Main CI passed](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/53157819578), including both Linux architectures. The owner confirmed the Render staging deployment of [private review folders](../docs/speaking-transcriber.md#organize-private-reviews) for Steps 23B.1d.7a–7d.
+
+Public checks on 2 January 2027 at 00:07 UTC confirmed the following.
+
+- **Health** — [Direct API health](https://etp-api-staging.onrender.com/api/health) and [health through the site](https://etp-web-staging.onrender.com/api/health) returned HTTP 200 with application and database status `ok`. Both hosts returned 204 for `/api/live` and 401 for anonymous `/api/auth/me`.
+- **Frontend** — The JavaScript entry point, clip helper and `english-platform-frontend-48d9c1a2eab9d834_bg.wasm` returned HTTP 200 and matched the SHA-384 hashes in the [staging page](https://etp-web-staging.onrender.com/). The WebAssembly bundle contained **Folder (optional)**, **Search titles or folders**, **Move selected**, **Create folder and move**, **Keep all reviews** and **Delete folder only**.
+
+**Neon verification** — The `production` branch of the `etp-staging` project recorded [migration 0042](../backend/migrations/0042_private_speaking_folders.sql) on 1 January 2027 at 15:24:08 UTC. On 2 January at 00:12:35 UTC, a read-only transaction confirmed 41 successful SQLx migrations and zero failures. Every version and SHA-384 checksum matched the [migration files at the merge commit](https://github.com/nglphucvinh/english-teaching-platform/tree/493b876ffcfd83f06f7831518a382d5b93718d61/backend/migrations).
+
+- **Ownership** — The `speaking_review_folders` table has validated name and teacher constraints. The composite foreign key on `(folder_id, teacher_id)` requires the review and folder to have the same owner. A validated check prevents course reviews from joining folders. Both the unique name index and the membership index were valid and ready.
+- **Review state** — `speaking_reviews.folder_id` and `az_sync_until` are nullable. `folder_version` is a non-null bigint with a zero default. The `speaking_folder_status` view includes synchronous checks in its busy flag and uses membership, revisions and pronunciation attempts to detect stale deletion confirmations.
+
+**Still open** — [Run the signed-in walkthrough](#verify-private-review-folders). Include a physical phone, teacher isolation, concurrent edits, processing safeguards and R2 cleanup using disposable recordings.
+
 ### Staging results for PR 98
 
 [PR #98](https://github.com/nglphucvinh/english-teaching-platform/pull/98) merged into `main` at [`2dbbbf3`](https://github.com/nglphucvinh/english-teaching-platform/commit/2dbbbf3b68ac45ac72c2568dc2ae358da8bbb692) on 1 January 2027. [Main CI passed](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/53148166328). The owner confirmed the deployed version. Render reported successful deployments of that commit for `etp-api-staging` and then `etp-web-staging`.
@@ -327,7 +347,7 @@ With the current API migrations applied, open **etp-api-staging → Environment*
 - **Startup** — After `bash deploy/render-speech.sh start`, the API logged `Speech runtime OK` at 13:59:27 UTC. This was an offline check of the speech runtime and FFmpeg.
 - **Health** — At 14:19 UTC, [direct API health](https://etp-api-staging.onrender.com/api/health) and [health through the site](https://etp-web-staging.onrender.com/api/health) returned HTTP 200 with application and database status `ok`. Both hosts returned 204 for `/api/live` and 401 for anonymous `/api/auth/me`.
 - **Frontend** — The JavaScript entry point, clip helper and `english-platform-frontend-6d01d4c4a42397ea_bg.wasm` returned HTTP 200 and matched the SHA-384 hashes in the [staging page](https://etp-web-staging.onrender.com/). The bundle included **Paste transcript**, **Undo transcript change**, **Preview feedback updates**, **Apply selected updates**, **Keep current IELTS comments** and **Review overall feedback next**.
-- **Database** — PR #98 uses the existing private draft JSON. It adds no SQL migration. [0041 remains the last verified Neon migration](#staging-results-for-pr-96).
+- **Database** — PR #98 uses the existing private draft JSON. It adds no SQL migration. [0041 was the latest verified Neon migration for this release](#staging-results-for-pr-96).
 - **Still open** — Run the [teacher walkthrough](#verify-transcript-updates) in Tools and a course. Verify live Groq quality, privacy, latency, cost and mobile usability before tutor validation.
 
 ### Staging results for PR 96
