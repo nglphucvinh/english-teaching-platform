@@ -11,6 +11,16 @@ pub(crate) struct Request {
     transcript_update: Option<Vec<Target>>,
 }
 
+impl Request {
+    pub(super) fn for_review(version: i64, transcript_update: Option<Vec<Target>>) -> Self {
+        Self {
+            version,
+            transcript_update,
+            rewrite_simple_english: None,
+        }
+    }
+}
+
 const DAILY_LIMIT: i32 = 10;
 
 const INSTRUCTIONS: &str =

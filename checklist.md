@@ -481,6 +481,15 @@ The [live SDK probe](docs/azure-pronunciation.md#live-sound-validation) returned
 - [x] Verify [migration 0044](backend/migrations/0044_pronunciation_sound_details.sql) on staging Neon. [All 43 versions and checksums matched](deploy/render.md#staging-results-for-pr-105) on 2 January 2027. Confirmed the nullable JSONB column without a default and the validated `sound_details_match_cues` constraint.
 - [ ] [Check both signed-in review paths](deploy/render.md#verify-pronunciation-sound-details) on desktop and a physical phone with synthetic speech. Verify wording differences, phrase replay, saved and older clips, quota reuse and student privacy.
 
+#### Steps 23B.1d.9a–9e — Automatic Part 1 review
+
+- [x] Limit [automatic review](docs/speaking-transcriber.md#automatic-part-1-review) to new Tools Part 1 Groq previews. Check the duration and offer immediate or deferred timestamps above three minutes.
+- [x] Continue in the API after save, show progress and publish one private preview outcome per run.
+- [x] Refine fluency and pronunciation, then write the overall goal from the saved criteria.
+- [x] Reopen with recording and saved evidence, save transcript and word changes and regenerate while preserving teacher edits.
+- [x] Exercise partial failure, duplicate submission, quota reuse and mobile-width review with local fixtures.
+- [ ] Deploy [migration 0045](backend/migrations/0045_part_one_review.sql) and API before the frontend. Check synthetic speech with live providers on staging, including a physical phone and recovery after leaving the page.
+
 **Follow-up phases**
 
 - [ ] **23B.1e** Validate with the tutor and record quality, time saved and costs before deciding on classroom use.

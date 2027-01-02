@@ -623,6 +623,10 @@ fn router(app_state: AppState) -> Router {
             get(pronunciation::status).post(pronunciation::assess),
         )
         .route(
+            "/api/tools/transcriber/{id}/regenerate",
+            post(transcriber::part_one::regenerate),
+        )
+        .route(
             "/api/tools/transcriber/{id}/overall",
             post(transcriber::suggest),
         )

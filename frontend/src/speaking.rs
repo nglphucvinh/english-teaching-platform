@@ -29,12 +29,13 @@ pub(super) fn Playback(
     course: Option<i64>,
     id: i64,
     attempt: i32,
+    #[prop(optional)] auto_load: bool,
     #[prop(optional)] node: NodeRef<leptos::html::Audio>,
 ) -> impl IntoView {
     let busy = RwSignal::new(false);
     let error = RwSignal::new("");
     let audio = RwSignal::new(None::<String>);
-    let load = move |_| {
+    let load = move || {
         if busy.get_untracked() {
             return;
         }
@@ -56,10 +57,13 @@ pub(super) fn Playback(
             }
         });
     };
+    if auto_load {
+        load();
+    }
     view! {
         <div class="audio-player" aria-live="polite">
             <Show when=move||audio.with(Option::is_none)>
-                <button type="button" class="secondary-button" disabled=move||busy.get() on:click=load>
+                <button type="button" class="secondary-button" disabled=move||busy.get() on:click=move|_|load()>
                     {move||if busy.get(){"Loading audio…"}else{"Load recording"}}
                 </button>
             </Show>
@@ -224,6 +228,7 @@ pub(super) fn AudioInput(
     recording: RwSignal<bool>,
     #[prop(optional)] consent: Option<RwSignal<bool>>,
     #[prop(optional)] upload_only: bool,
+    #[prop(optional)] preview_audio: NodeRef<leptos::html::Audio>,
 ) -> impl IntoView {
     let error = RwSignal::new("");
     let capture = Capture {
@@ -297,7 +302,7 @@ pub(super) fn AudioInput(
                     let url=Url::create_object_url_with_blob(&file);
                     view!{
                         <strong>{file.name()}</strong>
-                        {url.ok().map(|url|view!{<Player url=url label="Preview your speaking recording".to_owned() />})}
+                        {url.ok().map(|url|view!{<Player node=preview_audio url=url label="Preview your speaking recording".to_owned() />})}
                         <button type="button" class="link-button" on:click=move|_|capture.choose(None)>"Remove recording"</button>
                     }
                 } />

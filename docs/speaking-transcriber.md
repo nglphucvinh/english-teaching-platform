@@ -10,6 +10,20 @@ Choose **Tools → Speaking Assessment** to grade a recording without a course o
 
 Edits save automatically. Choose **View saved review** to read the transcript alongside your notes and scores. **Assess another recording** returns to the part picker. Reopen or delete a review from **Private review history** on that screen.
 
+## Automatic Part 1 review
+
+For a new **Tools → Speaking Assessment → Speaking Part 1** review, choose **Groq · Private preview**. This workflow starts only when you choose **Save private preview**. Saving can incur Groq and Azure charges.
+
+1. Upload a recording. For 1 second through 3 minutes inclusive, the entire recording is selected. If an examiner also speaks, choose **Select timestamps** and listen to a section containing only the learner.
+2. Above 3 minutes, choose **Select timestamps** in the dialog or **Choose after saving**. Select 1–180 seconds. If the duration is unknown, choose after saving. Groq transcribes the full recording either way. Azure waits for a selection and checks only that section.
+3. Choose **Save private preview**. Once the screen says **You can leave now**, the server can finish without your browser. Groq drafts the transcript and notes. Azure checks the selected speech. Groq updates pronunciation and the pace component of fluency, retains the transcript evidence for coherence and writes the overall goal from all four criterion comments. Reopen from **Private review history** or your private Inbox notification.
+4. Check each transcript against the recording. Replay uncertain words, then exclude or restore examples. These choices save with your draft. They affect coaching, leaving the original audio and assessment evidence intact.
+5. Choose **Regenerate feedback** after corrections. The review reuses the saved Azure result, updates affected comments and then refreshes the overall goal. It keeps wording you have edited. Use the individual controls to compare suggestions or undo a change. Check all feedback yourself and enter any practice bands manually.
+
+If a step fails, reopen the saved draft and retry the indicated step. Initial transcript-only comments are provisional until the audio check and overall update finish. A new clip or an unsuccessful audio check with no saved evidence can use Azure quota. Reopening, correcting text and retrying feedback from a saved clip do not send more audio. The existing daily Groq suggestion limit applies to transcript and overall updates. If the API restarts during processing after transcription, the partial draft becomes available within ten minutes.
+
+Existing reviews, manual and OpenAI reviews, Parts 2 and 3 and course reviews keep their [separate pronunciation controls](azure-pronunciation.md#teacher-workflow).
+
 ## Organize private reviews
 
 **Steps 23B.1d.7a–7d · [Deployed on Render staging in PR #100](../deploy/render.md#staging-results-for-pr-100)**
@@ -160,6 +174,7 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | 23B.1d.7d · Finding and filing | Search, filter, sort and file during upload. | Check the selected folder and mobile controls. |
 | [23B.1d.8a–8b · Guided review](azure-pronunciation.md#compare-azure-and-whisper) | Compare Azure and Whisper wording before listening for pronunciation. | Check occurrence choices across filters and pages. |
 | [23B.1d.8c · Sound details](azure-pronunciation.md#inspect-sound-details) | Inspect IPA accuracy and possible matches in context. | [Deployed in PR #105](../deploy/render.md#staging-results-for-pr-105). Check tied ranks, missing data and older clips. Keep the sound list private. |
+| [23B.1d.9a–9e · Automatic Part 1 review](#automatic-part-1-review) | Save once, then verify transcripts and pronunciation examples. | Tools only. Check long recordings, recovery and corrections on staging. |
 | [23B.1e · Tutor validation](../BRD.md#speaking-transcriber-sequence) | Compare suggestions with tutor judgments. | Evaluate false alarms, missed issues, cost and teacher time. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 

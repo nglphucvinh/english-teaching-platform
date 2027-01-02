@@ -150,6 +150,7 @@ fn parse_review(text: &Value, count: usize) -> Result<Review, StatusCode> {
         draft.pronunciation,
     ];
     let content = Review {
+        auto_words: None,
         answers: draft
             .answers
             .into_iter()
@@ -178,6 +179,7 @@ fn parse_review(text: &Value, count: usize) -> Result<Review, StatusCode> {
 
 #[derive(FromRow)]
 struct Input {
+    auto_plan: Option<DbJson<part_one::Plan>>,
     initial_simple_english: bool,
     draft_transcript: Option<String>,
     object_key: String,
@@ -200,7 +202,7 @@ impl Job {
     async fn input(self, state: &AppState, user: &AuthenticatedUser) -> Result<Input, StatusCode> {
         let mut tx = access(&state.database, user, self.course, true, false).await?;
         let source = sqlx::query_as(
-            "SELECT f.object_key,f.filename,f.size_bytes,r.draft_transcript,r.questions,r.part,r.initial_simple_english,COALESCE(e.version,0) AS enrollment_version
+            "SELECT r.auto_plan,f.object_key,f.filename,f.size_bytes,r.draft_transcript,r.questions,r.part,r.initial_simple_english,COALESCE(e.version,0) AS enrollment_version
              FROM speaking_reviews r JOIN assignment_files f ON r.file_id=f.id
              LEFT JOIN enrollments e ON e.course_id=r.course_id AND e.student_id=r.student_id
              LEFT JOIN app_users u ON u.id=r.student_id JOIN app_users t ON t.id=r.teacher_id
@@ -223,7 +225,7 @@ impl Job {
         Ok(source)
     }
 
-    async fn run(self, state: &AppState, user: &AuthenticatedUser) -> Result<(), StatusCode> {
+    async fn run(self, state: &AppState, user: &AuthenticatedUser) -> Result<bool, StatusCode> {
         let provider = state.transcriber.as_ref().ok_or_else(|| {
             tracing::warn!(code = "not_configured", "speaking preview unavailable");
             StatusCode::SERVICE_UNAVAILABLE
@@ -249,7 +251,7 @@ impl Job {
             check_access().await?;
             Ok::<_, StatusCode>(audio)
         };
-        let content = match provider.service {
+        let mut content = match provider.service {
             Service::Groq => {
                 let transcript = if let Some(text) = &source.draft_transcript {
                     text.clone()
@@ -317,9 +319,20 @@ impl Job {
             }
         };
         let mut tx = access(&state.database, user, self.course, true, false).await?;
+        let clip = source.auto_plan.as_ref().and_then(|plan| plan.clip);
+        let baseline = source.auto_plan.as_ref().map(|_| {
+            content.ensure_tracking(1);
+            content.refinement = Some(Refinement::from_preview(&content.criteria));
+            content.overall = Some(ielts_feedback::refinement::Overall::new(&content.criteria));
+            DbJson(content.comments())
+        });
         // Never replace a teacher edit or a released review with a late result.
         let saved = sqlx::query(
-            "UPDATE speaking_reviews r SET ai_status='ready',draft_started_at=NULL,preview_finished_at=clock_timestamp(),
+            "UPDATE speaking_reviews r SET ai_status='ready',draft_started_at=NULL,
+                auto_generated=$7,auto_clip=$8,
+                auto_stage=CASE WHEN $8::int[] IS NOT NULL THEN 'azure' WHEN auto_plan IS NOT NULL THEN 'select' END,
+                auto_until=CASE WHEN $8 IS NOT NULL THEN clock_timestamp()+interval '10 minutes' END,
+                preview_finished_at=CASE WHEN $8 IS NULL THEN clock_timestamp() END,
                 content=$4,version=version+1,saved_at=clock_timestamp()
              WHERE r.file_id=$1 AND r.course_id IS NOT DISTINCT FROM $2 AND r.draft_generation=$3
                AND r.ai_status='working' AND r.released IS NULL AND r.content IS NULL
@@ -335,13 +348,16 @@ impl Job {
         .bind(DbJson(content))
         .bind(source.enrollment_version)
         .bind(user.id)
+        .bind(baseline)
+        .bind(clip.map(Vec::from))
         .execute(&mut *tx)
         .await
         .map_err(database_error)?;
         if saved.rows_affected() != 1 {
             return Err(StatusCode::CONFLICT);
         }
-        tx.commit().await.map_err(database_error)
+        tx.commit().await.map_err(database_error)?;
+        Ok(clip.is_some())
     }
 
     pub(super) fn start(self, state: AppState, user: AuthenticatedUser) {
@@ -351,7 +367,9 @@ impl Job {
             if result.is_err() {
                 tracing::error!(code = "timeout", "speaking preview job timed out");
             }
-            if !matches!(result, Ok(Ok(()))) {
+            if matches!(result, Ok(Ok(true))) {
+                part_one::run(self, state, user).await;
+            } else if !matches!(result, Ok(Ok(false))) {
                 // No provider messages, audio, transcript or questions in logs or HTTP errors.
                 if sqlx::query(
                     "UPDATE speaking_reviews SET ai_status='failed',draft_started_at=NULL,preview_finished_at=clock_timestamp()

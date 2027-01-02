@@ -386,3 +386,36 @@ button.tool-option:hover:enabled { border-color:var(--action); box-shadow:0 5px 
     .folder-browser .voice-row .course-actions { gap:3px; flex-wrap:wrap; }
     .folder-browser .voice-row .secondary-button { padding-inline:9px; }
 }
+
+.part-one-choice {
+    display:grid; gap:8px; padding-bottom:12px; min-width:0;
+    border-bottom:1px solid var(--line); container-type:inline-size;
+}
+.part-one-choice > button { justify-self:start; }
+.part-one-dialog p { line-height:1.55; }
+.teacher-tools .part-one-dialog .course-actions { display:flex; flex-wrap:wrap; gap:12px; }
+.teacher-tools .part-one-dialog button { margin:0; }
+.teacher-tools .voice-editor .pronunciation { margin:0; }
+.teacher-tools .voice-editor .pronunciation > fieldset[hidden] { display:none; }
+.review-layout, .review-pane { display:contents; }
+.voice-editor.guided .review-layout, .voice-editor.guided .review-pane {
+    display:grid; min-width:0; grid-template-columns:minmax(0,1fr);
+    align-items:start; align-content:start; gap:16px;
+}
+.guided .review-pane > .voice-card, .guided .review-pane h3 { margin:0; }
+.guided .review-extra > summary { color:var(--action); font-weight:600; cursor:pointer; padding:6px 0; }
+.guided .review-extra[open] > summary { margin-bottom:10px; }
+.guided .review-extra .answer-feedback { margin-top:12px; }
+.guided .review-pane .speech-results { padding:10px; }
+.guided .review-pane .refinement-change { gap:4px; }
+.guided .review-pane textarea { font-size:1rem; line-height:1.5; }
+.guided .review-pane .overall-feedback { background:var(--action-faint); border-left:4px solid var(--action); padding:14px; border-radius:12px; }
+@media (min-width: 1000px) {
+    .voice-editor.guided .review-layout { grid-template-columns:minmax(0,1.06fr) minmax(0,1fr); gap:24px; }
+}
+.part-one-progress { list-style:none; display:grid; gap:12px; margin:8px 0; padding:0; }
+.part-one-progress li { display:flex; gap:12px; align-items:center; color:var(--muted); }
+.part-one-progress li span { display:grid; place-items:center; width:28px; height:28px; flex:none; border-radius:50%; background:white; }
+.part-one-progress [aria-current] { font-weight:700; color:var(--action); }
+.part-one-progress [aria-current] span { background:var(--action); color:white; }
+.part-one-progress .done { color:#18634c; }

@@ -435,7 +435,12 @@ pub(super) fn Batch(updates: Updates) -> impl IntoView {
 }
 
 #[component]
-pub(super) fn AnswerFields(updates: Updates, i: usize, private: bool) -> impl IntoView {
+pub(super) fn AnswerFields(
+    updates: Updates,
+    i: usize,
+    private: bool,
+    compact: bool,
+) -> impl IntoView {
     let s = updates.session;
     let answers = updates.answers;
     let tracking = updates.tracking;
@@ -489,6 +494,7 @@ pub(super) fn AnswerFields(updates: Updates, i: usize, private: bool) -> impl In
         <label>{if private{"Transcript"}else{"Student transcript"}}<textarea rows="4" maxlength="50000"
             prop:value=transcript on:focus=move|_|first_input.set_value(true)
             on:input=move|e|{edit(event_target_value(&e),first_input.get_value());first_input.set_value(false);} /></label>
+        <part_one::Extra compact=compact summary="Transcript tools and answer note">
         <Show when=move||tracking.with(Option::is_some)>
             <div class="feedback-style transcript-tools">
                 <div class="course-actions">
@@ -544,5 +550,6 @@ pub(super) fn AnswerFields(updates: Updates, i: usize, private: bool) -> impl In
             <Show when=showing><Compare updates=updates batch=false /></Show>
             {updates.undo_button(target)}
         </div>
+        </part_one::Extra>
     }
 }

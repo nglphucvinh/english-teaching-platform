@@ -225,7 +225,7 @@ async function open(token) {
   });
   await p.addInitScript(token=>localStorage.setItem("auth_token",token),token);
   await p.goto(origin);
-  if (["tools","notifications","previews"].includes(mode)) return p;
+  if (["tools","notifications","previews","part-one"].includes(mode)) return p;
   await p.locator('.course-tile[data-course-id="'+course+'"] .tile-main').first().click();
   await button(p,"Speaking").click();
   await button(p,"New speaking review").click();
@@ -247,6 +247,81 @@ async function open(token) {
   await button(p,manual ? "Save private review" : "Save private preview").click();
   return p;
 }
+async function checkPartOne() {
+  const page = await open(teacher);
+  const tools = page.locator(".teacher-tools");
+  await button(page,"Tools").click();
+  await tools.getByRole("button",{name:/Speaking Assessment/}).click();
+  await tools.getByRole("button",{name:/Speaking Part 1/}).click();
+  await tools.getByLabel("Exercise title").fill("Part one demonstration");
+  await tools.getByLabel("Exercise questions").fill("Are you interested in fashion?\nWhat clothes do you wear?");
+  const upload = buffer => tools.locator('input[type="file"]').setInputFiles({name:"test.wav",mimeType:"audio/wav",buffer});
+  const longer = Buffer.concat([Buffer.from(wav), Buffer.alloc(32000)]);
+  longer.writeUInt32LE(longer.length-8,4);
+  longer.writeUInt32LE(longer.length-44,40);
+  await upload(longer);
+  const dialog = tools.getByRole("dialog",{name:/Choose up to 3 minutes/});
+  await dialog.getByText(/3:01/).waitFor();
+  await button(dialog,"Select timestamps").click();
+  await tools.getByLabel("End (seconds)",{exact:true}).fill("180.001");
+  const save = button(tools,"Save private preview");
+  assert.ok(await save.isDisabled());
+  await tools.getByLabel("Start (seconds)",{exact:true}).fill("1");
+  assert.ok(await save.isEnabled());
+  for(const width of [320,1280]){
+    await page.setViewportSize({width,height:900});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  }
+  await button(tools,"Remove recording").click();
+  await upload(Buffer.from(wav));
+  await tools.getByText("Automatic pronunciation check · Full 3:00").waitFor();
+  assert.equal(await dialog.count(),0);
+  const checks=[];
+  page.on("request",r=>{
+    if(r.method()==="POST" && r.url().endsWith("/pronunciation")) checks.push(r.postDataJSON());
+  });
+  await save.click();
+  await tools.getByText("Ready for review",{exact:true}).waitFor();
+  await tools.locator("audio").waitFor();
+  await tools.getByText("82.5/100").waitFor();
+  assert.equal(await button(tools,"Load recording").count(),0);
+  const goal = tools.getByLabel("Overall feedback and practice goal");
+  assert.equal(await goal.inputValue(),"Link your ideas and practise the last sound in jeans.");
+  const answer=tools.getByLabel("Transcript",{exact:true}).first();
+  await tools.getByRole("button",{name:/^Exclude awesome/}).click();
+  await button(tools,"All (26)").click();
+  await tools.getByRole("button",{name:/^Exclude comfortable/}).click();
+  await tools.getByRole("button",{name:/^Restore comfortable/}).click();
+  await tools.getByRole("button",{name:/^Exclude comfortable/}).click();
+  await tools.getByText("24 included · 2 excluded").waitFor();
+  await tools.locator(".draft-status[data-unsaved=true]").waitFor({state:"hidden"});
+  await button(tools,"Speaking Assessment").click();
+  await button(tools,"Open review").click();
+  await tools.getByRole("button",{name:/^Restore awesome/}).waitFor();
+  await tools.getByText("24 included · 2 excluded").waitFor();
+  await answer.fill("Yes, I like fashion.");
+  await tools.getByLabel("Lexical resource",{exact:true}).fill("Use the word linen.");
+  await button(tools,"Regenerate feedback").click();
+  await tools.getByText("Review your saved comments",{exact:true}).waitFor();
+  await tools.getByText("82.5/100").waitFor();
+  assert.equal(await goal.inputValue(),"Describe a shirt using the word linen.");
+  assert.equal(await answer.inputValue(),"Yes, I like fashion.");
+  await tools.getByText("Transcript tools and answer note",{exact:true}).first().click();
+  assert.equal(await tools.getByLabel("Feedback on this answer").first().inputValue(),"Explain what you like.");
+  assert.equal(await tools.getByLabel("Pronunciation",{exact:true}).inputValue(),"Practise saying a short sentence clearly.");
+  assert.ok(checks.length>=2 && checks.every(r=>r.cached_only));
+  for (const width of [320,768,1280]) {
+    await page.setViewportSize({width,height:900});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+    if(process.env.TEST_SCREENSHOTS) {
+      await tools.locator(".review-layout").evaluate(el=>el.scrollIntoView({block:"start"}));
+      await page.screenshot({path:process.env.TEST_SCREENSHOTS+"/automatic-"+width+".png"});
+    }
+  }
+  assert.deepEqual(errors,[]);
+  console.log("Part 1 upload, cutoff, automatic review, regeneration and phone layout passed");
+}
+
 async function checkTools() {
   const t = await open(teacher);
   const tools = t.locator(".teacher-tools");
@@ -279,11 +354,12 @@ async function checkTools() {
   await speaking.click();
   await tools.getByText("Private review history").waitFor();
   await checkWidth("parts");
-  for (const n of [2,3,1]) {
+  // Part 3 still uses the original teacher-initiated assessment workflow.
+  for (const n of [2,1,3]) {
     await tools.getByRole("button",{name:new RegExp("Speaking Part "+n)}).click();
     await tools.getByLabel(n===2?"Cue card":"Exercise questions").waitFor();
     assert.equal(await tools.getByLabel("Student").count(),0);
-    if(n!==1) await speaking.click();
+    if(n!==3) await speaking.click();
   }
   await tools.getByLabel("Exercise title").fill("Synthetic sample");
   await tools.getByLabel("Exercise questions").fill("Are you interested in fashion?\nWhat clothes do you wear?");
@@ -586,7 +662,7 @@ async function checkTools() {
   await search.fill("phuoc a");
   await history.getByLabel("Filter by speaking part").selectOption("2");
   await history.getByText(/No matching reviews/).waitFor();
-  await history.getByLabel("Filter by speaking part").selectOption("1");
+  await history.getByLabel("Filter by speaking part").selectOption("3");
   await history.getByRole("checkbox").check();
   await button(history,"Move selected").click();
   await folderDialog.getByLabel("Move to").selectOption({label:"Mai"});
@@ -635,7 +711,8 @@ async function checkTools() {
 }
 
 try {
-  if(mode==="tools") await checkTools();
+  if(mode==="part-one") await checkPartOne();
+  else if(mode==="tools") await checkTools();
   else if(mode==="notifications") await checkNotifications();
   else if(mode==="previews") await checkPreviewNotifications();
   else await checkClassroom();
