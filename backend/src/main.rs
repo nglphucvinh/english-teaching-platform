@@ -25,6 +25,7 @@ mod progress;
 mod pronunciation;
 mod transcriber;
 mod transcription;
+mod whisper;
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{

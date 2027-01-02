@@ -31,7 +31,7 @@ For a course review, sign in as a teacher and use either route.
 
 Choose **Open review** to continue an existing review. For a new recording, choose **New speaking review**, select one learner, upload the audio and enter the exercise. **Save private preview** starts processing immediately under the existing platform agreement. Teachers can also choose manual review.
 
-For optional pronunciation coaching, choose **Load recording** and open **Pronunciation · Private listening checks**. Select the learner’s answer. Tick **Review words before sending examples to Groq** if you want to listen first, then choose **Check with Azure**. The [word review guide](azure-pronunciation.md#review-recognition-errors-before-sharing) covers paging, exclusions, saved clips and older results.
+For optional pronunciation coaching, choose **Load recording** and open **Pronunciation · Private listening checks**. Select the learner’s answer. Tick **Review words before sending examples to Groq** if you want to listen first, then choose **Check with Azure**. When [**Wording differs**](azure-pronunciation.md#compare-azure-and-whisper) appears, review possible recognition mistakes first. **All** shows the full list. Use the play button to hear the phrase and expand a word to see the evidence. Exclusions affect coaching only. [Correct transcripts separately](#update-feedback-after-correcting-a-transcript).
 
 The backend prefers Groq when configured and supports explicit OpenAI selection. Previews stay tied to the named provider. Older [Step 23A](../deploy/render.md#staging-results-for-pr-51) transcription permissions do not cover feedback. [Speaking homework](../README.md#speaking-homework) remains separate.
 

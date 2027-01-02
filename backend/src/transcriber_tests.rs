@@ -776,8 +776,12 @@ async fn groq_reuses_private_whisper_text_and_checks_provider_consent(pool: PgPo
             let body = String::from_utf8(body.to_vec()).unwrap();
             assert!(body.contains("whisper-large-v3-turbo") && body.contains("recording.wav"));
             assert!(!body.contains("name.wav") && !body.contains("interested in fashion"));
-            count.fetch_add(1,Ordering::SeqCst);
-            Json(json!({"text":"A little. I wear jeans."}))
+            // Only the two reviews need word timings. The homework upload stays text-only.
+            let review = count.fetch_add(1,Ordering::SeqCst) < 2;
+            assert_eq!(body.contains("verbose_json"),review);
+            assert_eq!(body.contains("timestamp_granularities[]"),review);
+            assert_eq!(body.contains("\r\n\r\nword\r\n"),review);
+            Json(json!({"text":"A little. I wear jeans.","words":[{"word":" little","start":0.2,"end":0.6,"extra":"private"}]}))
         }))
         .route("/v1/chat/completions",post(move |headers:HeaderMap, Json(body):Json<Value>|async move{
             assert_eq!(headers["authorization"],"Bearer test-key");
@@ -819,6 +823,15 @@ async fn groq_reuses_private_whisper_text_and_checks_provider_consent(pool: PgPo
         .await;
     let failed = wait_for(&c, &path, "failed").await;
     assert_eq!(failed["generated"], "A little. I wear jeans.");
+    let track: Value = sqlx::query_scalar("SELECT whisper_words FROM speaking_reviews")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        track,
+        json!([{"word":"little","start_ms":200,"end_ms":600}])
+    );
+    assert!(failed.get("whisper_words").is_none());
     let visible = c
         .client
         .call("GET", &path, &c.student, Value::Null, 200)
@@ -862,6 +875,21 @@ async fn groq_reuses_private_whisper_text_and_checks_provider_consent(pool: PgPo
     );
     assert_eq!(uploads.load(Ordering::SeqCst), 1);
     assert_eq!(feedback.load(Ordering::SeqCst), 2);
+    c.client
+        .call(
+            "PUT",
+            &consent,
+            &c.student,
+            json!({"version":1,"allow":false}),
+            200,
+        )
+        .await;
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT whisper_words IS NULL FROM speaking_reviews")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    );
     let (private, _, _) = c.make_with_provider(false, "private", "Groq").await;
     wait_for(&c, &private, "ready").await;
     assert_eq!(uploads.load(Ordering::SeqCst), 2);
@@ -1018,7 +1046,10 @@ async fn mock_coach_with_gate(
     gate: Option<CoachGate>,
 ) -> (Provider, tokio::task::JoinHandle<()>) {
     let app=Router::new()
-        .route("/v1/audio/transcriptions",post(||async {Json(json!({"text":"A little. I wear jeans."}))}))
+        .route("/v1/audio/transcriptions",post(||async {Json(json!({
+            "text":"A little. I wear jeans. Some.",
+            "words":[{"word":"little","start":1.10,"end":1.40},{"word":"some","start":25.0,"end":25.4}]
+        }))}))
         .route("/v1/chat/completions",post(move |Json(body):Json<Value>| async move {
         let schema=&body["response_format"]["json_schema"];
         let simple=body["messages"][0]["content"].as_str().unwrap().contains("CEFR A2");
@@ -1106,6 +1137,8 @@ async fn mock_coach_with_gate(
         assert_eq!(schema["schema"]["required"],json!(["feedback","fluency"]));
         let input=body["messages"][1]["content"].as_str().unwrap();
         let coaching: Value = serde_json::from_str(input).unwrap();
+        assert!(coaching["review_words"].as_array().unwrap().iter().all(|w|
+            w.get("whisper_word").is_none() && w["word"] != "little" && w["word"] != "some"));
         match coaching["words_assessed"].as_u64().unwrap() {
             112 => {
                 assert!(input.contains("comfortable") && input.contains("82.5"));
@@ -1966,7 +1999,7 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
     let mut tracking: Refinement = serde_json::from_value(content["refinement"].clone()).unwrap();
     let mut comment = content["criteria"][3].as_str().unwrap().to_owned();
     gate.notify_one();
-    let check = json!({"start_ms":0,"end_ms":1000,"attempts":0});
+    let check = json!({"start_ms":1000,"end_ms":2000,"attempts":0});
     let result = c
         .client
         .call(
@@ -1977,6 +2010,31 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
             200,
         )
         .await;
+    assert_eq!(result["evidence"]["cues"][0]["whisper_word"], "little");
+    let stored: Value = sqlx::query_scalar("SELECT evidence FROM pronunciation_results")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(stored["cues"][0].get("whisper_word").is_none());
+    let saved_check = c
+        .client
+        .call(
+            "POST",
+            &format!("{path}/pronunciation"),
+            &c.teacher,
+            json!({"start_ms":1000,"end_ms":2000,"attempts":1}),
+            200,
+        )
+        .await;
+    assert_eq!(saved_check["evidence"], result["evidence"]);
+    gate.notify_one();
+    let job = c.client.call("POST",&format!("{path}/pronunciation"),&c.teacher,
+        json!({"start_ms":24900,"end_ms":25900,"attempts":1,"background":true,"defer_feedback":true}),202).await;
+    let poll = await_pronunciation(&c, &format!("{path}/pronunciation?job={}", job["job"])).await;
+    assert_eq!(
+        poll["result"]["evidence"]["cues"][0]["whisper_word"],
+        "some"
+    );
     assert!(tracking.apply(3, &mut comment, result["suggestion"].as_str().unwrap()));
     content["criteria"][3] = json!(comment);
     content["refinement"] = json!(tracking);
@@ -2008,6 +2066,13 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
         .client
         .call("GET", &path, &c.student, Value::Null, 200)
         .await;
+    assert!(report.get("whisper_words").is_none());
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT whisper_words IS NULL FROM speaking_reviews")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    );
     assert_eq!(report["released"]["criteria"][3], comment);
     assert_eq!(report["released"]["feedback"], "Accepted overall comment.");
     assert!(report["released"].get("overall").is_none());

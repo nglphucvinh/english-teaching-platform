@@ -6,7 +6,7 @@
 
 1. For a [private assessment](speaking-transcriber.md#private-assessments-in-tools), open **Tools → Speaking Assessment** and choose a part or reopen a review. For a [course review](speaking-transcriber.md#current-teacher-workflow), open the transcriber and choose an existing draft or **New speaking review**. For a new AI draft, choose **Save private preview**. Groq transcribes and drafts feedback. OpenAI stays selectable. Azure never runs automatically.
 2. Choose **Load recording** and expand **Pronunciation · Private listening checks**. Listen first to exclude other speakers. For a learner-only recording of 1–180 seconds, choose **Use whole recording**. This sets both times without seeking or sending audio. For longer recordings or individual answers, enter the start and end in seconds or choose **Use current time** under each field. **Play selection** previews the clip.
-3. To delay Groq coaching, tick **Review words before sending examples to Groq**. Choose **Check with Azure**. The platform agreement covers processing. This action sends only the selected audio, with no student request or confirmation dialog. Tools reviews stay private to the teacher. In a new course review, the learner receives the recording and questions only when the teacher returns feedback. Click a suggested word to replay it in context. Listen before writing any comment.
+3. To delay Groq coaching, tick **Review words before sending examples to Groq**. Choose **Check with Azure**. The platform agreement covers processing. This action sends only the selected audio, with no student request or confirmation dialog. Tools reviews stay private to the teacher. In a new course review, the learner receives the recording and questions only when the teacher returns feedback. Choose the play button beside a word to replay it in context. Expand the word to inspect the evidence. Listen before writing any comment.
 4. Wait for **You can leave now** before navigating away or closing the tab. The server finishes the assessment even with the browser closed. If you stay, the timer and compact **Checking pronunciation** indicator track progress.
 5. Check the original review in Tools or the course speaking list. Reopening while the check is running resumes the timer. When the assessment is ready, expand **Pronunciation** and choose **View saved assessment**. You only need to load the recording again for playback or a new clip. Returned suggestions leave your draft intact.
 6. If a check fails, read the red alert below the check buttons. A collapsed panel shows **Error** until you reopen it to read the details. Your selection stays in place. You can change the clip, retry the check or choose **Check pauses with Praat** when available.
@@ -42,6 +42,20 @@ The [worker](../backend/src/azure_speech.py) summarizes final utterances from [A
 | Worth replaying | Count of occurrences explicitly flagged `Mispronunciation` or scoring below 75. An occurrence meeting both conditions counts once. |
 
 The **75** threshold is a provisional practice prompt for tutor validation. New checks keep every replay candidate in playback order, with the lowest-scored phoneme when available. Use **Next** and **Previous** to review 12 at a time. For 26 candidates the pages show 1–12, 13–24 and 25–26. The included and excluded counts cover all pages. Listen for recognition errors before writing feedback. A result with zero candidates still shows the summary. A missing score for every word is an assessment failure.
+
+### Compare Azure and Whisper
+
+**Steps 23B.1d.8a and 8b · Pending deployment.** In Tools and course reviews, new Groq previews request [Whisper word timestamps](https://console.groq.com/docs/speech-to-text) during the original upload. Azure still assesses spontaneous speech without a script. Comparing the results uses no provider requests.
+
+1. When the two recognizers give different words for a clearly matched time, the list opens on **Wording differs**. The first example is expanded. Read **Azure heard** and **Whisper heard**, then replay the phrase. Either recognizer can be wrong. If you reopened a saved clip, choose **Load recording** for playback.
+2. Choose **All** to see every saved candidate in time order. Open a word to see why it appears, its accuracy and the lowest sound score when available. A missing comparison can mean agreement, uncertain timing or unavailable evidence. Listen before drawing conclusions about intelligibility.
+3. **Exclude** or **Restore** changes just that occurrence. The totals cover both views and every page. Switching views does not exclude anything. For example, if 3 of 26 differ and you exclude one, 25 stay included. Only an explicit coaching update changes previously generated suggestions.
+
+The comparison uses the original Whisper wording. [Teacher transcript edits](speaking-transcriber.md#update-feedback-after-correcting-a-transcript) stay independent. Manual, OpenAI and older text-only reviews retain the full replay list. If no differences qualify, the filter stays hidden. Rechecking Azure cannot recover missing Whisper timings.
+
+**Timing and privacy.** [Migration 0043](../backend/migrations/0043_whisper_words.sql) adds optional private timing data. The [matcher](../backend/src/whisper.rs) compares recording-relative intervals, including for clips starting partway through a recording. It requires at least 80 ms of overlap covering at least 70% of each word. It skips competing overlaps, ignores case and punctuation differences and suppresses ambiguous tokens. These provisional thresholds need tutor validation. Invalid timing data leaves transcription usable.
+
+Only the owning teacher sees matched alternatives in a pronunciation result. The underlying timing track stays out of stored Azure evidence, coaching payloads, notifications and released feedback. Release, permission withdrawal or review deletion clears the track. No automatic exclusions, transcript changes or IELTS band adjustments occur.
 
 ### Review recognition errors before sharing
 
@@ -172,6 +186,8 @@ For [Teacher Tools](speaking-transcriber.md#private-assessments-in-tools), use `
 | Read progress or results | `GET /api/courses/{course}/transcriber/{id}/pronunciation?job=42` | None | HTTP 200 with `state` (`working`, `ready` or `failed`), optional `error_status` and the saved `result` when ready. |
 
 The teacher list includes `pronunciation_state`. The detail response includes the latest `pronunciation.job` with its ID, interval, elapsed seconds, state and error status. Reading progress never starts another check. Requests without `background` retain the synchronous HTTP 200 response with `cached`, `evidence`, `revision`, `excluded` and optional coaching. After HTTP 202, failures such as 422 and 429 appear in `error_status`.
+
+[Migration 0043](../backend/migrations/0043_whisper_words.sql) stores up to 10,000 original words with start and end times in milliseconds. Fresh, cached and completed background responses can include `whisper_word` on an individual cue when [comparison](#compare-azure-and-whisper) finds a difference. The API computes it on read. Exclusion requests always refer to the unfiltered cue index.
 
 [Migration 0042](../backend/migrations/0042_private_speaking_folders.sql) protects [private folders](speaking-transcriber.md#organize-private-reviews) during synchronous audio checks in Tools. The API marks the review busy before reading the recording and clears the marker on success or error. If the process is interrupted, the marker expires after seven minutes. This prevents permanent folder deletion during processing without creating a background notification.
 

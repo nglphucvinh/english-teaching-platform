@@ -316,6 +316,7 @@ pub(super) async fn consent(
     // Invalidate in-flight generation even if permission is later restored.
     let (generation, working): (i64, bool) = sqlx::query_as(
         "UPDATE speaking_reviews SET allow_transcription=$4,consent_version=consent_version+1,
+         whisper_words=CASE WHEN $4 THEN whisper_words END,
          draft_generation=draft_generation+1,
          ai_authorized_at=CASE WHEN $4 AND ai_mode='request' THEN now() ELSE ai_authorized_at END,
          ai_status=CASE WHEN ai_status='waiting' AND $4 THEN 'working'
@@ -747,7 +748,7 @@ pub(super) async fn release(
     sqlx::query(
         "UPDATE speaking_reviews SET released=$2,release_request=$3,content=NULL,
         az_enrollment=NULL,az_start_ms=NULL,az_end_ms=NULL,
-        draft_transcript=NULL,draft_started_at=NULL,draft_generation=draft_generation+1 WHERE file_id=$1",
+        draft_transcript=NULL,whisper_words=NULL,draft_started_at=NULL,draft_generation=draft_generation+1 WHERE file_id=$1",
     )
     .bind(id)
     .bind(released)

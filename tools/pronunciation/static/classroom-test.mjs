@@ -317,7 +317,7 @@ async function checkTools() {
   await style.getByText("Feedback style · Simple English (A2)").waitFor();
   await button(tools,"Load recording").click();
   await tools.locator("audio").waitFor();
-  await tools.locator(".pronunciation summary").click();
+  await tools.locator(".pronunciation > summary").click();
   const start = tools.getByLabel("Start (seconds)");
   const end = tools.getByLabel("End (seconds)");
   const whole = button(tools, "Use whole recording");
@@ -419,6 +419,8 @@ async function checkTools() {
   await toast.waitFor({state:"hidden"});
   await tools.getByText(/Draft restored/).waitFor();
   await tools.getByText("82.5/100").waitFor();
+  await panel.getByText("Whisper heard some").waitFor();
+  assert.ok(await button(panel,"Replay awesome · 25.000–25.400 s").isDisabled());
   assert.equal(submissions,0);
   assert.equal(await panel.locator(".check-error").count(), 0);
   await tools.locator(".pronunciation > summary").click();
@@ -741,7 +743,7 @@ async function checkClassroom() {
   });
   // Background tabs pause preview polling. A manual check can also come
   // back while the mock preview is still being prepared.
-  const panel=t.locator(".pronunciation summary");
+  const panel=t.locator(".pronunciation > summary");
   const checkStatus=button(t,"Check status");
   await panel.or(checkStatus).first().waitFor();
   for (let i=0; i<5 && await checkStatus.isVisible(); i++) {
@@ -830,7 +832,35 @@ async function checkClassroom() {
     await dialog.waitFor({state:"hidden"});
     await t.locator(".check-progress").waitFor({state:"hidden"});
   }
-  await t.getByRole("button",{name:/^comfortable · 0\.10/}).waitFor();
+  const replayList=t.locator(".replay-list");
+  await replayList.waitFor();
+  if (manual) {
+    assert.equal(await replayList.locator(".word-filters").count(),0);
+  } else {
+    await replayList.getByText("Whisper heard some").waitFor();
+    assert.equal(await replayList.locator(".speech-word").count(),1);
+    assert.equal(await button(replayList,"Wording differs (1)").getAttribute("aria-pressed"),"true");
+    await button(replayList,"Replay awesome · 25.000–25.400 s").click();
+    assert.ok(await t.locator("audio").first().evaluate(player=>player.currentTime>=23 && player.currentTime<27));
+    for (const width of [320,375,1280]) {
+      await t.setViewportSize({width,height:900});
+      assert.ok(await replayList.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      const evidence=replayList.locator(".word-comparison");
+      assert.ok(await evidence.isVisible());
+      if (width <= 375) {
+        const panelBox=await replayList.boundingBox();
+        const comparisonBox=await evidence.boundingBox();
+        assert.ok(comparisonBox.width >= panelBox.width * 0.9, "Phone comparison needs full row width");
+        assert.ok(comparisonBox.height < 130, "Recognition sources should wrap as phrases");
+      }
+      if(process.env.TEST_SCREENSHOTS && mode==="edit") {
+        await replayList.screenshot({path:process.env.TEST_SCREENSHOTS+"/words-"+width+".png"});
+      }
+    }
+    await button(replayList,"All (26)").click();
+  }
+  await t.getByRole("button",{name:/^Replay comfortable · 0\.10/}).waitFor();
+  await replayList.locator(".word-details summary").first().press("Enter");
   assert.equal(await praat.count(), 0);
   await t.getByText("82.5/100").waitFor();
   await t.getByText("76/100").waitFor();
@@ -938,7 +968,7 @@ async function checkClassroom() {
     await dialog.waitFor({state:"hidden"});
   }
   await button(t, "Open review").click();
-  await t.locator(".pronunciation summary").click();
+  await t.locator(".pronunciation > summary").click();
   assert.equal(await end.inputValue(),"180");
   if (mode==="auto") {
     const field=t.getByLabel("Overall feedback (required)");
@@ -971,6 +1001,8 @@ async function checkClassroom() {
   if (mode==="edit") {
     const list=t.locator(".replay-list");
     const action=name=>list.getByRole("button",{name});
+    await action(/^Exclude awesome/).click();
+    await action("All (26)").click();
     await t.getByText("Words 1–12 of 26").waitFor();
     await action(/^Exclude comfortable/).click();
     await action(/^Restore comfortable/).click();
@@ -981,6 +1013,11 @@ async function checkClassroom() {
     await t.getByText("Words 25–26 of 26").waitFor();
     assert.equal(await list.locator(".speech-word").count(),2);
     assert.ok(await action("Next").isDisabled());
+    await action(/^Restore awesome/).waitFor();
+    await action("Wording differs (1)").click();
+    await t.getByText("1 difference",{exact:true}).waitFor();
+    assert.equal(await list.locator(".speech-word").count(),1);
+    await action(/^Restore awesome/).click();
     await action(/^Exclude awesome/).click();
     assert.ok(await button(t,"Preview feedback").isDisabled());
     await t.getByText("24 included · 2 excluded").waitFor();
@@ -992,6 +1029,8 @@ async function checkClassroom() {
     await t.getByText("Practise saying a short sentence clearly.").waitFor();
     assert.equal(await pronunciation.inputValue(),updated);
     await button(t,"View saved assessment").click();
+    await action(/^Restore awesome/).waitFor();
+    await action("All (26)").click();
     await action(/^Restore comfortable/).waitFor();
     await action("Next").click();
     await action("Next").click();
