@@ -56,6 +56,8 @@ Expect `First administrator created.` If an admin already exists, check the proj
 
 ### Speaking draft compatibility
 
+[PR #107](#staging-results-for-pr-107) requires [0045](../backend/migrations/0045_part_one_review.sql) and [0046](../backend/migrations/0046_part_one_suggestion.sql). Deploy the API with both migrations before the static site. Keep API support for pending word choices (`auto_words`) and the Tools regeneration endpoint during rollback. A pre-#107 API rejects drafts with that field. Refresh older teacher tabs before editing an automatic review.
+
 **Deploy the API first.** [PR #98](#staging-results-for-pr-98) added `transcripts` to the private JSON in `speaking_reviews.content` without a SQL migration. Older APIs reject this field when loading a draft, so teachers cannot reopen or save affected reviews through those instances.
 
 When upgrading from a pre-#98 API, pause speaking draft writes until every serving instance supports transcript history. The new API can save this field even for an older frontend. Remove incompatible instances from traffic before resuming writes, then deploy the updated frontend.
@@ -111,6 +113,17 @@ If startup fails, inspect **Logs** for the first error. Check the [listening por
 ### Private preview notifications
 
 Deploy the API with [migration 0039](../backend/migrations/0039_private_preview_notifications.sql) before the static site. The preview worker records the completion time and the Inbox uses the current review and attempt. No additional services or secrets are needed. Previews created before rollout stay in history without generating retrospective alerts.
+
+### Verify automatic Part 1 review
+
+Use a test teacher and synthetic speech in **Tools → Speaking Assessment → Speaking Part 1**. Choose **Groq · Private preview**. Saving can spend Azure and Groq quota. Use [the separate check](#verify-pronunciation-word-review) for existing reviews, Parts 2 and 3, manual or OpenAI reviews and course reviews.
+
+1. Try a 3:00 recording. Confirm the whole recording is selected. For mixed speakers, choose **Select timestamps** and replay a learner-only section. With a 3:01 file, check that the dialog offers **Select timestamps** and **Choose after saving**. A selection over 180 seconds must block saving.
+2. Save a short learner-only recording. Leave when **You can leave now** appears. Reopen from history or the private preview notification. Expect one private result, playback ready and the saved Azure evidence visible. Check the fluency and pronunciation comments and the overall practice goal against the four criteria. Scores remain teacher-entered.
+3. **Reuse the current clip.** Note `pronunciation.attempts` in the teacher review response. Keep the timestamps unchanged. Correct the transcript, edit one criterion and exclude a misheard word. Wait for autosave and reopen. Confirm the exclusion persists, then choose **Regenerate feedback**. Check that the edited wording survives and affected comments update. Restore the word and regenerate again. Neither update should increase the Azure attempt count.
+4. **Check a new clip.** Choose **Change timestamps** and select a short learner-only interval absent from **Saved clips**. Editing timestamps alone uses no quota. Choose **Check with Azure**. Once the API sends the new clip to Azure, expect one additional attempt. After it finishes, select the original interval under **Saved clips** and choose **Use saved assessment**. The count should stay at the new total.
+5. For a long recording, defer the selection. Confirm the full transcript is available at **Transcript ready · Select learner audio**. Check only the chosen clip. If a later stage fails, verify that retrying feedback reuses the assessment. Avoid intentionally exhausting the shared allowance.
+6. Repeat on a physical phone. Check the dialog, playback, word controls and return from Inbox. Confirm a student cannot open the private review. Record timing and usage without copying transcripts or audio into logs.
 
 ### Verify overall feedback
 
@@ -347,6 +360,24 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 ### Optional speaking provider
 
 With the current API migrations applied, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
+
+### Staging results for PR 107
+
+[PR #107](https://github.com/nglphucvinh/english-teaching-platform/pull/107) merged into `main` at [`8fcb21c`](https://github.com/nglphucvinh/english-teaching-platform/commit/8fcb21c29ebb9364b5b7f49765e55af20ac5816a) on 2 January 2027 at 11:00 UTC. [Main CI passed](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/53287951560). Both Render dashboards showed **Deploy succeeded | Live** for that commit.
+
+| Render staging service | Live at (UTC) | Verification |
+| --- | --- | --- |
+| [etp-api-staging](https://etp-api-staging.onrender.com/api/health) | 11:03:27 | After the start command, the offline speech check passed at 11:03:23 with Python 3.11.2, Speech SDK 1.53.2, FFmpeg 5.1.9 and 32,000 PCM bytes. The API reported migrations applied at 11:03:25. |
+| [etp-web-staging](https://etp-web-staging.onrender.com/) | 11:06:57 | The signed-in Part 1 form showed automatic whole-recording selection for a clip under three minutes, **Select timestamps**, the processing and cost notice and **Save private preview**. |
+
+**Neon** · The `production` branch of the `etp-staging` project recorded [0045](../backend/migrations/0045_part_one_review.sql) and [0046](../backend/migrations/0046_part_one_suggestion.sql) at 11:03:25 UTC. At 11:19:12 UTC a read-only transaction on `neondb` matched all 45 SQLx versions and SHA-384 checksums to the [merged files](https://github.com/nglphucvinh/english-teaching-platform/tree/8fcb21c29ebb9364b5b7f49765e55af20ac5816a/backend/migrations) with zero failures. No review rows were queried.
+
+- All seven new `speaking_reviews` columns were nullable with no defaults. The three validated checks constrain the stage, require a plan for any stage and restrict plans to private Tools Part 1 Groq previews.
+- Both `inbox_previews` and `speaking_folder_status` account for the worker lease. The Inbox also uses the review stage. The private `auto_suggestion` column stores a validated response until the matching update is applied or the draft changes.
+
+**Public checks** · At 11:19 UTC the [API](https://etp-api-staging.onrender.com/api/health) and [site proxy](https://etp-web-staging.onrender.com/api/health) returned HTTP 200 with application and database status `ok`. Both returned 204 for `/api/live` and 401 for anonymous `GET /api/auth/me` and `POST /api/tools/transcriber/0/regenerate` with an empty JSON object. The JavaScript entry point, clip helper and `english-platform-frontend-fd82a76ffedd04f7_bg.wasm` returned 200 and matched the page’s SHA-384 integrity values. The bundle included the three-minute dialog, deferred selection, regeneration and overall retry controls.
+
+**Still open** · The form check stopped before saving. [Run the synthetic walkthrough](#verify-automatic-part-1-review) to verify live Groq and Azure processing, quota reuse, recovery and physical phone behavior.
 
 ### Staging results for PR 105
 

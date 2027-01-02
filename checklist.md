@@ -8,6 +8,8 @@
 
 **[Step 23B.1d.8c · Sound details](docs/azure-pronunciation.md#inspect-sound-details)** · [PR #105 is deployed on Render staging and migration 0044 is verified](deploy/render.md#staging-results-for-pr-105). [Check new and saved assessments](deploy/render.md#verify-pronunciation-sound-details) in Tools and a course.
 
+**[Steps 23B.1d.9a–9e · Automatic Part 1 review](docs/speaking-transcriber.md#automatic-part-1-review)** · [PR #107 is live on Render staging and Neon migrations 0045 and 0046 are verified](deploy/render.md#staging-results-for-pr-107). The signed-in upload form showed automatic selection. [Live processing and physical phone checks](deploy/render.md#verify-automatic-part-1-review) remain open.
+
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
 Use the [flowcharts](docs/flows/README.md) to trace each workflow and this checklist to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
@@ -488,7 +490,10 @@ The [live SDK probe](docs/azure-pronunciation.md#live-sound-validation) returned
 - [x] Refine fluency and pronunciation, then write the overall goal from the saved criteria.
 - [x] Reopen with recording and saved evidence, save transcript and word changes and regenerate while preserving teacher edits.
 - [x] Exercise partial failure, duplicate submission, quota reuse and mobile-width review with local fixtures.
-- [ ] Deploy migrations [0045](backend/migrations/0045_part_one_review.sql) and [0046](backend/migrations/0046_part_one_suggestion.sql) with the API before the frontend. Check synthetic speech with live providers on staging, including a physical phone and recovery after leaving the page.
+- [x] Merge [PR #107](https://github.com/nglphucvinh/english-teaching-platform/pull/107) at `8fcb21c`. Confirm lease renewal and reuse of validated suggestions after interrupted draft updates.
+- [x] [Verify both Render services live on the merge commit](deploy/render.md#staging-results-for-pr-107), the API speech startup check, public health and authentication responses, frontend asset integrity and automatic selection in the signed-in form.
+- [x] Verify [0045](backend/migrations/0045_part_one_review.sql) and [0046](backend/migrations/0046_part_one_suggestion.sql) on staging Neon. All 45 SQLx versions and checksums matched. Confirmed seven nullable columns, three validated checks and both updated views.
+- [ ] [Run the full staging walkthrough](deploy/render.md#verify-automatic-part-1-review) with synthetic speech and live providers. Check the three-minute boundary, deferred selection, background completion, recovery, quota reuse and a physical phone.
 
 **Follow-up phases**
 
