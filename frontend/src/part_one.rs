@@ -11,7 +11,7 @@ fn duration_ms(seconds: f64) -> Option<i32> {
     Some(if seconds > 180. { ms.max(180_001) } else { ms })
 }
 
-fn clock(ms: i32) -> String {
+pub(super) fn clock(ms: i32) -> String {
     let base = format!("{}:{:02}", ms / 60000, ms / 1000 % 60);
     if ms % 1000 == 0 {
         base
@@ -164,27 +164,31 @@ pub(super) fn Options(plan: Upload, enabled: Signal<bool>, file: Attachment) -> 
             </div>
         </dialog>
         <Show when=move||enabled.get()&&file.audio.with(Option::is_some)>
-            <div class="part-one-choice">
-                <strong role="status">{move||match plan.duration.get(){
+            <div class="part-one-choice" class:deferred=move||!selecting()&&(long()||plan.duration.get().is_none())>
+                <div class="p1-row" role="status">
+                <strong>{move||match plan.duration.get(){
                     None if !plan.loaded.get()=>"Checking recording length…".to_owned(),
                     None=>"Unknown length · Choose timestamps after saving".to_owned(),
                     Some(d) if d<1000=>"Choose a recording at least one second long.".to_owned(),
-                    Some(d) if selecting()=>format!("Select learner speech · {}",clock(d)),
-                    Some(d) if long()=>format!("{} · Choose timestamps after saving",clock(d)),
-                    Some(d)=>format!("Automatic pronunciation check · Full {}",clock(d))
+                    Some(_) if selecting()=>"Check a selected clip".to_owned(),
+                    Some(_) if long()=>"Choose a clip after saving".to_owned(),
+                    Some(_)=>"Automatic pronunciation check".to_owned()
                 }}</strong>
+                <span class="p1-pill" hidden=move||selecting()||!plan.duration.get().is_some_and(|ms|(1000..=180000).contains(&ms))>"✓ Whole recording"</span>
+                </div>
                 <Show when=move||plan.duration.get().is_some_and(|d|d>=1000)>
                     <Show when=move||!selecting()>
-                        <small>{move||if long(){"Groq will transcribe the full recording. Azure will wait for your selection."}
-                            else{"If the examiner also speaks, select only the learner’s speech."}}</small>
+                        <small>{move||if long(){"Groq will transcribe the full recording. Azure will wait for your selection.".to_owned()}
+                            else{format!("Azure will check the full {} for pronunciation and pace. If the examiner also speaks, select only the learner’s speech.",clock(plan.duration.get().unwrap_or_default()))}}</small>
                         <button class="link-button" type="button" on:click=move|_|choose(Choice::Select)>"Select timestamps"</button>
                     </Show>
                     <Show when=selecting>
+                        <small>"Select 1–180 seconds where only the learner speaks."</small>
                         <div class="clip-controls">
                             {field("Start (seconds)",plan.start,first)}
                             {field("End (seconds)",plan.end,last)}
                             <div class="clip-actions">
-                                <span role="status">{move||if plan.ready(){format!("Selected · {}",clock(plan.end.get()-plan.start.get()))}else{"Choose 1–180 seconds within the recording.".into()}}</span>
+                                <span role="status">{move||if plan.ready(){format!("{} – {} · {} s",clock(plan.start.get()),clock(plan.end.get()),(plan.end.get()-plan.start.get()) as f64/1000.)}else{"Choose 1–180 seconds within the recording.".into()}}</span>
                                 <button type="button" class="secondary-button" disabled=move||!plan.ready()
                                     on:click=move|_|pronunciation::play(plan.audio,plan.start.get_untracked(),plan.end.get_untracked())>"Play selection"</button>
                             </div>
@@ -225,6 +229,15 @@ pub(super) struct Controls {
     pub words: RwSignal<Option<Value>>,
     pub submit: Callback<Value>,
     pub allowed: Signal<bool>,
+}
+
+#[component]
+pub(super) fn Column(guided: bool, children: Children) -> impl IntoView {
+    if guided {
+        view! {<div class="p1-column">{children()}</div>}.into_any()
+    } else {
+        children().into_any()
+    }
 }
 
 // Preserve the existing controls for manual and course reviews. The guided

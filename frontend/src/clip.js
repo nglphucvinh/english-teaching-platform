@@ -20,6 +20,26 @@ export function playClip(player, start, end) {
   player.play().catch(clear);
 }
 
+// Decode the local preview blob only. Downsample before measuring the energy
+// in each bar and keep native controls for unknown/long or unsupported audio.
+export async function waveform(player) {
+  const url = player.src;
+  if (!url.startsWith("blob:" + location.origin + "/") ||
+      !(player.duration > 0 && player.duration <= 600)) return new Uint8Array();
+  const context = new OfflineAudioContext(1, 1, 8000);
+  const data = await context.decodeAudioData(await (await fetch(url)).arrayBuffer());
+  const samples = data.getChannelData(0);
+  const levels = Array.from({ length: 74 }, (_, i) => {
+    const start = Math.floor(samples.length * i / 74);
+    const end = Math.floor(samples.length * (i + 1) / 74);
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += samples[j] ** 2;
+    return Math.sqrt(sum / Math.max(1, end - start));
+  });
+  const max = Math.max(0.0001, ...levels);
+  return Uint8Array.from(levels, value => 4 + 34 * Math.sqrt(value / max));
+}
+
 function encode(samples) {
   const wav = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(wav);

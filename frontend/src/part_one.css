@@ -1,0 +1,121 @@
+/* Private Speaking Part 1. Keep the regular classroom editor for other reviews. */
+.p1-sr { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
+.teacher-tools:has(.p1-form, .guided, .p1-processing) h1 { font-size:clamp(28px,4vw,39px); margin:15px 0 20px; }
+.p1-row { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:6px 12px; }
+.p1-row > * { min-width:0; overflow-wrap:anywhere; }
+.p1-success, .p1-pill { color:#12654f; font-size:.85rem; font-weight:650; }
+.p1-pill { display:inline-flex; padding:4px 9px; border-radius:7px; background:#e9f7f1; }
+.teacher-tools :is(.guided,.p1-form,.p1-processing) small { font-size:.85rem; line-height:1.5; font-weight:400; color:var(--muted); }
+.teacher-tools :is(.guided,.p1-form,.p1-processing) button { margin:0; font-size:.9rem; }
+.teacher-tools :is(.guided,.p1-form) label { font-size:.94rem; margin:0; }
+.teacher-tools :is(.guided,.p1-form) :is(input:not([type=checkbox]),textarea,select) { border-radius:9px; border-color:#96aacc; padding:10px 12px; line-height:1.5; }
+.teacher-tools :is(.guided,.p1-form,.p1-processing) h2, .p1-title h2, .guided h3 { color:var(--brand); font-size:1.14rem; letter-spacing:-.02em; margin:0; }
+@media (pointer:fine) {
+    .teacher-tools :is(.guided,.p1-form,.p1-processing) button:not(.primary-button) { min-height:34px; padding-block:6px; }
+    .teacher-tools :is(.guided,.p1-form) :is(input,textarea,select) { font-size:.94rem; }
+}
+
+/* Recording and feedback settings share a column, independent of question length. */
+.teacher-tools .p1-form.account-form > fieldset:not(.ielts) {
+    grid-template-columns:minmax(0,1fr); grid-template-rows:auto; gap:18px 30px; align-items:start;
+}
+.p1-form legend { color:var(--brand); font-size:1.15rem; }
+.p1-column, .p1-column > div:first-child { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); min-width:0; }
+.teacher-tools .p1-column .audio-input, .teacher-tools .p1-column .voice-mode {
+    grid-column:auto; grid-row:auto; margin:0; border:0; padding:0; background:transparent; gap:8px;
+}
+.teacher-tools .p1-column .voice-mode > label { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
+.teacher-tools .p1-column .voice-mode select { width:auto; margin:0; padding:4px; color:var(--muted); font-size:.9rem; min-height:34px; border-color:transparent; }
+.teacher-tools .p1-column .voice-mode select:hover { border-color:var(--control-border); }
+.p1-column .voice-mode .feedback-style { gap:5px; }
+.p1-column .feedback-style summary { font-size:.84rem; }
+.p1-column .audio-name { color:var(--muted); font-size:.91rem; }
+.p1-column .link-button { padding-inline:0; }
+.teacher-tools .p1-form .voice-submit {
+    display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:14px; grid-column:1/-1;
+    border-top:1px solid var(--line); padding-top:17px;
+}
+.p1-form .voice-submit small { flex:1 1 250px; }
+.part-one-choice { display:grid; gap:7px; padding:15px; min-width:0; border-radius:11px; background:var(--action-faint); }
+.part-one-choice > button { justify-self:start; }
+.part-one-choice .clip-controls { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.part-one-choice .clip-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+.part-one-choice .clip-actions span { font-size:.85rem; }
+.part-one-dialog p { line-height:1.55; }
+.teacher-tools .part-one-dialog .course-actions { display:flex; flex-wrap:wrap; gap:12px; justify-content:flex-start; }
+.teacher-tools .part-one-dialog button { margin:0; }
+
+/* Waveform doubles as a keyboard-accessible seek control. */
+.p1-player { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center; color:var(--muted); font-size:.8rem; font-variant-numeric:tabular-nums; }
+.teacher-tools .p1-player button { display:grid; place-items:center; border:0; border-radius:50%; width:42px; height:42px; background:var(--action); color:white; cursor:pointer; padding:0; }
+.p1-wave { position:relative; display:flex; align-items:center; justify-content:space-between; height:44px; }
+.p1-wave span { background:#8096ba; border-radius:2px; width:.85%; }
+.p1-wave .heard { background:var(--action); }
+.teacher-tools .p1-wave input[type=range] { position:absolute; inset:0; width:100%; height:100%; opacity:0; margin:0; padding:0; cursor:pointer; }
+.p1-wave:focus-within { outline:2px solid var(--action); outline-offset:3px; }
+
+/* Background processing */
+.teacher-tools .p1-processing { max-width:650px; margin:16px auto; padding:clamp(18px,3vw,36px); gap:10px; }
+.p1-processing p { margin:0; color:var(--muted); font-size:.94rem; }
+.part-one-progress { list-style:none; margin:6px 0; padding:0; }
+.part-one-progress li { display:flex; gap:14px; align-items:center; color:var(--muted); padding:15px 0; border-bottom:1px solid var(--line); font-size:.94rem; }
+.part-one-progress li span { display:grid; place-items:center; width:28px; height:28px; flex:none; border-radius:50%; background:var(--paper); }
+.part-one-progress li small { margin-left:auto; }
+.part-one-progress [aria-current] { color:var(--action); }
+.part-one-progress [aria-current] span { background:var(--action); color:white; }
+.part-one-progress .done { color:#12654f; }
+.part-one-progress .done span { background:#e9f7f1; }
+
+/* Transcript and IELTS feedback */
+.p1-title { margin-bottom:6px; }
+.p1-title + .draft-status:not([data-unsaved]) { background:none; padding:0; border:none; color:var(--muted); font-size:.83rem; }
+.teacher-tools .voice-editor.guided { background:transparent; border:0; padding:0; gap:15px; }
+.guided .review-layout, .guided .review-pane, .guided .p1-edit {
+    display:grid; min-width:0; grid-template-columns:minmax(0,1fr); align-content:start; gap:16px;
+}
+.guided .review-pane { background:white; border:1px solid var(--line); border-radius:17px; padding:clamp(14px,2vw,24px); }
+.guided .review-pane > .voice-card, .guided .p1-edit > .voice-card, .guided .speech-results {
+    border:0; padding:0; margin:0; background:none;
+}
+.guided .review-pane .audio-player { margin:0; }
+.guided .review-pane h4 { font-size:.96rem; color:var(--brand); margin:0; }
+.guided .answer-card { gap:5px; }
+.guided .answer-transcript textarea { margin:0; }
+.guided .review-extra > summary { color:var(--action); font-weight:600; font-size:.88rem; cursor:pointer; padding:3px 0; }
+.guided .review-extra[open] > summary { margin-bottom:8px; }
+.guided .review-extra .answer-feedback { margin-top:12px; }
+.guided .refinement-change { gap:4px; }
+.guided .p1-feedback > .p1-row > button { padding-inline:0; }
+.p1-update { display:grid; gap:8px; color:#12654f; font-size:.88rem; }
+.p1-update .p1-row { justify-content:flex-start; }
+.p1-update small { flex:1 1 160px; }
+.p1-comments { display:grid; gap:19px; }
+.guided .p1-comments p { margin:5px 0 0; color:var(--muted); line-height:1.55; white-space:pre-wrap; font-size:.95rem; }
+.guided .overall-feedback, .p1-goal { background:var(--action-faint); border-left:4px solid var(--action); padding:15px; border-radius:11px; }
+.p1-update.needs-update, .p1-alert { border-radius:11px; padding:14px; }
+.p1-pill.warning, .p1-alert, .p1-update.needs-update, .part-one-choice.deferred { color:#855116; background:#fff5e3; }
+.guided .pronunciation { padding:16px 0 0; margin:0; border:0; border-top:1px solid var(--line); border-radius:0; background:none; }
+.guided .pronunciation > summary { font-size:1.1rem; }
+.guided .pronunciation > .course-actions { justify-content:space-between; align-items:center; }
+.guided .pronunciation small { margin-top:0; }
+.guided .replay-instructions { color:var(--muted); font-size:.88rem; }
+.guided .replay-list .excluded .cue-word { text-decoration:line-through; }
+.guided .speech-word > .link-button { padding:6px 10px; border:1px solid var(--line); border-radius:9px; }
+.guided .speech-results { gap:10px; }
+.guided .speech-results > .review-extra { order:1; }
+.guided .replay-range { padding:7px 10px; font-size:.85rem; }
+.guided .replay-list .word-filters { margin-bottom:8px; }
+.guided .speech-results .word-hint { margin-bottom:8px; }
+.guided.previewing > :not(.review-layout), .guided.previewing .review-layout > :not(.p1-transcript),
+.guided.previewing .p1-transcript > :not(.audio-player) { display:none; }
+.guided.previewing .review-layout { grid-template-columns:minmax(0,1fr); }
+@media (min-width:850px) {
+    .teacher-tools .p1-form.account-form > fieldset:not(.ielts) { grid-template-columns:minmax(0,1fr) minmax(0,1.05fr); }
+    .guided:not(.previewing) .review-layout { grid-template-columns:minmax(0,1.06fr) minmax(0,1fr); }
+}
+@media (max-width:560px) {
+    .p1-form .voice-submit button { width:100%; }
+    .p1-player { gap:7px; }
+    .part-one-progress li { gap:8px; font-size:.85rem; }
+    .guided .review-pane { padding:14px; }
+}
