@@ -1,6 +1,6 @@
 # Speaking transcriber for teachers
 
-**[Private review folders](#organize-private-reviews), [transcript updates](#update-feedback-after-correcting-a-transcript) and [simple English rewrites](#choose-the-feedback-style) are on Render staging · 2 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**[Guided pronunciation review](azure-pronunciation.md#compare-azure-and-whisper), [private review folders](#organize-private-reviews), [transcript updates](#update-feedback-after-correcting-a-transcript) and [simple English rewrites](#choose-the-feedback-style) are on Render staging · 2 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Private assessments in Tools
 

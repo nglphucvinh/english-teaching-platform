@@ -193,7 +193,7 @@ For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verif
 
 ### Verify pronunciation word review
 
-For Steps 23B.1d.8a and 8b, confirm the API applied [0043](../backend/migrations/0043_whisper_words.sql). No new secret, service or backfill is required. Migration 0043 includes a database trigger so older API replicas can still release feedback and withdraw consent during a rolling deployment. Both operations clear stored word timings before the privacy constraint runs. Use synthetic speech in both Tools and a course. Start a fresh Groq preview and check an interval with a nonzero start. Confirm that word timings were saved using only a presence check, without printing words or the recording. Compare the interval with an older text-only review.
+**[Steps 23B.1d.8a and 8b are deployed on Render staging and migration 0043 is verified](#staging-results-for-pr-103).** No new secret, service or backfill is required. Migration 0043 includes a database trigger so older API replicas can still release feedback and withdraw consent during a rolling deployment. Both operations clear stored word timings before the privacy constraint runs. Use synthetic speech in both Tools and a course. Start a fresh Groq preview and check an interval with a nonzero start. Confirm that word timings were saved using only a presence check, without printing words or the recording. Compare the interval with an older text-only review.
 
 When [**Wording differs**](../docs/azure-pronunciation.md#compare-azure-and-whisper) appears, expand a row on desktop and phone, replay it, exclude one occurrence and switch to **All**. Confirm that the same occurrence has **Restore**. If the providers agree or timings are uncertain, expect the plain list. Do not spend quota trying to force a disagreement. The local classroom test uses a deterministic mismatch.
 
@@ -327,6 +327,19 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 ### Optional speaking provider
 
 With the current API migrations applied, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
+
+### Staging results for PR 103
+
+[PR #103](https://github.com/nglphucvinh/english-teaching-platform/pull/103) merged into `main` at [`03d124d`](https://github.com/nglphucvinh/english-teaching-platform/commit/03d124dc770d0ab40bfb996137a0f76cb15bfc52) on 2 January 2027 at 01:52 UTC. [Main CI passed](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/53232100925). The owner confirmed the Render staging deployment of [guided pronunciation review](../docs/azure-pronunciation.md#compare-azure-and-whisper) for Steps 23B.1d.8a and 8b.
+
+**Public checks** · On 2 January at 02:11 UTC, [direct API health](https://etp-api-staging.onrender.com/api/health) and [health through the site](https://etp-web-staging.onrender.com/api/health) returned HTTP 200 with application and database status `ok`. Both hosts returned 204 for `/api/live` and 401 for anonymous `/api/auth/me`. The JavaScript entry point, clip helper and `english-platform-frontend-22ccb8cf4b508bdf_bg.wasm` returned 200 and matched the SHA-384 hashes in the [staging page](https://etp-web-staging.onrender.com/). The WebAssembly bundle contained **Wording differs**, **Azure heard**, **Whisper heard** and **Filter replay examples**.
+
+**Neon verification** · The `production` branch of the `etp-staging` project recorded [migration 0043](../backend/migrations/0043_whisper_words.sql) (`whisper words`) at 01:55:47 UTC. At 02:12:18 UTC, a read-only transaction confirmed 42 successful SQLx migrations and zero failures. Every version and SHA-384 checksum matched the [migration files at the merge commit](https://github.com/nglphucvinh/english-teaching-platform/tree/03d124dc770d0ab40bfb996137a0f76cb15bfc52).
+
+- **Storage** · `speaking_reviews.whisper_words` is nullable JSONB with no default. The validated `whisper_words_private` constraint permits 1–10,000 entries only on unreleased Groq reviews with a draft transcript and either a private preview or a request with transcription permission.
+- **Cleanup** · The enabled `clear_review_whisper_words` trigger runs before updates to `released` or `allow_transcription`. Its function clears the timing track on release or permission withdrawal. Verification inspected the trigger definition and function body without changing a review or reading learner data.
+
+**Still open** · [Run the signed-in walkthrough](#verify-pronunciation-word-review) with synthetic speech in Tools and a course. Verify live word timing, mobile playback, exclusions and release privacy before tutor validation.
 
 ### Staging results for PR 100
 

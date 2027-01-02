@@ -1,6 +1,6 @@
 # Azure Pronunciation Assessment for the Speaking Transcriber
 
-**[Background checks and notifications on Render staging](../deploy/render.md#staging-results-for-prs-88-to-92) · 31 December 2026.** Teachers can [review every replay candidate](#review-recognition-errors-before-sharing) before or after Groq drafts coaching. Azure provides the pronunciation assessment. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
+**[Guided pronunciation review on Render staging](../deploy/render.md#staging-results-for-pr-103) · 2 January 2027.** Teachers can [review every replay candidate](#review-recognition-errors-before-sharing) before or after Groq drafts coaching. Azure provides the pronunciation assessment. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
 
 ## Teacher workflow
 
@@ -45,7 +45,7 @@ The **75** threshold is a provisional practice prompt for tutor validation. New 
 
 ### Compare Azure and Whisper
 
-**Steps 23B.1d.8a and 8b · Pending deployment.** In Tools and course reviews, new Groq previews request [Whisper word timestamps](https://console.groq.com/docs/speech-to-text) during the original upload. Azure still assesses spontaneous speech without a script. Comparing the results uses no provider requests.
+**Steps 23B.1d.8a and 8b · [Deployed in PR #103](../deploy/render.md#staging-results-for-pr-103).** In Tools and course reviews, new Groq previews request [Whisper word timestamps](https://console.groq.com/docs/speech-to-text) during the original upload. Azure still assesses spontaneous speech without a script. Comparing the results uses no provider requests.
 
 1. When the two recognizers give different words for a clearly matched time, the list opens on **Wording differs**. The first example is expanded. Read **Azure heard** and **Whisper heard**, then replay the phrase. Either recognizer can be wrong. If you reopened a saved clip, choose **Load recording** for playback.
 2. Choose **All** to see every saved candidate in time order. Open a word to see why it appears, its accuracy and the lowest sound score when available. A missing comparison can mean agreement, uncertain timing or unavailable evidence. Listen before drawing conclusions about intelligibility.
