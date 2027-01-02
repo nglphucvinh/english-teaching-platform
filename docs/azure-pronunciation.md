@@ -1,6 +1,6 @@
 # Azure Pronunciation Assessment for the Speaking Transcriber
 
-**[Guided pronunciation review on Render staging](../deploy/render.md#staging-results-for-pr-103) · 2 January 2027.** Teachers can [review every replay candidate](#review-recognition-errors-before-sharing) before or after Groq drafts coaching. Azure provides the pronunciation assessment. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
+**[Private sound details on Render staging](../deploy/render.md#staging-results-for-pr-105) · 2 January 2027.** Teachers can [review every replay candidate](#review-recognition-errors-before-sharing) before or after Groq drafts coaching. Azure provides the pronunciation assessment. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
 
 ## Teacher workflow
 
@@ -59,7 +59,7 @@ Only the owning teacher sees matched alternatives in a pronunciation result. The
 
 ### Inspect sound details
 
-**Step 23B.1d.8c** · In Tools or a course review, replay the phrase and check the wording first. Expand a word and open **Sound details**. Each button shows a sound in the International Phonetic Alphabet (IPA) and Azure’s accuracy score out of 100. Choose a sound with a tap, Enter or Space. The play button replays the surrounding phrase.
+**Step 23B.1d.8c · [Deployed in PR #105](../deploy/render.md#staging-results-for-pr-105).** In Tools or a course review, replay the phrase and check the wording first. Expand a word and open **Sound details**. Each button shows a sound in the International Phonetic Alphabet (IPA) and Azure’s accuracy score out of 100. Choose a sound with a tap, Enter or Space. The play button replays the surrounding phrase.
 
 - A single lowest score opens selected. When several sounds share the lowest score, listen to the whole word first. When **Wording differs** appears, the sound sequence follows Azure’s word and starts without a selection.
 - The expected sound comes from Azure’s recognition of spontaneous speech. Azure can rank that sound first even when its accuracy is low. A different leading match suggests a possible difference. Tied matches have equal rank. If estimates are unavailable, the score can still be useful.
