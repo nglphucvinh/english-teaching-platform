@@ -1,6 +1,6 @@
 # Speaking transcriber for teachers
 
-**[Guided pronunciation review](azure-pronunciation.md#compare-azure-and-whisper), [private review folders](#organize-private-reviews), [transcript updates](#update-feedback-after-correcting-a-transcript) and [simple English rewrites](#choose-the-feedback-style) are on Render staging · 2 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**[Guided pronunciation review](azure-pronunciation.md#compare-azure-and-whisper) with [private sound details](../deploy/render.md#staging-results-for-pr-105), [private review folders](#organize-private-reviews), [transcript updates](#update-feedback-after-correcting-a-transcript) and [simple English rewrites](#choose-the-feedback-style) are on Render staging · 2 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Private assessments in Tools
 
@@ -159,7 +159,7 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | 23B.1d.7c · Folder deletion | Keep reviews by default. | Verify counts, processing and stale confirmations. |
 | 23B.1d.7d · Finding and filing | Search, filter, sort and file during upload. | Check the selected folder and mobile controls. |
 | [23B.1d.8a–8b · Guided review](azure-pronunciation.md#compare-azure-and-whisper) | Compare Azure and Whisper wording before listening for pronunciation. | Check occurrence choices across filters and pages. |
-| [23B.1d.8c · Sound details](azure-pronunciation.md#inspect-sound-details) | Inspect IPA accuracy and possible matches in context. | Check tied ranks, missing data and older clips. Keep the sound list private. |
+| [23B.1d.8c · Sound details](azure-pronunciation.md#inspect-sound-details) | Inspect IPA accuracy and possible matches in context. | [Deployed in PR #105](../deploy/render.md#staging-results-for-pr-105). Check tied ranks, missing data and older clips. Keep the sound list private. |
 | [23B.1e · Tutor validation](../BRD.md#speaking-transcriber-sequence) | Compare suggestions with tutor judgments. | Evaluate false alarms, missed issues, cost and teacher time. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 

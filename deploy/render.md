@@ -193,16 +193,16 @@ For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verif
 
 ### Verify pronunciation sound details
 
-Deploy the API with [migration 0044](../backend/migrations/0044_pronunciation_sound_details.sql) before the frontend. It adds a nullable `pronunciation_results.sound_details` JSONB column. Existing API replicas can still read the original evidence during rollout. Older assessments have no detailed list and need no backfill. Keep 0044 in the migration history if reverting application changes. No credentials or budget changes are needed. The offline Speech runtime check verifies IPA and five candidate sounds.
+**[Step 23B.1d.8c is deployed on Render staging and migration 0044 is verified](#staging-results-for-pr-105).** Deploy the API before the frontend. [Migration 0044](../backend/migrations/0044_pronunciation_sound_details.sql) adds a nullable `pronunciation_results.sound_details` JSONB column. Existing API replicas can still read the original evidence during rollout. Older assessments have no detailed list and need no backfill. Keep 0044 in the migration history if reverting application changes. No credentials or budget changes are needed. The offline Speech runtime check verifies IPA and five candidate sounds.
 
-Verify migration 44 succeeded on staging Neon. Check for the nullable JSONB column and validated constraint without reading private results.
+To repeat the schema check on staging Neon, expect version 44 with success, a nullable JSONB column without a default and a validated constraint matching the migration. These queries read only metadata.
 
 ```sql
 SELECT version, success FROM _sqlx_migrations WHERE version = 44;
-SELECT data_type, is_nullable FROM information_schema.columns
+SELECT data_type, is_nullable, column_default FROM information_schema.columns
 WHERE table_schema = 'public' AND table_name = 'pronunciation_results'
   AND column_name = 'sound_details';
-SELECT convalidated FROM pg_constraint
+SELECT convalidated, pg_get_constraintdef(oid) FROM pg_constraint
 WHERE conrelid = 'public.pronunciation_results'::regclass
   AND conname = 'sound_details_match_cues';
 ```
@@ -347,6 +347,19 @@ Keep the [Render health check](https://render.com/docs/health-checks) on its def
 ### Optional speaking provider
 
 With the current API migrations applied, open **etp-api-staging → Environment**. For Groq, add `SPEAKING_PROVIDER=groq` and set `GROQ_API_KEY` to a fresh project key. For OpenAI, select `openai` and configure `OPENAI_API_KEY`. Save and deploy the API, then deploy the updated frontend. Keep secrets off the static site. See [provider selection and permission scope](../README.md#transcriber-api-and-deployment). Confirm the displayed name before testing with a synthetic sample.
+
+### Staging results for PR 105
+
+[PR #105](https://github.com/nglphucvinh/english-teaching-platform/pull/105) merged into `main` at [`6ab8b8a`](https://github.com/nglphucvinh/english-teaching-platform/commit/6ab8b8ad9cfc1435111394c69df39cc4290657c6) on 2 January 2027 at 05:54 UTC. [Main CI passed](https://github.com/nglphucvinh/english-teaching-platform/actions/runs/53256832940). The owner confirmed the Render staging deployment of [private sound details](../docs/azure-pronunciation.md#inspect-sound-details) for Step 23B.1d.8c.
+
+**Neon verification** · On the `production` branch of the `etp-staging` project, `neondb` recorded [migration 0044](../backend/migrations/0044_pronunciation_sound_details.sql) (`pronunciation sound details`) at 05:58:03 UTC. At 06:06:28 UTC a read-only transaction confirmed 43 successful SQLx migrations and zero failures. Every version and SHA-384 checksum matched the [merged migration files](https://github.com/nglphucvinh/english-teaching-platform/tree/6ab8b8ad9cfc1435111394c69df39cc4290657c6/backend/migrations).
+
+- `public.pronunciation_results.sound_details` is nullable JSONB with no default. Older results can retain their original evidence without a backfill.
+- The validated `sound_details_match_cues` constraint permits a null column. Otherwise it requires an array, a `cues` key in `evidence` and equal array lengths. The check covered the schema and migration history without reading assessment rows or changing data.
+
+**Public checks** · At 06:06 UTC, [direct API health](https://etp-api-staging.onrender.com/api/health) and [health through the site](https://etp-web-staging.onrender.com/api/health) returned HTTP 200 with application and database status `ok`. Both hosts returned 204 for `/api/live` and 401 for anonymous `/api/auth/me`. The JavaScript entry point, clip helper and `english-platform-frontend-0e497ee7cc2aa91e_bg.wasm` returned 200 and matched the [staging page](https://etp-web-staging.onrender.com/) SHA-384 integrity values. The WebAssembly bundle contained **Sound details**, **Azure sound accuracy**, **Check the wording first** and the legacy **Lowest sound score** label.
+
+**Still open** · [Run the signed-in walkthrough](#verify-pronunciation-sound-details) with synthetic speech in Tools and a course. Check phrase replay on a physical phone, saved and older assessments, quota reuse and student privacy before tutor validation.
 
 ### Staging results for PR 103
 
