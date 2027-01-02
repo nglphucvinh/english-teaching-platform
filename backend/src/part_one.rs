@@ -8,6 +8,33 @@ use std::time::Duration;
 const INVALID: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 const CONFLICT: StatusCode = StatusCode::CONFLICT;
 
+// Hold the review lock through quota reservation and commit before network I/O.
+// Each dispatch gets a fresh lease longer than the provider timeout (at most
+// 240 seconds). An expired worker must never revive itself, even if the retry
+// has not yet claimed a new generation.
+pub(crate) async fn renew(
+    tx: &mut sqlx::PgConnection,
+    id: i64,
+    generation: i64,
+    stage: &str,
+) -> Result<(), StatusCode> {
+    let claim = sqlx::query(
+        "UPDATE speaking_reviews SET auto_until=clock_timestamp()+interval '10 minutes'
+         WHERE file_id=$1 AND draft_generation=$2 AND auto_stage=$3
+           AND auto_until>clock_timestamp() AND ai_status='ready' AND released IS NULL",
+    )
+    .bind(id)
+    .bind(generation)
+    .bind(stage)
+    .execute(tx)
+    .await
+    .map_err(database_error)?;
+    if claim.rows_affected() != 1 {
+        return Err(CONFLICT);
+    }
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Plan {
@@ -147,6 +174,8 @@ pub(crate) async fn regenerate(
     let clip = input.clip.map(Vec::from).or(prior).ok_or(CONFLICT)?;
     let generation = sqlx::query_scalar(
         "UPDATE speaking_reviews SET draft_generation=draft_generation+1, auto_clip=$2,
+           auto_suggestion=CASE WHEN auto_stage=$3 AND auto_clip=$2 AND NOT (content ? 'auto_words')
+                                THEN auto_suggestion END,
            version=version+CASE WHEN content ? 'auto_words' THEN 1 ELSE 0 END,
            content=content-'auto_words',auto_stage=$3, auto_error=NULL, auto_until=clock_timestamp()+interval '10 minutes',
            preview_finished_at=NULL,preview_announced=false WHERE file_id=$1 RETURNING draft_generation")
@@ -310,8 +339,8 @@ impl Draft {
 
         self.version = sqlx::query_scalar(
             "UPDATE speaking_reviews SET version=version+CASE WHEN content=$4 THEN 0 ELSE 1 END,
-             content=$4,auto_generated=$5,auto_stage=$6,saved_at=clock_timestamp()
-             WHERE file_id=$1 AND draft_generation=$2 AND version=$3 AND auto_until>now()
+             content=$4,auto_generated=$5,auto_stage=$6,auto_suggestion=NULL,saved_at=clock_timestamp()
+             WHERE file_id=$1 AND draft_generation=$2 AND version=$3 AND auto_until>clock_timestamp()
                AND ai_status='ready' AND released IS NULL RETURNING version",
         )
         .bind(job.id)
@@ -337,7 +366,7 @@ async fn process(
     let id = job.id;
     let mut draft: Draft = sqlx::query_as(
         "SELECT version,az_tries,auto_stage,auto_clip,content,auto_generated FROM speaking_reviews
-         WHERE file_id=$1 AND private_owner=$2 AND draft_generation=$3 AND auto_until>now()",
+         WHERE file_id=$1 AND private_owner=$2 AND draft_generation=$3 AND auto_until>clock_timestamp()",
     )
     .bind(id)
     .bind(user.id)
@@ -385,7 +414,11 @@ async fn process(
             Extension(user.clone()),
             State(state.clone()),
             Path(ItemPath { course: None, id }),
-            Json(overall::Request::for_review(version, targets)),
+            Json(overall::Request::for_review(
+                version,
+                job.generation,
+                targets,
+            )),
         )
         .await?;
         Ok::<_, StatusCode>(output)

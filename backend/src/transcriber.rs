@@ -679,6 +679,7 @@ pub(super) async fn save(
     // comparison of its local and acknowledged snapshots can settle.
     let saved: Value = sqlx::query_scalar(
         "UPDATE speaking_reviews SET
+        auto_suggestion=CASE WHEN content=$3 THEN auto_suggestion END,
         version=version+CASE WHEN content=$3 THEN 0 ELSE 1 END,
         saved_at=CASE WHEN content=$3 THEN saved_at ELSE now() END,content=$3
         WHERE file_id=$1 AND (version=$2 OR content=$3) AND (auto_until IS NULL OR auto_until<=now())

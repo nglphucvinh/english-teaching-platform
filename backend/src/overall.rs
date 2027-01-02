@@ -6,14 +6,22 @@ use std::{sync::LazyLock, time::Duration};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
+    // Only a server-owned Part 1 worker may claim a lease or reuse its result.
+    #[serde(skip)]
+    automatic: Option<i64>,
     version: i64,
     rewrite_simple_english: Option<bool>,
     transcript_update: Option<Vec<Target>>,
 }
 
 impl Request {
-    pub(super) fn for_review(version: i64, transcript_update: Option<Vec<Target>>) -> Self {
+    pub(super) fn for_review(
+        version: i64,
+        generation: i64,
+        transcript_update: Option<Vec<Target>>,
+    ) -> Self {
         Self {
+            automatic: Some(generation),
             version,
             transcript_update,
             rewrite_simple_english: None,
@@ -146,11 +154,13 @@ pub(crate) async fn suggest(
             sqlx::query_as::<_, (i64, DbJson<Review>, DbJson<Vec<String>>)>(
                 "SELECT draft_generation, content, questions FROM speaking_reviews
              WHERE file_id=$1 AND version=$2 AND released IS NULL AND content IS NOT NULL
+             AND ($3::bigint IS NOT NULL OR auto_until IS NULL OR auto_until<=clock_timestamp())
              AND ai_status='ready' AND speech_provider='Groq' AND ai_authorized_at IS NOT NULL
              AND (ai_mode='private' OR (ai_mode='request' AND allow_transcription))",
             )
             .bind(id)
             .bind(input.version)
+            .bind(input.automatic)
             .fetch_optional(tx)
             .await
             .map_err(database_error)?
@@ -184,6 +194,30 @@ pub(crate) async fn suggest(
                 .any(|s| s.trim().is_empty() || !valid(s, 2000)))
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    // A retry owns a new generation but can still apply the last validated
+    // response to the exact same draft version, stage and ordered targets.
+    let stage = if input.transcript_update.is_some() {
+        "transcripts"
+    } else {
+        "overall"
+    };
+    if let Some(generation) = input.automatic {
+        part_one::renew(&mut tx, id, generation, stage).await?;
+        let cached: Option<Value> = sqlx::query_scalar(
+            "SELECT auto_suggestion->'response' FROM speaking_reviews
+             WHERE file_id=$1 AND auto_suggestion->'version'=to_jsonb(version)
+               AND auto_suggestion->>'stage'=auto_stage AND auto_suggestion->'targets'=$2",
+        )
+        .bind(id)
+        .bind(json!(input.transcript_update))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        if let Some(response) = cached {
+            tx.commit().await.map_err(database_error)?;
+            return Ok(Json(response));
+        }
     }
     let _slot = provider.slots.try_acquire().map_err(|_| {
         tracing::warn!(code = "busy", "overall feedback queue full");
@@ -268,6 +302,26 @@ pub(crate) async fn suggest(
     let mut tx = access(&state.database, &user, course, true, false).await?;
     if snapshot(&mut tx).await? != saved {
         return Err(StatusCode::CONFLICT);
+    }
+    if let Some(generation) = input.automatic {
+        // Persist before returning to the worker. A crash or failed draft
+        // checkpoint must not require a second successful provider request.
+        let saved = sqlx::query(
+            "UPDATE speaking_reviews SET auto_suggestion=$4
+             WHERE file_id=$1 AND draft_generation=$2 AND auto_stage=$3
+               AND auto_until>clock_timestamp()",
+        )
+        .bind(id)
+        .bind(generation)
+        .bind(stage)
+        .bind(json!({"version":input.version, "stage":stage,
+                     "targets":input.transcript_update, "response":feedback}))
+        .execute(&mut *tx)
+        .await
+        .map_err(database_error)?;
+        if saved.rows_affected() != 1 {
+            return Err(StatusCode::CONFLICT);
+        }
     }
     tx.commit().await.map_err(database_error)?;
     call.success();

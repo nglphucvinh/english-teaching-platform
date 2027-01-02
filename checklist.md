@@ -488,7 +488,7 @@ The [live SDK probe](docs/azure-pronunciation.md#live-sound-validation) returned
 - [x] Refine fluency and pronunciation, then write the overall goal from the saved criteria.
 - [x] Reopen with recording and saved evidence, save transcript and word changes and regenerate while preserving teacher edits.
 - [x] Exercise partial failure, duplicate submission, quota reuse and mobile-width review with local fixtures.
-- [ ] Deploy [migration 0045](backend/migrations/0045_part_one_review.sql) and API before the frontend. Check synthetic speech with live providers on staging, including a physical phone and recovery after leaving the page.
+- [ ] Deploy migrations [0045](backend/migrations/0045_part_one_review.sql) and [0046](backend/migrations/0046_part_one_suggestion.sql) with the API before the frontend. Check synthetic speech with live providers on staging, including a physical phone and recovery after leaving the page.
 
 **Follow-up phases**
 

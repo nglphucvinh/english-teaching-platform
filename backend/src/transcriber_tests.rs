@@ -3569,8 +3569,17 @@ async fn part_one_fixture(
     scenario: Coach,
     clip: Value,
 ) -> (Class, i64, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    part_one_with_gate(pool, scenario, clip, None).await
+}
+
+async fn part_one_with_gate(
+    pool: &PgPool,
+    scenario: Coach,
+    clip: Value,
+    coach_gate: Option<CoachGate>,
+) -> (Class, i64, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
     let calls = Arc::new(AtomicUsize::new(0));
-    let (provider, server) = mock_coach(calls.clone(), scenario).await;
+    let (provider, server) = mock_coach_with_gate(calls.clone(), scenario, coach_gate).await;
     let gate = Arc::new(tokio::sync::Notify::new());
     let client = Client::with_pronunciation(
         pool,
@@ -3825,5 +3834,167 @@ async fn part_one_retries_only_the_overall_after_invalid_suggestion(pool: PgPool
         }
     }
     assert_eq!(calls.load(Ordering::SeqCst), 4);
+    server.abort();
+}
+
+#[sqlx::test]
+async fn part_one_renews_before_dispatch_and_rejects_overlapping_retries(pool: PgPool) {
+    // Simulate arriving at the final stage with little time left on the lease.
+    sqlx::raw_sql(
+        "CREATE FUNCTION short_lease() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN NEW.auto_until=clock_timestamp()+interval '30 seconds'; RETURN NEW; END; $$;
+         CREATE TRIGGER shorten BEFORE UPDATE OF auto_stage ON speaking_reviews
+         FOR EACH ROW WHEN (NEW.auto_stage='overall') EXECUTE FUNCTION short_lease();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let (c, id, calls, server) = part_one_with_gate(
+        &pool,
+        Coach::Success,
+        json!([0, 180000]),
+        Some(CoachGate::Overall(barrier.clone())),
+    )
+    .await;
+    tokio::time::timeout(std::time::Duration::from_secs(10), barrier.wait())
+        .await
+        .unwrap();
+    let (version, generation, renewed): (i64, i64, bool) = sqlx::query_as(
+        "SELECT version,draft_generation,auto_until>clock_timestamp()+interval '9 minutes'
+         FROM speaking_reviews WHERE file_id=$1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(renewed);
+    let url = format!("{TOOLS}/{id}");
+    c.client
+        .call(
+            "POST",
+            &format!("{url}/regenerate"),
+            &c.teacher,
+            json!({"version":version,"generation":generation}),
+            409,
+        )
+        .await;
+    c.client
+        .call(
+            "POST",
+            &format!("{url}/overall"),
+            &c.teacher,
+            json!({"version":version}),
+            409,
+        )
+        .await;
+    barrier.wait().await;
+    assert_eq!(wait_for(&c, &url, "ready").await["auto_stage"], "complete");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    server.abort();
+
+    // Even with the review lock, a stale worker cannot renew a replacement's
+    // lease, switch stages, or resurrect an expired claim.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query(
+        "UPDATE speaking_reviews SET auto_stage='coaching',
+                 auto_until=clock_timestamp()+interval '1 minute' WHERE file_id=$1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for (g, stage) in [(generation - 1, "coaching"), (generation, "azure")] {
+        assert_eq!(
+            crate::transcriber::part_one::renew(&mut tx, id, g, stage).await,
+            Err(StatusCode::CONFLICT)
+        );
+    }
+    sqlx::query("UPDATE speaking_reviews SET auto_until=clock_timestamp() WHERE file_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::transcriber::part_one::renew(&mut tx, id, generation, "coaching").await,
+        Err(StatusCode::CONFLICT)
+    );
+}
+
+#[sqlx::test]
+async fn part_one_reuses_both_suggestions_after_interrupted_checkpoints(pool: PgPool) {
+    let (c, id, calls, server) = part_one_fixture(&pool, Coach::Success, json!([0, 180000])).await;
+    let url = format!("{TOOLS}/{id}");
+    let save = format!("/api/tools/drafts/transcriber/{id}");
+    let mut ready = wait_for(&c, &url, "ready").await;
+    let mut draft = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    draft["content"]["answers"][0]["transcript"] = json!("Yes, I like fashion.");
+    let saved = c
+        .client
+        .call(
+            "PUT",
+            &save,
+            &c.teacher,
+            json!({"version":draft["version"],"content":draft["content"]}),
+            200,
+        )
+        .await;
+    ready["version"] = saved["version"].clone();
+    // Only two suggestions remain today. The last retry must still succeed
+    // with a fully used daily allowance.
+    sqlx::query("UPDATE speaking_reviews SET overall_requests=8 WHERE file_id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Drop the first application of each saved response. Sequences survive a
+    // rolled-back checkpoint, so the next attempt can apply the same result.
+    sqlx::raw_sql(
+        "CREATE SEQUENCE applications;
+         CREATE FUNCTION interrupt_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN IF nextval('applications') IN (1,3) THEN RETURN NULL; END IF; RETURN NEW; END; $$;
+         CREATE TRIGGER interrupt BEFORE UPDATE OF auto_suggestion ON speaking_reviews
+         FOR EACH ROW WHEN (OLD.auto_suggestion IS NOT NULL AND NEW.auto_suggestion IS NULL)
+         EXECUTE FUNCTION interrupt_checkpoint();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (stage, requests) in [("transcripts", 2), ("overall", 3), ("complete", 3)] {
+        c.client
+            .call(
+                "POST",
+                &format!("{url}/regenerate"),
+                &c.teacher,
+                json!({"version":ready["version"],"generation":ready["generation"]}),
+                200,
+            )
+            .await;
+        ready = wait_for(&c, &url, "ready").await;
+        assert_eq!(ready["auto_stage"], stage, "{ready}");
+        let (count, pending): (i32, Option<String>) = sqlx::query_as(
+            "SELECT overall_requests,auto_suggestion->>'stage'
+             FROM speaking_reviews WHERE file_id=$1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(count, 7 + requests);
+        assert_eq!(pending.as_deref(), (stage != "complete").then_some(stage));
+        assert_eq!(calls.load(Ordering::SeqCst), requests as usize + 1);
+    }
+    let d = c
+        .client
+        .call("GET", &save, &c.teacher, Value::Null, 200)
+        .await;
+    assert_eq!(d["content"]["answers"][0]["note"], "Explain what you like.");
+    assert_eq!(
+        d["content"]["feedback"],
+        "Link your ideas and practise the last sound in jeans."
+    );
     server.abort();
 }

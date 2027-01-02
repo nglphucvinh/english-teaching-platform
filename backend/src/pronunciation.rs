@@ -523,6 +523,7 @@ impl Evidence {
 }
 
 struct Review<'a> {
+    automatic: Option<i64>,
     course: Option<i64>,
     id: i64,
     user: &'a AuthenticatedUser,
@@ -588,6 +589,7 @@ pub(super) async fn status(
 ) -> Result<Json<Value>, StatusCode> {
     require_role(&user, "teacher")?;
     let review = Review {
+        automatic: None,
         course,
         id,
         user: &user,
@@ -686,6 +688,7 @@ async fn assess_clip(
         return Err(INVALID);
     }
     let review = Review {
+        automatic,
         course,
         id,
         user: &user,
@@ -825,6 +828,7 @@ async fn assess_clip(
         // after acceptance cannot cancel the work or its database writes.
         tokio::spawn(async move {
             let review = Review {
+                automatic: None,
                 course,
                 id,
                 user: &user,
@@ -933,6 +937,9 @@ impl Review<'_> {
         }
         if active_job(&mut tx, id).await? != job {
             return Err(CONFLICT);
+        }
+        if let Some(generation) = self.automatic {
+            transcriber::part_one::renew(&mut tx, id, generation, "azure").await?;
         }
         let lease = reserve(
             &mut tx,
