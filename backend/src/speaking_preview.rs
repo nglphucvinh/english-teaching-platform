@@ -254,13 +254,15 @@ impl Job {
                 let transcript = if let Some(text) = &source.draft_transcript {
                     text.clone()
                 } else {
-                    let text = provider
-                        .transcribe(recording().await?, &source.filename)
+                    let draft = provider
+                        .transcribe(recording().await?, &source.filename, true)
                         .await?;
+                    let words = whisper::timings(&draft.words).map(sqlx::types::Json);
+                    let text = draft.text;
                     check_access().await?;
                     // Preserve Whisper's original wording for correction and feedback retries.
                     let saved = sqlx::query(
-                        "UPDATE speaking_reviews SET draft_transcript=$4
+                        "UPDATE speaking_reviews SET draft_transcript=$4,whisper_words=$5
                          WHERE file_id=$1 AND course_id IS NOT DISTINCT FROM $2 AND draft_generation=$3
                          AND ai_status='working' AND released IS NULL AND content IS NULL
                          AND speech_provider='Groq' AND (ai_mode='private' OR allow_transcription)",
@@ -269,6 +271,7 @@ impl Job {
                     .bind(self.course)
                     .bind(self.generation)
                     .bind(&text)
+                    .bind(words)
                     .execute(&state.database)
                     .await
                     .map_err(database_error)?;

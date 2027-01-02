@@ -47,8 +47,10 @@ pub(super) struct Provider {
 }
 
 #[derive(Deserialize)]
-struct Draft {
-    text: String,
+pub(super) struct Draft {
+    pub text: String,
+    #[serde(default)]
+    pub words: serde_json::Value,
 }
 
 impl Provider {
@@ -107,7 +109,8 @@ impl Provider {
         &self,
         audio: Vec<u8>,
         filename: &str,
-    ) -> Result<String, StatusCode> {
+        word_timings: bool,
+    ) -> Result<Draft, StatusCode> {
         let ext = filename
             .rsplit_once('.')
             .ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?
@@ -129,9 +132,15 @@ impl Provider {
         let form = match self.service {
             Service::Groq => form
                 .text("model", "whisper-large-v3-turbo")
-                .text("language", "en")
-                .text("response_format", "json"),
+                .text("language", "en"),
             Service::OpenAI => form.text("model", "gpt-transcribe"),
+        };
+        let form = match self.service {
+            Service::Groq if word_timings => form
+                .text("response_format", "verbose_json")
+                .text("timestamp_granularities[]", "word"),
+            Service::Groq => form.text("response_format", "json"),
+            Service::OpenAI => form,
         };
         let call = diagnostics::ProviderCall::new("transcription", self.service.name());
         let request = self
@@ -145,7 +154,10 @@ impl Provider {
             return Err(call.failed("invalid_response"));
         }
         call.success();
-        Ok(text.to_owned())
+        Ok(Draft {
+            text: text.to_owned(),
+            words: draft.words,
+        })
     }
 }
 
@@ -271,7 +283,10 @@ impl Attempt {
                 return Err(StatusCode::CONFLICT);
             }
             tx.commit().await.map_err(database_error)?;
-            let text = provider.transcribe(audio, &source.filename).await?;
+            let text = provider
+                .transcribe(audio, &source.filename, false)
+                .await?
+                .text;
             let (mut tx, current) = self.open(&state.database, &user).await?;
             if current.enrollment_version != source.enrollment_version
                 || current.draft_generation != generation

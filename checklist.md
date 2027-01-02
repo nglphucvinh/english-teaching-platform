@@ -4,6 +4,8 @@
 
 **[Private review folders](docs/speaking-transcriber.md#organize-private-reviews)** · [Steps 23B.1d.7a–7d are deployed on Render staging in PR #100](deploy/render.md#staging-results-for-pr-100). Neon is verified through 0042. The [signed-in folder walkthrough](deploy/render.md#verify-private-review-folders) remains open.
 
+**[Guided pronunciation review](docs/azure-pronunciation.md#compare-azure-and-whisper)** · Steps 23B.1d.8a and 8b are pending merge and staging verification. Staging remains on 0042.
+
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
 Use the [flowcharts](docs/flows/README.md) to trace each workflow and this checklist to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
@@ -460,9 +462,18 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Verify [migration 0042](backend/migrations/0042_private_speaking_folders.sql) on staging Neon. [All 41 versions and checksums matched](deploy/render.md#staging-results-for-pr-100) on 2 January 2027. Confirmed the review columns, ownership constraints, indexes and folder status view.
 - [ ] Complete the [signed-in folder walkthrough](deploy/render.md#verify-private-review-folders) on desktop and a physical phone with synthetic reviews. Verify teacher isolation, deletion safeguards and R2 cleanup.
 
+#### Steps 23B.1d.8a and 8b — Guided pronunciation review
+
+Local workspace and browser checks passed with simulated providers. Keep the delivery items open until merge.
+
+- [ ] **23B.1d.8a** Merge private [Whisper word timing](backend/migrations/0043_whisper_words.sql) and conservative alignment with Azure occurrences. Keep legacy reviews and homework usable without timings.
+- [ ] **23B.1d.8b** Merge [Wording differs and All](docs/azure-pronunciation.md#compare-azure-and-whisper) in Tools and courses. Preserve all-page totals, stable occurrence choices and teacher edits.
+- [ ] Verify migration 0043 on staging Neon and run the [signed-in walkthrough](deploy/render.md#verify-pronunciation-word-review) with synthetic speech. Check saved assessments, missing timing data, mobile replay and release privacy.
+
 **Follow-up phases**
 
 - [ ] **23B.1e** Validate with the tutor and record quality, time saved and costs before deciding on classroom use.
+  - [ ] Compare teacher-confirmed mishearings with wording differences. Record missed cases, false alarms and time to review the same clip using each view.
   - [ ] Compare student-written transcripts with recordings. Verify corrected recognition errors improve advice without hiding spoken errors.
   - [ ] Ask learners to explain the advice and try the practice goal. Check that simpler feedback preserves corrections, uncertainty and respectful tone.
   - [ ] Assess longer, spontaneous answers with the tutor using authorized samples. Check uncertain transcripts, mixed speakers, different accents and devices. Document how often proposed replay markers help or mislead the reviewer.

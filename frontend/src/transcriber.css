@@ -142,7 +142,7 @@
 .speech-results dl > div { background: var(--action-faint); padding: 12px; border-radius: 8px; }
 .speech-results dt { font-size: 0.875rem; color: var(--muted); }
 .speech-results dd { font-size: 1.25rem; font-weight: 700; margin: 6px 0 0; color: var(--brand); }
-.voice .speech-word small { margin-top: 4px; color: var(--muted); }
+
 
 .voice .refinement-change {
     justify-content: space-between;
@@ -163,11 +163,45 @@
 .replay-range { padding:12px; background:var(--action-faint); border-radius:8px; scroll-margin-top:5rem; }
 .replay-range span, .replay-nav span { font-size:0.9rem; }
 .replay-nav { border-top:1px solid #dbe3ee; padding-top:12px; }
-.replay-list .speech-word { display:grid; gap:8px 20px; align-items:center; overflow-wrap:anywhere; border-top:1px solid var(--line); grid-template-columns:minmax(0, 1fr) minmax(0, 1.3fr) auto; padding:10px 4px; }
-.replay-list .replay-word { text-align:left; overflow-wrap:anywhere; }
-.replay-list button { min-height:44px; margin:0; }
-.replay-list .excluded { background:var(--action-faint); color:var(--muted); }
-.replay-list .excluded span strong:last-child { display:block; font-size:0.875rem; color:var(--brand); }
+.replay-list { container-type:inline-size; }
+.word-filters { display:flex; flex-wrap:wrap; gap:8px; }
+.replay-list button { min-width:44px; min-height:44px; margin:0; }
+.word-filters button { border:1px solid var(--line); background:white; border-radius:24px; padding:8px 14px; }
+.word-filters [aria-pressed=true] { border-color:var(--action); background:var(--action-faint); color:var(--action); box-shadow:inset 0 0 0 1px var(--action); }
+.word-hint { display:block; margin:8px 0 12px; color:var(--muted); }
+.replay-list .speech-word {
+    display:grid; gap:8px 12px; align-items:start; overflow-wrap:anywhere;
+    border-top:1px solid var(--line); grid-template-columns:44px minmax(0, 1fr) auto; padding:12px 4px;
+}
+.replay-list .replay-word {
+    display:grid; place-items:center; width:44px; height:44px; padding:0; border-radius:50%;
+    border:none; background:var(--action-faint); color:var(--action); cursor:pointer;
+}
+.replay-list .replay-word:hover:enabled { color:white; background:var(--action); }
+.replay-list .replay-word:disabled { opacity:.55; cursor:default; }
+.replay-list .excluded { background:var(--action-faint); }
+.word-details summary { min-height:44px; line-height:1.45; }
+.word-details summary strong, .voice .word-details small { display:block; font-size:.875rem; }
+.voice .word-details small, .word-details time { font-weight:400; color:var(--muted); }
+.word-details time { margin-left:6px; font-size:.875rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.voice .word-details .word-difference { color:#85460f; font-weight:600; }
+.word-evidence { margin-top:8px; }
+.word-comparison { display:flex; flex-wrap:wrap; gap:6px 24px; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:white; margin-bottom:6px; }
+.word-comparison strong { color:var(--brand); }
+@container (max-width: 28rem) {
+    .replay-list .speech-word { gap:8px; padding-inline:0; }
+    .speech-word .replay-word { grid-area:1/1; z-index:1; }
+    .speech-word .word-details { grid-area:1/1/2/-1; }
+    .word-details summary { margin-inline:52px 80px; }
+    .word-details time { margin-left:0; display:block; }
+    .speech-word .link-button { grid-area:1/3; z-index:1; padding-inline:4px; }
+    .word-comparison { flex-direction:column; }
+}
+@container (max-width: 21rem) {
+    .word-details summary { margin-right:0; }
+    .speech-word .link-button { grid-area:2/1/3/-1; border:1px solid var(--line); border-radius:8px; }
+    .word-filters button { flex-grow:1; }
+}
 .word-review-actions { justify-content:flex-end; }
 .word-review-actions .primary-button { margin:0; }
 .word-review-actions span { margin-right:auto; font-weight:600; }
@@ -179,8 +213,6 @@
     .speech-results dd { font-size:1rem; }
     .speech-results dt { font-size:0.8rem; }
     .word-review-actions .primary-button { width:100%; }
-    .replay-list .speech-word { grid-template-columns:minmax(0, 1fr) auto; gap:0 6px; }
-    .replay-list .speech-word span { grid-row:2; grid-column:1/-1; padding-left:8px; }
     .replay-nav { gap:4px; }
     .replay-nav button { padding:8px; }
 }

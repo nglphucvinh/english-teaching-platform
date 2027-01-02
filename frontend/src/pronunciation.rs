@@ -198,6 +198,7 @@ struct Word {
     accuracy: f64,
     flagged: bool,
     sound: Option<Sound>,
+    whisper_word: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -274,6 +275,7 @@ struct PanelState {
     original: StoredValue<BTreeSet<usize>>,
     revision: StoredValue<i32>,
     page: RwSignal<usize>,
+    differences_only: RwSignal<bool>,
     edited_note: RwSignal<bool>,
     generated: RwSignal<bool>,
     retry: RwSignal<Option<Retry>>,
@@ -313,6 +315,7 @@ impl PanelState {
         self.evidence.set(None);
         self.suggestion.set(String::new());
         self.page.set(0);
+        self.differences_only.set(true);
         self.edited_note.set(false);
         self.inform(message);
     }
@@ -634,6 +637,7 @@ pub(super) fn Panel(
         original: StoredValue::new(BTreeSet::new()),
         revision: StoredValue::new(0),
         page: RwSignal::new(0),
+        differences_only: RwSignal::new(true),
         edited_note,
         generated: RwSignal::new(false),
         retry: RwSignal::new(None),
@@ -1034,7 +1038,7 @@ pub(super) fn Panel(
                             </div>
                         })}
                         {if data.attention==0 {"No words were flagged or scored below 75. Listen for clarity, stress and rhythm across the answer."}
-                         else {"Replay each word in context. Exclude a word if Azure misheard the speaker."}}
+                         else {"Listen for clarity in context. Exclude an example if Azure misheard it or you’re unsure. This leaves the transcript unchanged."}}
                         {replay_list(state,audio,data.cues)}
                         <div class="word-review-actions" class:pending=move||pending.get()>
                             <span role="status">{move||{
@@ -1092,10 +1096,82 @@ pub(super) fn Panel(
     }
 }
 
+fn replay_row(
+    state: PanelState,
+    audio: Audio,
+    i: usize,
+    word: &Word,
+    expand: bool,
+) -> impl IntoView + use<> {
+    let cue = &word.cue;
+    let (from, to) = (cue.start_ms, cue.end_ms);
+    let name = format!("{} · {}", cue.word, label(from, to));
+    let replay = format!("Replay {name}");
+    let reason = if word.flagged {
+        "Azure flag"
+    } else {
+        "Lower accuracy"
+    };
+    let sound = word
+        .sound
+        .as_ref()
+        .map(|s| format!("Lowest sound score · {} · {}/100", s.symbol, s.accuracy));
+    let excluded = move || state.excluded.with(|s| s.contains(&i));
+    let toggle = move |_| {
+        state.excluded.update(|s| {
+            if !s.remove(&i) {
+                s.insert(i);
+            }
+            state
+                .pending
+                .set(state.original.with_value(|original| s != original));
+            state.inform("");
+        });
+    };
+    let action = move || if excluded() { "Restore" } else { "Exclude" };
+    let comparison = word.whisper_word.as_ref().map(|other| {
+        view! {
+            <div class="word-comparison">
+                <div>"Azure heard "<strong>{cue.word.clone()}</strong></div>
+                <div>"Whisper heard "<strong>{other.clone()}</strong></div>
+            </div>
+        }
+    });
+    let time = from / 1000;
+    view! {
+        <div class="speech-word" class:excluded=excluded>
+            <button type="button" class="replay-word" aria-label=replay disabled=move||audio.get().is_none()
+                on:click=move |_|play(audio,(from-1200).max(0),to+1200)>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20"><path fill="currentColor" d="M5 3v14l12-7z"/></svg>
+            </button>
+            <details class="word-details" open=expand>
+                <summary>
+                    {cue.word.clone()}<time>{format!("{:02}:{:02}",time/60,time%60)}</time>
+                    <small class:word-difference=comparison.is_some()>
+                        {if comparison.is_some() {"Wording differs"} else {reason}}
+                    </small>
+                    <strong hidden=move||!excluded()>"Excluded from feedback"</strong>
+                </summary>
+                <div class="word-evidence">
+                    {comparison}
+                    <small>{format!("{reason} · Word accuracy {}/100",word.accuracy)}</small>
+                    {sound.map(|text|view!{<small>{text}</small>})}
+                </div>
+            </details>
+            <button type="button" class="link-button" disabled=move||state.busy.get()||!state.refinement.editable.get()
+                aria-label=move||format!("{} {name}",action()) on:click=toggle>{action}</button>
+        </div>
+    }
+}
+
 fn replay_list(state: PanelState, audio: Audio, words: Vec<Word>) -> impl IntoView {
     const PAGE_SIZE: usize = 12;
     let count = words.len();
-    let pages = count.div_ceil(PAGE_SIZE);
+    // Exclusions always address the original occurrence, even in a filtered view.
+    let differences = words.iter().filter(|w| w.whisper_word.is_some()).count();
+    let filtered = move || differences > 0 && state.differences_only.get();
+    let total = move || if filtered() { differences } else { count };
+    let pages = move || total().div_ceil(PAGE_SIZE);
     let heading = NodeRef::<leptos::html::Div>::new();
     let turn = move |page| {
         state.page.set(page);
@@ -1104,62 +1180,50 @@ fn replay_list(state: PanelState, audio: Audio, words: Vec<Word>) -> impl IntoVi
             el.scroll_into_view();
         }
     };
+    let filter = move |only| {
+        state.page.set(0);
+        state.differences_only.set(only);
+    };
     let range = move || {
         let start = state.page.get() * PAGE_SIZE;
-        format!(
-            "Words {}–{} of {count}",
-            start + 1,
-            (start + PAGE_SIZE).min(count)
-        )
+        let n = total();
+        if n == 1 {
+            return if filtered() { "1 difference" } else { "1 word" }.to_owned();
+        }
+        format!("Words {}–{} of {n}", start + 1, (start + PAGE_SIZE).min(n))
     };
     (count > 0).then(|| view! {
         <div class="replay-list">
+            {(differences>0).then(||view!{
+                <div class="word-filters" role="group" aria-label="Filter replay examples">
+                    <button type="button" class="secondary-button" aria-pressed=move||filtered().to_string()
+                        on:click=move |_|filter(true)>{format!("Wording differs ({differences})")}</button>
+                    <button type="button" class="secondary-button" aria-pressed=move||(!filtered()).to_string()
+                        on:click=move |_|filter(false)>{format!("All ({count})")}</button>
+                </div>
+                <small class="word-hint">"Compare Azure with the original Whisper transcript where timings match. Either can be wrong."</small>
+            })}
+            <small class="word-hint" hidden=move||audio.get().is_some()>"Choose Load recording to replay these examples."</small>
             <div class="replay-range" node_ref=heading tabindex="-1">
                 <strong aria-live="polite">{range}</strong>
                 <span>{move||state.excluded.with(|s|format!("{} included · {} excluded",count-s.len(),s.len()))}</span>
             </div>
             {move || {
-                let first = state.page.get() * PAGE_SIZE;
-                words.iter().enumerate().skip(first).take(PAGE_SIZE).map(|(i, word)| {
-                    let cue=&word.cue;
-                    let (from,to)=(cue.start_ms,cue.end_ms);
-                    let replay=format!("{} · {}",cue.word,label(from,to));
-                    let sound=word.sound.as_ref().map(|s|format!("Lowest sound score · {} · {}/100",s.symbol,s.accuracy));
-                    let excluded=move||state.excluded.with(|s|s.contains(&i));
-                    let toggle=move |_| {
-                        state.excluded.update(|s| {
-                            if !s.remove(&i) {s.insert(i);}
-                            state.pending.set(state.original.with_value(|original|s!=original));
-                            state.inform("");
-                        });
-                    };
-                    let action=move||if excluded(){"Restore"}else{"Exclude"};
-                    let name=replay.clone();
-                    view!{
-                        <div class="speech-word" class:excluded=excluded>
-                            <button type="button" class="link-button replay-word" disabled=move||audio.get().is_none()
-                                on:click=move |_|play(audio,(from-400).max(0),to+400)>{replay}</button>
-                            <span>
-                                <strong>{format!("{}/100",word.accuracy)}</strong>
-                                {if word.flagged{" · Azure flag"}else{" · Lower accuracy"}}
-                                <small>{sound}</small>
-                                <strong hidden=move||!excluded()>"Excluded from feedback"</strong>
-                            </span>
-                            <button type="button" class="link-button" disabled=move||state.busy.get()||!state.refinement.editable.get()
-                                aria-label=move||format!("{} {name}",action()) on:click=toggle>{action}</button>
-                        </div>
-                    }
-                }).collect_view()
+                let only=filtered();
+                let first=state.page.get()*PAGE_SIZE;
+                words.iter().enumerate()
+                    .filter(|(_,w)|!only || w.whisper_word.is_some())
+                    .skip(first).take(PAGE_SIZE).enumerate()
+                    .map(|(row,(i,word))|replay_row(state,audio,i,word,only && row==0))
+                    .collect_view()
             }}
-            {(pages>1).then(||view!{
-                <nav class="replay-nav" aria-label="Replay words">
-                    <button type="button" class="secondary-button" disabled=move||state.page.get()==0
-                        on:click=move |_|turn(state.page.get_untracked().saturating_sub(1))>"Previous"</button>
-                    <span>{move||format!("Page {} of {pages}",state.page.get()+1)}</span>
-                    <button type="button" class="secondary-button" disabled=move||state.page.get()+1==pages
-                        on:click=move |_|turn((state.page.get_untracked()+1).min(pages-1))>"Next"</button>
-                </nav>
-            })}
+            <nav class="replay-nav" aria-label="Replay words" hidden=move||{pages()<=1}>
+                <button type="button" class="secondary-button" disabled=move||state.page.get()==0
+                    on:click=move |_|turn(state.page.get_untracked().saturating_sub(1))>"Previous"</button>
+                <span>{move||format!("Page {} of {}",state.page.get()+1,pages())}</span>
+                <button type="button" class="secondary-button" disabled=move||{state.page.get()+1>=pages()}
+                    on:click=move |_|turn(state.page.get_untracked()+1)>"Next"</button>
+            </nav>
         </div>
     })
 }

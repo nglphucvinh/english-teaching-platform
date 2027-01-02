@@ -218,6 +218,7 @@ impl Provider {
                     start_ms: 100,
                     end_ms: 400,
                     word: "comfortable".into(),
+                    whisper_word: None,
                 }],
             };
             // The classroom test uploads a full three-minute synthetic WAV.
@@ -226,6 +227,7 @@ impl Provider {
                     evidence.cues.push(Cue {
                         start_ms: i * 1000,
                         end_ms: i * 1000 + 400,
+                        whisper_word: None,
                         word: match i {
                             25 => "awesome".into(),
                             24 => "family".into(),
@@ -327,6 +329,9 @@ struct Cue {
     start_ms: i32,
     end_ms: i32,
     word: String,
+    // Teacher response only. Never read from Azure or write to cached evidence.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    whisper_word: Option<String>,
     accuracy: f64,
     flagged: bool,
     sound: Option<Sound>,
@@ -352,6 +357,29 @@ struct Evidence {
 }
 
 impl Evidence {
+    async fn compare_whisper(
+        &mut self,
+        tx: &mut sqlx::PgConnection,
+        id: i64,
+    ) -> Result<(), StatusCode> {
+        if self.cues.is_empty() {
+            return Ok(());
+        }
+        let words: Option<sqlx::types::Json<Vec<whisper::Word>>> = sqlx::query_scalar(
+            "SELECT whisper_words FROM speaking_reviews WHERE file_id=$1 AND released IS NULL",
+        )
+        .bind(id)
+        .fetch_one(tx)
+        .await
+        .map_err(database_error)?;
+        if let Some(words) = words {
+            for cue in &mut self.cues {
+                cue.whisper_word = whisper::difference(&words, cue.start_ms, cue.end_ms, &cue.word);
+            }
+        }
+        Ok(())
+    }
+
     fn validate(&mut self, input: &Check) -> Result<(), StatusCode> {
         let score = |n: f64| (0.0..=100.0).contains(&n);
         let text =
@@ -460,16 +488,21 @@ pub(super) async fn status(
     };
     let mut tx = access(&state.database, &user, course, true, false).await?;
     let clip = review.authorized(&mut tx, None).await?;
-    let data = sqlx::query_scalar(
+    let (mut data, evidence): (Value, Option<sqlx::types::Json<Evidence>>) = sqlx::query_as(
         "SELECT jsonb_build_object('state',j.state,'error_status',j.error_status,
            'result',CASE WHEN j.state='ready' THEN jsonb_build_object(
                'cached',false,'revision',p.revision,'excluded',p.excluded,
-               'evidence',p.evidence,'suggestion',p.suggestion,
-               'fluency_suggestion',p.fluency_suggestion,'feedback_issue',j.feedback_issue) END)
+               'suggestion',p.suggestion,
+               'fluency_suggestion',p.fluency_suggestion,'feedback_issue',j.feedback_issue) END),
+               CASE WHEN j.state='ready' THEN p.evidence END
          FROM pronunciation_job_status j LEFT JOIN pronunciation_results p USING(file_id,start_ms,end_ms)
          WHERE j.file_id=$1 AND j.id=$2 AND j.enrollment=$3"
     ).bind(id).bind(query.job).bind(clip.enrollment)
      .fetch_optional(&mut *tx).await.map_err(database_error)?.ok_or(CONFLICT)?;
+    if let Some(sqlx::types::Json(mut evidence)) = evidence {
+        evidence.compare_whisper(&mut tx, id).await?;
+        data["result"]["evidence"] = json!(evidence);
+    }
     Ok(Json(data))
 }
 
@@ -563,6 +596,7 @@ pub(super) async fn assess(
                 result.feedback_rejections = Default::default();
             }
         }
+        result.evidence.compare_whisper(&mut tx, id).await?;
         let generate = input.retry_feedback || input.selection.is_some();
         if generate {
             // Previous coaching diagnostics no longer describe the requested update.
@@ -792,7 +826,7 @@ impl Review<'_> {
         state: &AppState,
         input: &Check,
         job: Option<i64>,
-        evidence: Evidence,
+        mut evidence: Evidence,
     ) -> Result<Assessment, StatusCode> {
         let id = self.id;
         // Save the Azure result before contacting Groq so feedback failures never
@@ -823,6 +857,11 @@ impl Review<'_> {
                 .execute(&mut *tx)
                 .await
                 .map_err(database_error)?;
+        }
+        // Background requests return only a job ID. Attach comparisons on the
+        // authorized status read, so a later permission withdrawal takes effect.
+        if job.is_none() {
+            evidence.compare_whisper(&mut tx, id).await?;
         }
         tx.commit().await.map_err(database_error)?;
         Ok(Assessment {

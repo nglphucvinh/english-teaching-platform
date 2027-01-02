@@ -405,6 +405,7 @@ mod tests {
         result.evidence.cues = (0..26)
             .map(|i| Cue {
                 word: format!("word{i}"),
+                whisper_word: Some("private-alternative".into()),
                 start_ms: i * 1000,
                 end_ms: i * 1000 + 300,
                 accuracy: 60.0,
@@ -423,6 +424,7 @@ mod tests {
             );
         }
         assert!(!payload.to_string().contains("_ms"));
+        assert!(!payload.to_string().contains("private-alternative"));
         assert_eq!(payload["words_assessed"], 24);
     }
 

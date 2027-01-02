@@ -169,8 +169,11 @@ flowchart TD
     Y -->|Yes| E
     Y -->|No| P
     P --> G
-    X -->|Ready| H["Replay words across pages and exclude or restore individual occurrences"]
-    D -->|Saved clip| H
+    X -->|Ready| AW{"Reliable wording differences?"}
+    D -->|Saved clip| AW
+    AW -->|Yes| AX["Compare Azure and original Whisper wording, then replay the phrase"]
+    AW -->|No| H["Review all candidates and exclude or restore individual occurrences"]
+    AX --> H
     H -->|Groq| N["Generate or update feedback if needed"]
     H -->|Without Groq| O["Save any changes to word choices"]
     N --> G["Check the transcript and feedback against the recording"]
