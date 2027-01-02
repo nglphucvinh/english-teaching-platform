@@ -6,6 +6,8 @@
 
 **[Guided pronunciation review](docs/azure-pronunciation.md#compare-azure-and-whisper)** · [PR #103 is deployed on Render staging and migration 0043 is verified](deploy/render.md#staging-results-for-pr-103). The [signed-in walkthrough](deploy/render.md#verify-pronunciation-word-review) remains open.
 
+**[Step 23B.1d.8c · Sound details](docs/azure-pronunciation.md#inspect-sound-details)** · Implemented locally. Merge, deploy and [check new and saved assessments](deploy/render.md#verify-pronunciation-sound-details) in Tools and a course. No new migration.
+
 **Planned work** · [Steps 19–29](#ielts-learning-roadmap) · [Top ten release priorities](BRD.md#next-release-priorities)
 
 Use the [flowcharts](docs/flows/README.md) to trace each workflow and this checklist to track delivery. Check off work once it is verified and merged into `main`. Link the relevant PR beside the completed item and update the next step above. See [project memory](PROJECT_STATUS.md) for implementation details and the [BRD](BRD.md) for product requirements.
@@ -469,6 +471,13 @@ The owner confirmed Step 19 complete after [PR #46](https://github.com/nglphucvi
 - [x] Merge [PR #103](https://github.com/nglphucvinh/english-teaching-platform/pull/103) at `03d124d` and deploy to Render staging. [Confirm main CI, health, anonymous access checks and the frontend bundle](deploy/render.md#staging-results-for-pr-103).
 - [x] Verify [migration 0043](backend/migrations/0043_whisper_words.sql) on staging Neon. [All 42 versions and checksums matched](deploy/render.md#staging-results-for-pr-103) on 2 January 2027. Confirmed the nullable column, validated privacy constraint and enabled cleanup trigger.
 - [ ] Run the [signed-in walkthrough](deploy/render.md#verify-pronunciation-word-review) with synthetic speech. Check saved assessments, missing timing data, mobile replay and release privacy.
+
+#### Step 23B.1d.8c — Private sound details
+
+The [live SDK probe](docs/azure-pronunciation.md#live-sound-validation) returned five matches for all 326 sounds in three synthetic clips. Classroom validation remains open.
+
+- [ ] Merge the [worker](backend/src/azure_speech.py) and [teacher controls](frontend/src/pronunciation/sounds.rs). Keep contextual playback, tied ranks, missing data and legacy results usable. Preserve word choices, teacher edits and the single-sound coaching field.
+- [ ] Deploy the API and frontend to staging. [Check both review paths](deploy/render.md#verify-pronunciation-sound-details) on desktop and a phone, including wording differences, saved clips, quota reuse and student privacy.
 
 **Follow-up phases**
 

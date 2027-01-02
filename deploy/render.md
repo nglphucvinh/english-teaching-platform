@@ -191,6 +191,14 @@ Use these two settings on the API service. Keep the repository root and native R
 
 For Step 23B.1d.1, check a new private Groq preview using synthetic audio. Verify [both automatic updates](../docs/azure-pronunciation.md#automatic-ielts-feedback-refinement), undo one and edit the other. Save, reload and check a different interval. Both teacher choices should remain in place with optional replacements. Confirm that opening the saved interval does not change the draft or Azure usage. Return feedback and check the student copy for reviewed comments only.
 
+### Verify pronunciation sound details
+
+Step 23B.1d.8c adds an optional field to private assessment JSON. No migration, backfill, credential or budget change is needed. The offline Speech runtime check verifies IPA and five candidate sounds. Deploy the API before the frontend and let old replicas drain before testing. Older API versions reject unknown cue fields. If the frontend needs a rollback, keep an API that understands `sounds` so new saved assessments remain readable.
+
+1. Follow the [word review walkthrough](#verify-pronunciation-word-review) with synthetic speech in Tools and a course. On a new interval with replay words, confirm [**Sound details**](../docs/azure-pronunciation.md#inspect-sound-details) starts closed when available. Check keyboard navigation, phone wrapping and phrase replay.
+2. Check that the wording comparison stays first and that selecting a sound leaves the included count, draft and band controls unchanged. Use the local browser tests for deterministic ties and mismatches.
+3. Reopen the same interval and an older one. Check that neither costs another Azure request. Verify the student copy contains only reviewed feedback and no private sound list.
+
 ### Verify pronunciation word review
 
 **[Steps 23B.1d.8a and 8b are deployed on Render staging and migration 0043 is verified](#staging-results-for-pr-103).** No new secret, service or backfill is required. Migration 0043 includes a database trigger so older API replicas can still release feedback and withdraw consent during a rolling deployment. Both operations clear stored word timings before the privacy constraint runs. Use synthetic speech in both Tools and a course. Start a fresh Groq preview and check an interval with a nonzero start. Confirm that word timings were saved using only a presence check, without printing words or the recording. Compare the interval with an older text-only review.

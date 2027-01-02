@@ -202,6 +202,11 @@ impl Provider {
         #[cfg(test)]
         if let Some(gate) = &self.mock {
             gate.notified().await;
+            let detail = |symbol: &str, accuracy, top: &[&str]| SoundDetail {
+                symbol: symbol.into(),
+                accuracy,
+                top: top.iter().map(|s| s.to_string()).collect(),
+            };
             let mut evidence = Evidence {
                 accuracy: 82.5,
                 accuracy_sum: Some(9240.0),
@@ -215,6 +220,17 @@ impl Provider {
                         symbol: "k".into(),
                         accuracy: 60.0,
                     }),
+                    sounds: vec![
+                        detail("k", 60.0, &["k"]),
+                        detail("ʌ", 84.0, &["ə", "ʌ"]),
+                        detail("m", 77.0, &["n"]),
+                        detail("f", 90.0, &[]),
+                        detail("ɚ", 85.0, &["ɚ"]),
+                        detail("t", 92.0, &["t"]),
+                        detail("ə", 98.0, &["ə"]),
+                        detail("b", 88.0, &["b"]),
+                        detail("l", 95.0, &["l"]),
+                    ],
                     start_ms: 100,
                     end_ms: 400,
                     word: "comfortable".into(),
@@ -235,7 +251,28 @@ impl Provider {
                         },
                         accuracy: if i == 25 { 52.0 } else { 70.0 },
                         flagged: true,
-                        sound: None,
+                        // Exercise an older single-sound result and a wording mismatch.
+                        sound: match i {
+                            1 => Some(Sound {
+                                symbol: "ih".into(),
+                                accuracy: 61.0,
+                            }),
+                            25 => Some(Sound {
+                                symbol: "ɔ".into(),
+                                accuracy: 45.0,
+                            }),
+                            _ => None,
+                        },
+                        sounds: if i == 25 {
+                            vec![
+                                detail("ɔ", 45.0, &["ɔ"]),
+                                detail("s", 82.0, &["s"]),
+                                detail("ə", 82.0, &["ə"]),
+                                detail("m", 82.0, &["m"]),
+                            ]
+                        } else {
+                            vec![]
+                        },
                     });
                 }
                 evidence.attention = 26;
@@ -335,6 +372,31 @@ struct Cue {
     accuracy: f64,
     flagged: bool,
     sound: Option<Sound>,
+    // Private to the review. Coaching explicitly selects only the old single sound.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sounds: Vec<SoundDetail>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoundDetail {
+    symbol: String,
+    accuracy: f64,
+    top: Vec<String>,
+}
+
+impl SoundDetail {
+    fn valid(&self) -> bool {
+        let valid_symbol = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 16
+                && !s.chars().any(|c| c.is_control() || c.is_whitespace())
+        };
+        valid_symbol(&self.symbol)
+            && (0.0..=100.0).contains(&self.accuracy)
+            && self.top.len() <= 5
+            && self.top.iter().all(|s| valid_symbol(s))
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -396,6 +458,9 @@ impl Evidence {
             return Err(FAILED);
         }
         for cue in &mut self.cues {
+            if cue.sounds.len() > 24 || !cue.sounds.iter().all(SoundDetail::valid) {
+                cue.sounds.clear();
+            }
             if cue.start_ms < 0
                 || cue.start_ms >= cue.end_ms
                 || cue.end_ms > input.end_ms - input.start_ms
@@ -878,6 +943,31 @@ impl Review<'_> {
 #[cfg(test)]
 mod tests {
     use super::{Assessment, BYTES_PER_MS, Provider, decoded_clip, json};
+
+    #[test]
+    fn optional_sound_details_fail_closed_without_losing_review_words() {
+        let input =
+            serde_json::from_value(json!({"start_ms":500,"end_ms":2000,"attempts":0})).unwrap();
+        let valid = json!({"symbol":"i","accuracy":100,"top":["ɪ","i"]});
+        for sounds in [
+            json!([valid]),
+            json!([{"symbol":"k","accuracy":101,"top":[]}]),
+            json!([{"symbol":"k","accuracy":60,"top":["two words"]}]),
+            json!([{"symbol":"k","accuracy":60,"top":["a","b","c","d","e","f"]}]),
+            json!(vec![valid.clone(); 25]),
+        ] {
+            let mut evidence: super::Evidence = serde_json::from_value(json!({
+                "accuracy":68, "accuracy_sum":68, "words":1, "attention":1,
+                "cues":[{"word":"prefer","start_ms":100,"end_ms":600,"accuracy":68,
+                    "flagged":false,"sounds":sounds}]
+            }))
+            .unwrap();
+            evidence.validate(&input).unwrap();
+            let cue = &evidence.cues[0];
+            assert_eq!(cue.start_ms, 600);
+            assert_eq!(cue.sounds.len(), usize::from(sounds == json!([valid])));
+        }
+    }
 
     #[test]
     fn pronunciation_preserves_fractional_end_and_pads_only_a_small_tail_gap() {

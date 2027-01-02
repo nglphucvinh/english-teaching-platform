@@ -1,5 +1,6 @@
 """Offline native runtime check. Use a generated signal and no Azure credentials."""
 
+import json
 import platform
 import runpy
 import subprocess
@@ -61,6 +62,9 @@ def main(ffmpeg):
     recognizer, stream, assessment = worker["create_recognizer"](sdk, "offline", "southeastasia")
     # Exercise the native push stream, without calling start_continuous_recognition.
     try:
+        settings = json.loads(assessment.to_json())
+        if settings.get("phonemeAlphabet") != "IPA" or settings.get("nbestPhonemeCount") != 5:
+            raise SystemExit("Speech SDK sound configuration mismatch")
         stream.write(samples)
     finally:
         stream.close()

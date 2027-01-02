@@ -1176,7 +1176,7 @@ async fn mock_coach_with_gate(
         let input=body["messages"][1]["content"].as_str().unwrap();
         let coaching: Value = serde_json::from_str(input).unwrap();
         assert!(coaching["review_words"].as_array().unwrap().iter().all(|w|
-            w.get("whisper_word").is_none() && w["word"] != "little" && w["word"] != "some"));
+            w.get("sounds").is_none() && w.get("whisper_word").is_none() && w["word"] != "little" && w["word"] != "some"));
         match coaching["words_assessed"].as_u64().unwrap() {
             112 => {
                 assert!(input.contains("comfortable") && input.contains("82.5"));
@@ -2054,6 +2054,7 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
         .await
         .unwrap();
     assert!(stored["cues"][0].get("whisper_word").is_none());
+    assert_eq!(stored["cues"][0]["sounds"][1]["top"], json!(["ə", "ʌ"]));
     let saved_check = c
         .client
         .call(
@@ -2105,6 +2106,7 @@ async fn pronunciation_release_keeps_only_reviewed_comments(pool: PgPool) {
         .call("GET", &path, &c.student, Value::Null, 200)
         .await;
     assert!(report.get("whisper_words").is_none());
+    assert!(!report.to_string().contains("\"sounds\""));
     assert!(
         sqlx::query_scalar::<_, bool>("SELECT whisper_words IS NULL FROM speaking_reviews")
             .fetch_one(&pool)

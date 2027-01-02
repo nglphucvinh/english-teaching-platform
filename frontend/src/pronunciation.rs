@@ -1,4 +1,7 @@
 //! Teacher-only evidence. Eligible feedback updates the private draft for review.
+#[path = "pronunciation/sounds.rs"]
+mod sounds;
+
 use super::*;
 use leptos::leptos_dom::helpers::window_event_listener_untyped;
 use std::collections::BTreeSet;
@@ -198,6 +201,8 @@ struct Word {
     accuracy: f64,
     flagged: bool,
     sound: Option<Sound>,
+    #[serde(default)]
+    sounds: Vec<sounds::Detail>,
     whisper_word: Option<String>,
 }
 
@@ -1112,9 +1117,11 @@ fn replay_row(
     } else {
         "Lower accuracy"
     };
-    let sound = word
+    let details = (!word.sounds.is_empty()).then(|| sounds::details(word));
+    let legacy = word
         .sound
         .as_ref()
+        .filter(|_| details.is_none())
         .map(|s| format!("Lowest sound score · {} · {}/100", s.symbol, s.accuracy));
     let excluded = move || state.excluded.with(|s| s.contains(&i));
     let toggle = move |_| {
@@ -1155,7 +1162,8 @@ fn replay_row(
                 <div class="word-evidence">
                     {comparison}
                     <small>{format!("{reason} · Word accuracy {}/100",word.accuracy)}</small>
-                    {sound.map(|text|view!{<small>{text}</small>})}
+                    {legacy.map(|text|view!{<small>{text}</small>})}
+                    {details}
                 </div>
             </details>
             <button type="button" class="link-button" disabled=move||state.busy.get()||!state.refinement.editable.get()

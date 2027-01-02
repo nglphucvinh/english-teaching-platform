@@ -41,14 +41,14 @@ The [worker](../backend/src/azure_speech.py) summarizes final utterances from [A
 | Words assessed | Number of word occurrences with an Azure accuracy score |
 | Worth replaying | Count of occurrences explicitly flagged `Mispronunciation` or scoring below 75. An occurrence meeting both conditions counts once. |
 
-The **75** threshold is a provisional practice prompt for tutor validation. New checks keep every replay candidate in playback order, with the lowest-scored phoneme when available. Use **Next** and **Previous** to review 12 at a time. For 26 candidates the pages show 1–12, 13–24 and 25–26. The included and excluded counts cover all pages. Listen for recognition errors before writing feedback. A result with zero candidates still shows the summary. A missing score for every word is an assessment failure.
+The **75** threshold is a provisional practice prompt for tutor validation. New checks keep every replay candidate in playback order, with [sound details](#inspect-sound-details) when available. Use **Next** and **Previous** to review 12 at a time. For 26 candidates the pages show 1–12, 13–24 and 25–26. The included and excluded counts cover all pages. Listen for recognition errors before writing feedback. A result with zero candidates still shows the summary. A missing score for every word is an assessment failure.
 
 ### Compare Azure and Whisper
 
 **Steps 23B.1d.8a and 8b · [Deployed in PR #103](../deploy/render.md#staging-results-for-pr-103).** In Tools and course reviews, new Groq previews request [Whisper word timestamps](https://console.groq.com/docs/speech-to-text) during the original upload. Azure still assesses spontaneous speech without a script. Comparing the results uses no provider requests.
 
 1. When the two recognizers give different words for a clearly matched time, the list opens on **Wording differs**. The first example is expanded. Read **Azure heard** and **Whisper heard**, then replay the phrase. Either recognizer can be wrong. If you reopened a saved clip, choose **Load recording** for playback.
-2. Choose **All** to see every saved candidate in time order. Open a word to see why it appears, its accuracy and the lowest sound score when available. A missing comparison can mean agreement, uncertain timing or unavailable evidence. Listen before drawing conclusions about intelligibility.
+2. Choose **All** to see every saved candidate in time order. Open a word to see why it appears, its accuracy and available sound evidence. A missing comparison can mean agreement, uncertain timing or unavailable evidence. Listen before drawing conclusions about intelligibility.
 3. **Exclude** or **Restore** changes just that occurrence. The totals cover both views and every page. Switching views does not exclude anything. For example, if 3 of 26 differ and you exclude one, 25 stay included. Only an explicit coaching update changes previously generated suggestions.
 
 The comparison uses the original Whisper wording. [Teacher transcript edits](speaking-transcriber.md#update-feedback-after-correcting-a-transcript) stay independent. Manual, OpenAI and older text-only reviews retain the full replay list. If no differences qualify, the filter stays hidden. Rechecking Azure cannot recover missing Whisper timings.
@@ -56,6 +56,20 @@ The comparison uses the original Whisper wording. [Teacher transcript edits](spe
 **Timing and privacy.** [Migration 0043](../backend/migrations/0043_whisper_words.sql) adds optional private timing data. The [matcher](../backend/src/whisper.rs) compares recording-relative intervals, including for clips starting partway through a recording. It requires at least 80 ms of overlap covering at least 70% of each word. It skips competing overlaps and ambiguous tokens. It ignores case and surrounding punctuation and treats straight and curly apostrophes alike. Internal apostrophes and hyphens still distinguish words such as “we’re” and “were” or “re-sign” and “resign”. These provisional thresholds need tutor validation. Invalid timing data leaves transcription usable.
 
 Only the owning teacher sees matched alternatives in a pronunciation result. The underlying timing track stays out of stored Azure evidence, coaching payloads, notifications and released feedback. Release, permission withdrawal or review deletion clears the track. No automatic exclusions, transcript changes or IELTS band adjustments occur.
+
+### Inspect sound details
+
+**Step 23B.1d.8c** · In Tools or a course review, replay the phrase and check the wording first. Expand a word and open **Sound details**. Each button shows a sound in the International Phonetic Alphabet (IPA) and Azure’s accuracy score out of 100. Choose a sound with a tap, Enter or Space. The play button replays the surrounding phrase.
+
+- A single lowest score opens selected. When several sounds share the lowest score, listen to the whole word first. When **Wording differs** appears, the sound sequence follows Azure’s word and starts without a selection.
+- The expected sound comes from Azure’s recognition of spontaneous speech. Azure can rank that sound first even when its accuracy is low. A different leading match suggests a possible difference. Tied matches have equal rank. If estimates are unavailable, the score can still be useful.
+- Listen for intelligibility in context and recurring patterns. A match alone cannot establish a substitution, omission or insertion. The teacher decides what to share and sets every IELTS band.
+
+Opening the panel or selecting a sound changes no exclusions, feedback, transcript or scores. Older checks retain their original lowest sound when available. Opening them never resends audio to fill in missing details.
+
+**Data boundary.** The [worker](../backend/src/azure_speech.py) requests [IPA and five candidate sounds](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-pronunciation-assessment#assess-spoken-phonemes) during the same continuous assessment. Only replay words can carry the optional `sounds` list in the private `pronunciation_results.evidence` JSON. Each entry holds the expected symbol, accuracy and distinct highest-ranked symbols. Candidate scores, lower ranks and sound timings are discarded. Each word allows up to 24 sounds, each symbol up to 16 UTF-8 bytes. Incomplete or overlong sequences fall back to the original single sound where possible. If the worker response exceeds 1 MiB, it drops the detailed lists before retrying serialization.
+
+Groq still gets at most the single lowest sound per included word. New checks use IPA for that symbol. The new list and alternative matches stay out of coaching, notifications and released feedback. Release or deletion clears the private assessment. No new migration, setting or provider is needed.
 
 ### Review recognition errors before sharing
 
@@ -70,7 +84,7 @@ Older results may have saved just 12 candidates. **Recheck with Azure for all wo
 
 Groq coaching and retries follow the review’s [feedback style](speaking-transcriber.md#choose-the-feedback-style). Applying or undoing a rewrite clears cached Groq wording for saved clips. Azure measurements and exclusions stay available. Reopen the saved assessment and choose **Generate Groq feedback** for fresh coaching without another Azure call. After a rewrite, check suggested replacements before using them.
 
-For Groq reviews with the same provider configured, **Check with Azure** asks Groq for coaching by default. Step 23B.1d.1 returns separate pronunciation and pacing suggestions in that request. The follow-up sends summary measurements and included words with scores, flags and available sound evidence. It excludes the recording, full transcript, exercise, timestamps and account details. Older transcription-only requests do not enable Groq coaching. OpenAI reviews still show the Azure assessment. No provider switch occurs.
+For Groq reviews with the same provider configured, **Check with Azure** asks Groq for coaching by default. Step 23B.1d.1 returns separate pronunciation and pacing suggestions in that request. The follow-up sends summary measurements and included words with scores, flags and the single lowest sound when available. It excludes the recording, full transcript, exercise, timestamps and account details. Older transcription-only requests do not enable Groq coaching. OpenAI reviews still show the Azure assessment. No provider switch occurs.
 
 In manual reviews, edit the practice note, then choose **Add to Pronunciation** to append the text to the existing teacher comment. Drafts save automatically. Only course reviews can be returned to a student. **Dismiss note** affects the current view. Reopening a saved assessment restores the original evidence, saved exclusions and latest suggestion. Unapplied edits in the practice note are temporary.
 
@@ -107,6 +121,14 @@ Wait for **Last saved**. Check the transcript and feedback against the recording
 ## Local test result
 
 On 29 December 2026, Speech SDK 1.53.2 assessed the pinned 3.327-second synthetic Samantha clean answer in unscripted English (en-US), with phoneme detail enabled and prosody disabled. Azure returned accuracy 98/100, fluency 99/100, nine words with scores and timings, and 37 phonemes. This confirms one short request worked. It establishes neither classroom accuracy nor an IELTS band. No learner recording was used. The local prompt kept the key in memory only. Verify quota consumption separately in Azure.
+
+## Live sound validation
+
+On 2 January 2027, three synthetic Samantha clips (3.327, 3.316 and 34.713 seconds) ran directly through Speech SDK 1.53.2 in Southeast Asia. Continuous unscripted `en-US` used an empty reference, IPA, five candidates and no prosody. All 326 phonemes across 105 scored words had accuracy, timings and five ranked matches, including 33 phonemes starting after 30 seconds. All 18 phonemes in the four replay words had estimates.
+
+In “warm”, /w/ scored 44 while /w/ still ranked first. In “prefer”, /i/ and /ɪ/ tied. All sounds in “clothes” scored 59. The deliberate change from “jeans” to “beans” produced two different recognized words, both scored 100. These observations support checking wording and listening in context. They establish data availability only. Classroom usefulness and IELTS agreement remain untested.
+
+The direct probe used 41.356 seconds of audio outside the app budget. Azure metering for this run was not verified. No learner audio, Groq or staging database was involved.
 
 ## Integrated F0 test
 

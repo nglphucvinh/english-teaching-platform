@@ -48,6 +48,41 @@ const leaveDialog = page => page.getByRole("dialog", {name:"Leave this review?"}
 const unloadBlocked = page => page.evaluate(() =>
   !window.dispatchEvent(new Event("beforeunload", {cancelable:true})));
 
+async function checkSounds(page, list) {
+  const row=list.locator(".speech-word").first();
+  await row.locator(".word-details > summary").press("Enter");
+  const details=row.locator(".sound-details");
+  assert.equal(await details.getAttribute("open"),null);
+  await details.locator("summary").press("Enter");
+  const sounds=details.getByRole("button");
+  assert.equal(await sounds.count(),9);
+  assert.equal(await sounds.first().getAttribute("aria-pressed"),"true");
+  await details.getByText(/expected \/k\/ first/).waitFor();
+  await sounds.nth(1).press("Space");
+  await details.getByText(/tied \/ə\/ and \/ʌ\//).waitFor();
+  if(mode==="edit") {
+    for (const width of [320,375,1280]) {
+      await page.setViewportSize({width,height:900});
+      assert.ok(await list.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      assert.ok(await sounds.evaluateAll(items=>items.every(b=>b.offsetWidth>=44 && b.offsetHeight>=44)));
+      if(process.env.TEST_SCREENSHOTS) {
+        await row.screenshot({path:process.env.TEST_SCREENSHOTS+"/sounds-"+width+".png"});
+      }
+    }
+  }
+  await sounds.nth(2).click();
+  await details.getByText(/ranked \/n\/ first/).waitFor();
+  await sounds.nth(3).click();
+  await details.getByText(/No match estimate/).waitFor();
+  await list.getByText("26 included · 0 excluded").waitFor();
+  await details.locator("summary").click();
+  const legacy=list.locator(".speech-word").nth(1);
+  await legacy.locator(".word-details > summary").click();
+  await legacy.getByText("Lowest sound score · ih · 61/100").waitFor();
+  assert.equal(await legacy.locator(".sound-details").count(),0);
+  await legacy.locator(".word-details > summary").click();
+}
+
 async function checkProgress(page, panel, tools) {
   const progress = panel.locator(".check-progress");
   const sticky = button(page, "Return to pronunciation check");
@@ -421,6 +456,9 @@ async function checkTools() {
   await tools.getByText("82.5/100").waitFor();
   await panel.getByText("Whisper heard some").waitFor();
   assert.ok(await button(panel,"Replay awesome · 25.000–25.400 s").isDisabled());
+  await button(panel,"All (26)").click();
+  await checkSounds(t,panel.locator(".replay-list"));
+  await button(panel,"Wording differs (1)").click();
   assert.equal(submissions,0);
   assert.equal(await panel.locator(".check-error").count(), 0);
   await tools.locator(".pronunciation > summary").click();
@@ -840,6 +878,11 @@ async function checkClassroom() {
     await replayList.getByText("Whisper heard some").waitFor();
     assert.equal(await replayList.locator(".speech-word").count(),1);
     assert.equal(await button(replayList,"Wording differs (1)").getAttribute("aria-pressed"),"true");
+    const soundToggle=replayList.locator(".sound-details > summary");
+    await soundToggle.click();
+    await replayList.getByText(/Check the wording first/).waitFor();
+    assert.equal(await replayList.locator(".sound-options [aria-pressed=true]").count(),0);
+    await soundToggle.click();
     await button(replayList,"Replay awesome · 25.000–25.400 s").click();
     assert.ok(await t.locator("audio").first().evaluate(player=>player.currentTime>=23 && player.currentTime<27));
     for (const width of [320,375,1280]) {
@@ -860,11 +903,10 @@ async function checkClassroom() {
     await button(replayList,"All (26)").click();
   }
   await t.getByRole("button",{name:/^Replay comfortable · 0\.10/}).waitFor();
-  await replayList.locator(".word-details summary").first().press("Enter");
+  await checkSounds(t,replayList);
   assert.equal(await praat.count(), 0);
   await t.getByText("82.5/100").waitFor();
   await t.getByText("76/100").waitFor();
-  await t.getByText(/Lowest sound score/).waitFor();
   await t.getByText(/Groq reviews all included examples/).waitFor();
   if(mode==="partial") {
     assert.equal(await pronunciation.inputValue(),initial);
