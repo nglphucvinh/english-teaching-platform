@@ -353,6 +353,7 @@ pub(crate) fn Reviews(api: Api, course: Option<i64>, teacher: bool, active: bool
                 <h1>{move||desk.page.with(|p|match p {
                     Some(Screen::Tools)=>"Tools".to_owned(),
                     Some(Screen::New(Some(n)))=>format!("Speaking Part {n} · {}",part_name(n)),
+                    Some(Screen::Review(detail)) if detail.item.automatic=>"Speaking Part 1 · Interview".to_owned(),
                     Some(Screen::Review(detail))=>format!("Speaking Part {}",detail.item.part),
                     _=>"Speaking Assessment".to_owned(),
                 })}</h1>
@@ -711,7 +712,7 @@ fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
             })
     };
     view! {
-        <form class="account-form" on:submit=submit
+        <form class="account-form" class:p1-form=part_one on:submit=submit
             data-unsaved=move||(!title.with(String::is_empty) || !prompts.with(Vec::is_empty) || file.audio.with(Option::is_some)).then_some("true")>
             <fieldset disabled=move||desk.busy.get()>
                 <legend>"New speaking review"</legend>
@@ -719,6 +720,7 @@ fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
                     <option value="">"Choose an enrolled student"</option>
                     {move||students.with(|v|v.iter().map(|m|view!{<option value=m.student_id.to_string()>{format!("{} · {}",m.display_name,m.email)}</option>}).collect_view())}
                 </select></label>})}
+                <part_one::Column guided=part_one>
                 <div class:voice-grid=desk.course.is_some()>
                     <label>"Exercise title"<input required maxlength="200" placeholder="Exercise 5 · Fashion" on:input=move|e|title.set(event_target_value(&e)) /></label>
                     {desk.course.is_none().then(||view!{<folders::Picker desk=desk/>})}
@@ -735,12 +737,14 @@ fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
                     on:input=move|e|prompts.set(questions(&event_target_value(&e)))></textarea>
                     <small>"One question or cue per line, up to 30. Each can have up to 2,000 characters."</small>
                 </label>
-                <ol class="voice-preview">{move||prompts.get().into_iter().map(|q|view!{<li>{q}</li>}).collect_view()}</ol>
-                <speaking::AudioInput file=file recording=RwSignal::new(false) upload_only=true preview_audio=plan.audio
+                <ol class="voice-preview" hidden=part_one>{move||prompts.get().into_iter().map(|q|view!{<li>{q}</li>}).collect_view()}</ol>
+                </part_one::Column>
+                <part_one::Column guided=part_one>
+                <speaking::AudioInput file=file recording=RwSignal::new(false) upload_only=true preview_audio=plan.audio timeline=part_one
                     on:durationchange:capture=move|ev|plan.measure(event_target::<web_sys::HtmlAudioElement>(&ev).duration()) />
+                {part_one.then(||view!{<part_one::Options plan=plan file=file enabled=automatic />})}
                 {if desk.provider.get_value().is_some(){
                     view!{<div class="voice-card voice-mode">
-                        {part_one.then(||view!{<part_one::Options plan=plan file=file enabled=automatic />})}
                         <label>"Prepare feedback"<select aria-label="Prepare feedback" on:change=move|e|{
                             simple.set(false);
                             mode.set(match event_target_value(&e).as_str(){"private"=>"private",_=>"manual"});
@@ -750,14 +754,19 @@ fn Upload(desk: Desk, selected_part: Option<&'static str>) -> impl IntoView {
                         </select></label>
                         <Show when=move||mode.get()=="private">
                             {(provider==SpeechProvider::Groq).then(||view!{<feedback_style::OptionField simple=simple />})}
-                            <small>{if part_one{"Groq transcribes the full recording. After Azure checks the learner’s speech, Groq updates fluency, pronunciation and overall feedback."}else{provider.preview_info()}}" Saving starts processing immediately and may incur charges. "{if desk.course.is_none(){"Only you can access the review."}else{"The preview stays private until you return feedback."}}</small>
+                            <small>{if part_one{"Groq transcribes the full recording. After Azure checks the selected speech, Groq updates fluency, pronunciation and overall feedback."}else{provider.preview_info()}}
+                            {(!part_one).then_some(if desk.course.is_none(){" Saving starts processing immediately and may incur charges. Only you can access the review."}else{" Saving starts processing immediately and may incur charges. The preview stays private until you return feedback."})}</small>
                         </Show>
                         <Show when=move||mode.get()=="manual"><small>"Saving a manual review keeps the recording and questions on the platform."</small></Show>
                     </div>}.into_any()
                 }else{view!{<small>"Automatic transcription is off. You can type the transcript and review the recording manually."</small>}.into_any()}}
+                </part_one::Column>
+                <div class="voice-submit">
+                {part_one.then(||view!{<small>{move||if automatic.get(){"Only you can see this draft. Processing starts when you save and may incur charges."}else{"Only you can see this review."}}</small>})}
                 <button class="primary-button" disabled=move||!ready()>{move||match mode.get(){
                     "private"=>"Save private preview",_=>"Save private review"
                 }}</button>
+                </div>
             </fieldset>
         </form>
     }
@@ -768,7 +777,7 @@ type Audio = NodeRef<leptos::html::Audio>;
 fn play_at(audio: Audio, seconds: i32) {
     if let Some(player) = audio.get_untracked() {
         player.set_current_time(seconds as f64);
-        let _ = player.play();
+        speaking::play(&player);
     }
 }
 
@@ -788,6 +797,7 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
         detail.item.ai_status.as_deref(),
         Some("working" | "failed" | "waiting")
     );
+    let guided = detail.item.automatic && desk.teacher && desk.active;
     let permission = move |_| {
         let text = if allowed {
             "Withdraw permission for future requests? This cannot undo a request already sent."
@@ -814,15 +824,17 @@ fn Review(desk: Desk, detail: Detail) -> impl IntoView {
     };
     view! {
         {desk.course.is_some().then(||view!{<small class="eyebrow">{detail.item.label()}</small>})}
-        <h3>{detail.item.title.clone()}</h3>
-        <speaking::Playback api=desk.api course=desk.course id=id attempt=0 node=audio auto_load=detail.item.auto_stage.is_some()&&!pending
-            on:durationchange:capture=move |ev| set_duration.set(event_target::<web_sys::HtmlAudioElement>(&ev).duration()) />
+        {(!guided).then(||view!{
+            <h3>{detail.item.title.clone()}</h3>
+            <speaking::Playback api=desk.api course=desk.course id=id attempt=0 node=audio
+                on:durationchange:capture=move |ev| set_duration.set(event_target::<web_sys::HtmlAudioElement>(&ev).duration()) />
+        })}
         {if let Some(result)=detail.released{
             view!{<Summary questions=detail.questions result=result audio=audio provider=provider />}.into_any()
         }else if desk.teacher&&desk.active&&pending{
             view!{<Pending desk=desk detail=detail />}.into_any()
         }else if desk.teacher&&desk.active{
-            view!{<Editor desk=desk detail=detail audio=audio duration=duration />}.into_any()
+            view!{<Editor desk=desk detail=detail audio=audio duration=duration set_duration=set_duration />}.into_any()
         }else{
             view!{
                 <ol>{detail.questions.into_iter().map(|q|view!{<li>{q}</li>}).collect_view()}</ol>
@@ -886,7 +898,7 @@ fn Pending(desk: Desk, detail: Detail) -> impl IntoView {
         read_preview_when_visible(desk, detail.preview_item, || true);
     }
     let stopped = RwSignal::new(false);
-    // Keep the playback control mounted while waiting. Stop polling on navigation.
+    // Keep the progress view mounted while waiting. Stop polling on navigation.
     if !failed {
         let nav = desk.nav;
         let current = detail.item.ai_status;
@@ -948,17 +960,29 @@ fn Pending(desk: Desk, detail: Detail) -> impl IntoView {
         }
     };
     view! {
-        <article class="voice-card voice-mode">
-            <h4 role="status">{move||if automatic&&!failed{part_one::stage_label(progress.get().as_deref())}else if waiting{"Waiting for student permission"}else if failed{"Private preview unavailable"}else{"Preparing your private preview…"}}</h4>
+        <article class="voice-card" class:voice-mode=!automatic class:p1-processing=automatic>
+            {automatic.then(||view!{
+                <div class="p1-success">"✓ Private preview saved"</div>
+                <h2>{detail.item.title}</h2>
+            })}
+            <h4 role="status" class:p1-sr=automatic&&!failed>{move||if automatic&&!failed{part_one::stage_label(progress.get().as_deref())}else if waiting{"Waiting for student permission"}else if failed{"Private preview unavailable"}else{"Preparing your private preview…"}}</h4>
             <p>{if waiting{"The recording and questions are available to the student. Processing starts when they agree."}
                 else if failed{"Your recording is saved. Check permission and API availability, or continue with a manual review."}
-                else if automatic{"You can leave now. Find the saved draft in Private review history. Processing continues in the background."}else{provider.preview_info()}}</p>
+                else if automatic{"You can leave now. Processing continues in the background. Find this draft in Private review history."}else{provider.preview_info()}}</p>
             {(automatic && !failed).then(||view!{
+                <small hidden=move||progress.get().is_some()>"If you chose to select timestamps later, the review pauses after transcription."</small>
                 <ol class="part-one-progress" aria-label="Private review progress">
-                    {["Transcript and answer notes","Pronunciation and pace","Fluency and pronunciation feedback","Overall feedback"].into_iter().enumerate().map(|(i,name)|view!{
+                    {["Transcribe the full recording","Check pronunciation and pace","Update fluency and pronunciation","Write overall feedback"].into_iter().enumerate().map(|(i,name)|view!{
                         <li aria-current=move|| (part_one::stage_index(progress.get().as_deref())==i).then_some("step")
                             class:done=move||i.lt(&part_one::stage_index(progress.get().as_deref()))>
-                            <span aria-hidden="true">{move||if part_one::stage_index(progress.get().as_deref())>i{"✓".into()}else{(i+1).to_string()}}</span>{name}
+                            <span aria-hidden="true">{move||if part_one::stage_index(progress.get().as_deref())>i{"✓".into()}else{(i+1).to_string()}}</span>
+                            <strong>{move||if i==2 && progress.get().as_deref()==Some("transcripts"){"Update answer notes and IELTS comments"}else{name}}</strong>
+                            <small>{move||match i.cmp(&part_one::stage_index(progress.get().as_deref())){
+                                std::cmp::Ordering::Less=>"Done",
+                                std::cmp::Ordering::Greater=>"Waiting",
+                                _ if i==1=>"Azure…",
+                                _=>"Groq…",
+                            }}</small>
                         </li>
                     }).collect_view()}
                 </ol>
@@ -1112,7 +1136,13 @@ fn Generated(
 }
 
 #[component]
-fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -> impl IntoView {
+fn Editor(
+    desk: Desk,
+    detail: Detail,
+    audio: Audio,
+    duration: ReadSignal<f64>,
+    set_duration: WriteSignal<f64>,
+) -> impl IntoView {
     let private = desk.course.is_none();
     let id = detail.item.id;
     let count = detail.questions.len();
@@ -1376,20 +1406,24 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
         _ => None,
     };
     let has_feedback = !matches!(stage, Some("select" | "azure"));
+    let complete = matches!(stage, Some("complete" | "protected"));
+    let protected = stage == Some("protected");
+    let editing = RwSignal::new(!managed);
+    let reading = move || managed && !editing.get();
+    let title = detail.item.title.clone();
+    let original_transcript = detail.generated.clone().unwrap_or_default();
     let panel=view!{
         <div hidden=move||preview.get()>
             <pronunciation::Panel automatic=automatic desk=desk id=id status=detail.pronunciation audio=audio duration=duration remaining=remaining append=append refinement=refinement checking=checking assessing=assessing pending=pending_words edited_note=edited_note switching=switching />
         </div>
     }.into_any();
-    let (before, after) = if managed {
-        (None, Some(panel))
-    } else {
-        (Some(panel), None)
+    let (before, selection, after) = match (managed, has_feedback) {
+        (false, _) => (Some(panel), None, None),
+        (true, false) => (None, Some(panel), None),
+        (true, true) => (None, None, Some(panel)),
     };
-    view! {
-        {draft.notice()}
-        {before}
-        <fieldset class="voice-editor account-form" class:guided=managed disabled=move||desk.busy.get()||!draft.editable() hidden=move||preview.get()>
+    let options = view! {
+            <part_one::Extra compact=managed summary="Review options and original transcript">
             {assisted.then(||view!{
                 <div class="voice-card voice-mode">
                     <small class="eyebrow" hidden=managed>{format!("Private preview · {} draft",provider.name())}</small>
@@ -1398,26 +1432,55 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                             message=message overall=overall style=style switching=switching
                             blocked=Signal::derive(move||checking.get()||pending_words.get()||edited_note.get()) />
                     })}
-                    <h4 role="status">{if managed{label}else{"Check the transcript and feedback"}}</h4>
-                    <p>{if managed{hint}else{"Listen for recognition errors and edit the answers and comments below. Recheck all four criteria after changing a transcript. Only you can see this draft."}}</p>
+                    <h4 role="status" hidden=managed>"Check the transcript and feedback"</h4>
+                    <p hidden=managed>"Listen for recognition errors and edit the answers and comments below. Recheck all four criteria after changing a transcript. Only you can see this draft."</p>
                 </div>
             })}
             {(assisted&&provider==SpeechProvider::Groq).then(||view!{
                 <p hidden=managed>"The first draft uses the transcript. A pronunciation check can update feedback on pacing and pronunciation. Listen to verify the suggestions."</p>
-                <details><summary>"Original Whisper transcript"</summary><p class="task-copy">{detail.generated.clone().unwrap_or_default()}</p></details>
+                <details><summary>"Original Whisper transcript"</summary><p class="task-copy">{original_transcript}</p></details>
             })}
             {can_suggest.then(||view!{<part_one::Extra compact=managed summary="Choose individual feedback updates"><transcript_feedback::Batch updates=updates /></part_one::Extra>})}
+            </part_one::Extra>
+    }.into_any();
+    let (legacy_options, review_options) = if managed {
+        (None, Some(options))
+    } else {
+        (Some(options), None)
+    };
+    view! {
+        {managed.then(||view!{
+            <div class="p1-row p1-title">
+                <h2>{title}</h2>
+                <span class="p1-pill" class:warning=!complete role="status">{label}</span>
+            </div>
+        })}
+        {draft.notice()}
+        {before}
+        <fieldset class="voice-editor account-form" class:guided=managed class:previewing=move||managed&&preview.get()
+            disabled=move||desk.busy.get()||!draft.editable() hidden=move||!managed&&preview.get()>
+            {(managed && !complete).then(||view!{<div class="p1-alert" role="status">{hint}</div>})}
+            {legacy_options}
             <div class="review-layout">
-            <div class="review-pane">
-            {managed.then(||view!{<h3>"Check transcript"</h3>})}
+            <div class="review-pane p1-transcript">
+            {managed.then(||view!{
+                <div class="p1-row">
+                    <h3>{if has_feedback{"Check transcript"}else{"Select learner speech"}}</h3>
+                    <small>{move||duration.get().is_finite().then(||format!("Full audio · {}",part_one::clock(duration.get().floor() as i32 * 1000)))}</small>
+                </div>
+                <speaking::Playback api=desk.api course=desk.course id=id attempt=0 node=audio auto_load=true
+                    on:durationchange:capture=move|ev|set_duration.set(event_target::<web_sys::HtmlAudioElement>(&ev).duration()) />
+            })}
+            {selection}
+            {(managed&&!has_feedback).then(||view!{<h3>"Check transcript"</h3>})}
             {(legacy || (detail.cancelled && detail.generated.is_some())).then(||view!{<Generated provider=provider desk=desk id=id allowed=legacy&&detail.item.allowed requested=legacy initial=detail.generated answers=answers share=share editor=editor />})}
             {detail.questions.into_iter().enumerate().map(|(i,q)|{
                 let seconds=move||answers.with(|a|a[i].seconds);
                 let update_time=move|s|{invalidate();answers.update(|a|a[i].seconds=s)};
                 view!{
-                    <article class="voice-card">
+                    <article class="voice-card answer-card">
                         <h4>{format!("{}. {q}",i+1)}</h4>
-                        <part_one::Extra compact=managed summary="Answer playback time">
+                        <transcript_feedback::AnswerFields updates=updates i=i private=private compact=managed>
                         <div class="course-actions">
                             <label>"Start in seconds (optional)"<input type="number" min="0" max="86400" step="1"
                                 prop:value=move||seconds().map(|s|s.to_string()).unwrap_or_default()
@@ -1428,24 +1491,44 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
                             <button class="link-button" disabled=move||audio.get().is_none()||seconds().is_none()
                                 on:click=move|_|if let Some(s)=seconds(){play_at(audio,s)}>"Play answer"</button>
                         </div>
-                        </part_one::Extra>
-                        <transcript_feedback::AnswerFields updates=updates i=i private=private compact=managed />
+                        </transcript_feedback::AnswerFields>
                     </article>
                 }
             }).collect_view()}
             {after}
             </div>
-            <div class="review-pane">
+            <div class="review-pane p1-feedback">
+            {managed.then(||view!{
+                <div class="p1-row">
+                    <h3>"IELTS feedback"</h3>
+                    <button class="link-button" type="button" aria-expanded=move||editing.get().to_string()
+                        on:click=move|_|editing.update(|open| *open = !*open)>{move||if editing.get(){"Done"}else{"Edit"}}</button>
+                </div>
+                {(!has_feedback).then(||view!{<small>"Feedback from the transcript only. The pronunciation and pace check is pending."</small>})}
+            })}
             {automatic.filter(|_|has_feedback).map(|auto|view!{
-                <aside class="voice-card voice-mode" hidden=move||!changes.get()&&retry.is_none()>
-                    <strong role="status">{move||if changes.get(){"Feedback may be out of date"}else{"Feedback incomplete"}}</strong>
-                    <small>"Update affected comments and the overall goal together. Your edits stay in place. Uses saved Azure results."</small>
-                    <div class="course-actions"><button type="button" class="primary-button" disabled=move||!auto.allowed.get()
-                        on:click=move|_|auto.submit.run(json!({}))>{move||if changes.get(){"Regenerate feedback"}else{retry.unwrap_or("Regenerate feedback")}}</button></div>
+                <aside class="p1-update" class:needs-update=move||changes.get()||retry.is_some()>
+                    <strong role="status">{move||if changes.get(){"Feedback may be out of date"}else if retry.is_some(){"Feedback incomplete"}else if protected{"Your edits were kept"}else{"✓ All four criteria and overall feedback ready"}}</strong>
+                    <small hidden=move||!changes.get()>"Update affected comments and the overall goal together. Your edits stay in place."</small>
+                    <div class="p1-row">
+                        <button type="button" class:primary-button=move||changes.get()||retry.is_some() class:secondary-button=move||!changes.get()&&retry.is_none()
+                            disabled=move||!auto.allowed.get()||(!changes.get()&&retry.is_none())
+                            on:click=move|_|auto.submit.run(json!({}))>{move||if changes.get(){"Regenerate feedback"}else{retry.unwrap_or("Regenerate feedback")}}</button>
+                        <small>"Uses saved Azure results. No new audio check."</small>
+                    </div>
                 </aside>
             })}
+            {managed.then(||view!{
+                <div class="p1-comments" hidden=move||editing.get()>
+                    {ielts_feedback::Rubric::Speaking.criteria().into_iter().enumerate().map(|(i,name)|view!{
+                        <div hidden=!has_feedback&&matches!(i,0|3)><h4>{name}</h4><p>{move||criteria.with(|v|v[i].clone())}</p></div>
+                    }).collect_view()}
+                    <div class="p1-goal" hidden=!has_feedback><h4>"Overall feedback"</h4><p>{move||message.get()}</p></div>
+                </div>
+            })}
+            <div class="p1-edit" hidden=reading>
             <article class="voice-card">
-                <h4>"IELTS Speaking feedback"</h4>
+                <h4 hidden=managed>"IELTS Speaking feedback"</h4>
                 {ielts_feedback::Rubric::Speaking.criteria().into_iter().enumerate().map(|(i,name)|view!{
                     <label>{name}<textarea maxlength="2000" rows="3" prop:value=move||criteria.with(|v|v[i].clone())
                         on:input=move|e|{
@@ -1461,6 +1544,8 @@ fn Editor(desk: Desk, detail: Detail, audio: Audio, duration: ReadSignal<f64>) -
             <overall::Field desk=desk id=id draft=draft controls=refinement message=message history=overall enabled=can_suggest />
             </div>
             </div>
+            </div>
+            {review_options}
             <small>"Listen before scoring pronunciation and fluency. Leave Speaking unchecked for short samples or insufficient evidence."</small>
             <feedback::Rubrics editor=editor writing=false speaking=true private=private />
             {(assisted && !private).then(||view!{

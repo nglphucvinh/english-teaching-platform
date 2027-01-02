@@ -967,7 +967,7 @@ pub(super) fn Panel(
         <details node_ref=details class="voice-card pronunciation" tabindex="-1"
             data-unsaved=move||((!managed&&pending.get()) || state.edited_note.get()).then_some("true")
             on:toggle=move |_|{expanded.set(details.get_untracked().is_some_and(|d|d.open()));position()}>
-            <summary>"Pronunciation · Private listening checks"
+            <summary>{if managed{"Pronunciation"}else{"Pronunciation · Private listening checks"}}
                 <span class="check-state">{move||{
                     if assessing.get() {Some(JobState::Working.label())}
                     else if saved() && state.status.with(|p|p.job.is_some_and(|j|j.state==JobState::Ready)) {Some("Assessment ready")}
@@ -977,7 +977,11 @@ pub(super) fn Panel(
             </summary>
             {initial_saved.then(||view!{
                 <div class="course-actions">
-                    <strong>{format!("Checked · {}",label(start.get_untracked(),end.get_untracked()))}</strong>
+                    <small>{move||{
+                        let [from,to]=choice.unwrap_or_default();
+                        if from==0 && (duration.get()*1000.).floor()==to as f64 {"Whole recording".to_owned()}
+                        else{format!("{} – {}",part_one::clock(from),part_one::clock(to))}
+                    }}</small>
                     <button type="button" class="link-button" disabled=move||pending.get()||checking.get()||desk.busy.get()
                         on:click=move|_|advanced.update(|v| *v = !*v)>{move||if advanced.get(){"Hide timestamps"}else{"Change timestamps"}}</button>
                 </div>
@@ -1086,7 +1090,8 @@ pub(super) fn Panel(
                 let can_refresh=state.status.with_untracked(|p|p.enabled);
                 view!{
                     <article class="voice-card speech-results">
-                        <h4>"Pronunciation assessment"</h4>
+                        <part_one::Extra compact=managed summary="Azure assessment details">
+                        <h4 hidden=managed>"Pronunciation assessment"</h4>
                         <dl>
                             <div><dt>"Word accuracy"</dt><dd>{format!("{}/100",data.accuracy)}</dd></div>
                             <div><dt>"Fluency"</dt><dd>{data.fluency.map(|n|format!("{n}/100")).unwrap_or_else(||"Unavailable".into())}</dd></div>
@@ -1094,6 +1099,7 @@ pub(super) fn Panel(
                             <div><dt>"Worth replaying"</dt><dd>{data.attention}</dd></div>
                         </dl>
                         <small>"These Azure scores describe the original clip. Exclusions apply to feedback only. IELTS bands stay unchanged."</small>
+                        </part_one::Extra>
                         {truncated.then(||view!{
                             <div class="voice-card voice-mode">
                                 <strong>{format!("This older check saved {} of {} words.",data.cues.len(),data.attention)}</strong>
@@ -1104,8 +1110,9 @@ pub(super) fn Panel(
                                 })}
                             </div>
                         })}
-                        {if data.attention==0 {"No words were flagged or scored below 75. Listen for clarity, stress and rhythm across the answer."}
-                         else {"Listen for clarity in context. Exclude an example if Azure misheard it or you’re unsure. This leaves the transcript unchanged."}}
+                        <div class="replay-instructions">{if data.attention==0 {"No words were flagged or scored below 75. Listen for clarity, stress and rhythm across the answer."}
+                         else if managed {"Listen before deciding. Exclude a misheard word from coaching. The transcript stays as written."}
+                         else {"Listen for clarity in context. Exclude an example if Azure misheard it or you’re unsure. This leaves the transcript unchanged."}}</div>
                         {replay_list(state,audio,data.cues)}
                         <div class="word-review-actions" class:pending=move||pending.get()>
                             <span role="status">{move||{
@@ -1131,7 +1138,7 @@ pub(super) fn Panel(
                             </Show>
                         </div>
                         {state.notice(true)}
-                        {groq.then(||view!{<small>"Groq reviews all included examples across every page for recurring patterns. Updating feedback keeps teacher edits and uses no Azure quota."</small>})}
+                        {(groq&&!managed).then(||view!{<small>"Groq reviews all included examples across every page for recurring patterns. Updating feedback keeps teacher edits and uses no Azure quota."</small>})}
                         {(!refinement.enabled).then(||view!{
                         <label>{move||if state.generated.get(){"Groq practice note · Edit before adding"}else{"Practice note"}}
                             <textarea rows="4" maxlength="1000" prop:value=move||state.suggestion.get()
@@ -1220,7 +1227,7 @@ fn replay_row(
             </button>
             <details class="word-details" open=expand>
                 <summary>
-                    {cue.word.clone()}<time>{format!("{:02}:{:02}",time/60,time%60)}</time>
+                    <span class="cue-word">{cue.word.clone()}</span><time>{format!("{:02}:{:02}",time/60,time%60)}</time>
                     <small class:word-difference=comparison.is_some()>
                         {if comparison.is_some() {"Wording differs"} else {reason}}
                     </small>

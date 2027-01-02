@@ -440,6 +440,7 @@ pub(super) fn AnswerFields(
     i: usize,
     private: bool,
     compact: bool,
+    children: Children,
 ) -> impl IntoView {
     let s = updates.session;
     let answers = updates.answers;
@@ -490,11 +491,18 @@ pub(super) fn AnswerFields(
         updates.generate();
     };
     let note_id = format!("answer-note-{}-{i}", updates.id);
+    let (before, tools) = if compact {
+        (None, Some(children()))
+    } else {
+        (Some(children()), None)
+    };
     view! {
-        <label>{if private{"Transcript"}else{"Student transcript"}}<textarea rows="4" maxlength="50000"
+        {before}
+        <label class="answer-transcript"><span class:p1-sr=compact>{if private{"Transcript"}else{"Student transcript"}}</span><textarea rows=if compact{"3"}else{"4"} maxlength="50000"
             prop:value=transcript on:focus=move|_|first_input.set_value(true)
             on:input=move|e|{edit(event_target_value(&e),first_input.get_value());first_input.set_value(false);} /></label>
-        <part_one::Extra compact=compact summary="Transcript tools and answer note">
+        <part_one::Extra compact=compact summary="Answer note and transcript tools">
+        {tools}
         <Show when=move||tracking.with(Option::is_some)>
             <div class="feedback-style transcript-tools">
                 <div class="course-actions">

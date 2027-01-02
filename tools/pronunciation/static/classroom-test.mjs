@@ -262,6 +262,12 @@ async function checkPartOne() {
   await upload(longer);
   const dialog = tools.getByRole("dialog",{name:/Choose up to 3 minutes/});
   await dialog.getByText(/3:01/).waitFor();
+  async function capture(name, anchor) {
+    if (!process.env.TEST_SCREENSHOTS) return;
+    if (anchor) await tools.locator(anchor).evaluate(el=>el.scrollIntoView({block:"start"}));
+    await page.screenshot({path:process.env.TEST_SCREENSHOTS+"/"+name+".png"});
+  }
+  await capture("choose-clip");
   await button(dialog,"Select timestamps").click();
   await tools.getByLabel("End (seconds)",{exact:true}).fill("180.001");
   const save = button(tools,"Save private preview");
@@ -272,9 +278,23 @@ async function checkPartOne() {
     await page.setViewportSize({width,height:900});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   }
+  await capture("timestamps",".tools-bar");
+  await button(tools,"Choose after saving").click();
+  await tools.getByText("Choose a clip after saving",{exact:true}).waitFor();
+  assert.ok(await save.isEnabled());
   await button(tools,"Remove recording").click();
   await upload(Buffer.from(wav));
-  await tools.getByText("Automatic pronunciation check · Full 3:00").waitFor();
+  await tools.getByText("Automatic pronunciation check",{exact:true}).waitFor();
+  await tools.getByText("✓ Whole recording").waitFor();
+  await tools.getByText(/Azure will check the full 3:00/).waitFor();
+  const seek = tools.getByRole("slider",{name:"Playback position"});
+  await seek.waitFor();
+  assert.equal(await tools.locator(".p1-wave span").count(),74);
+  await capture("setup",".tools-bar");
+  await seek.press("ArrowRight");
+  assert.ok(await tools.locator("audio").evaluate(el=>el.currentTime>0));
+  await button(tools,"Play recording").click();
+  await button(tools,"Pause recording").click();
   assert.equal(await dialog.count(),0);
   const checks=[];
   page.on("request",r=>{
@@ -282,13 +302,25 @@ async function checkPartOne() {
   });
   await save.click();
   await tools.getByText("Ready for review",{exact:true}).waitFor();
-  await tools.locator("audio").waitFor();
+  await seek.waitFor();
+  await capture("review",".p1-title");
+  assert.ok(await button(tools,"Regenerate feedback").isDisabled());
+  await button(tools,"View saved review").click();
+  await seek.waitFor();
+  assert.ok(await tools.getByText("Check transcript",{exact:true}).isHidden());
+  await button(tools,"Edit review").click();
+  await tools.getByText("Check transcript",{exact:true}).waitFor();
+  const assessment = tools.getByText("Azure assessment details",{exact:true});
+  await assessment.click();
   await tools.getByText("82.5/100").waitFor();
+  await assessment.click();
   assert.equal(await button(tools,"Load recording").count(),0);
   const goal = tools.getByLabel("Overall feedback and practice goal");
-  assert.equal(await goal.inputValue(),"Link your ideas and practise the last sound in jeans.");
+  assert.ok(await goal.isHidden());
+  assert.equal(await tools.locator(".p1-goal p").textContent(),"Link your ideas and practise the last sound in jeans.");
   const answer=tools.getByLabel("Transcript",{exact:true}).first();
   await tools.getByRole("button",{name:/^Exclude awesome/}).click();
+  await tools.getByText("Feedback may be out of date",{exact:true}).waitFor();
   await button(tools,"All (26)").click();
   await tools.getByRole("button",{name:/^Exclude comfortable/}).click();
   await tools.getByRole("button",{name:/^Restore comfortable/}).click();
@@ -300,23 +332,28 @@ async function checkPartOne() {
   await tools.getByRole("button",{name:/^Restore awesome/}).waitFor();
   await tools.getByText("24 included · 2 excluded").waitFor();
   await answer.fill("Yes, I like fashion.");
+  await button(tools,"Edit").click();
   await tools.getByLabel("Lexical resource",{exact:true}).fill("Use the word linen.");
+  await button(tools,"Done").click();
+  await tools.getByText("Use the word linen.",{exact:true}).first().waitFor();
   await button(tools,"Regenerate feedback").click();
   await tools.getByText("Review your saved comments",{exact:true}).waitFor();
+  await assessment.click();
   await tools.getByText("82.5/100").waitFor();
+  await assessment.click();
+  await button(tools,"Edit").click();
   assert.equal(await goal.inputValue(),"Describe a shirt using the word linen.");
   assert.equal(await answer.inputValue(),"Yes, I like fashion.");
-  await tools.getByText("Transcript tools and answer note",{exact:true}).first().click();
+  await tools.getByText("Answer note and transcript tools",{exact:true}).first().click();
   assert.equal(await tools.getByLabel("Feedback on this answer").first().inputValue(),"Explain what you like.");
   assert.equal(await tools.getByLabel("Pronunciation",{exact:true}).inputValue(),"Practise saying a short sentence clearly.");
+  await button(tools,"Done").click();
+  await tools.getByText("Answer note and transcript tools",{exact:true}).first().click();
   assert.ok(checks.length>=2 && checks.every(r=>r.cached_only));
   for (const width of [320,768,1280]) {
     await page.setViewportSize({width,height:900});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
-    if(process.env.TEST_SCREENSHOTS) {
-      await tools.locator(".review-layout").evaluate(el=>el.scrollIntoView({block:"start"}));
-      await page.screenshot({path:process.env.TEST_SCREENSHOTS+"/automatic-"+width+".png"});
-    }
+    await capture("automatic-"+width,".p1-title");
   }
   assert.deepEqual(errors,[]);
   console.log("Part 1 upload, cutoff, automatic review, regeneration and phone layout passed");

@@ -10,17 +10,90 @@ const LIMIT: f64 = 24_000_000.0;
 const RECORD_ERROR: &str =
     "Could not record. Allow microphone access over HTTPS or upload audio instead.";
 
+#[wasm_bindgen::prelude::wasm_bindgen(module = "/src/clip.js")]
+extern "C" {
+    #[wasm_bindgen(catch)]
+    async fn waveform(player: &web_sys::HtmlAudioElement) -> Result<js_sys::Uint8Array, JsValue>;
+}
+
+fn elapsed(seconds: f64) -> String {
+    let total = seconds as u32;
+    format!("{}:{:02}", total / 60, total % 60)
+}
+
+pub(super) fn play(player: &web_sys::HtmlAudioElement) {
+    if let Ok(started) = player.play() {
+        // Pausing or changing recordings before playback starts rejects this promise.
+        spawn_local(async move {
+            let _ = JsFuture::from(started).await;
+        });
+    }
+}
+
 #[component]
 fn Player(
     url: String,
     label: String,
+    #[prop(optional)] timeline: bool,
     #[prop(optional)] node: NodeRef<leptos::html::Audio>,
 ) -> impl IntoView {
     let cleanup = url.clone();
     on_cleanup(move || {
         let _ = Url::revoke_object_url(&cleanup);
     });
-    view! {<audio node_ref=node controls src=url preload="metadata" aria-label=label></audio>}
+    if !timeline {
+        return view! {<audio node_ref=node controls src=url preload="metadata" aria-label=label></audio>}.into_any();
+    }
+    let bars = RwSignal::new(Vec::<u8>::new());
+    let playing = RwSignal::new(false);
+    let time = RwSignal::new(0.);
+    let total = RwSignal::new(0.);
+    let custom = move || bars.with(|v| !v.is_empty());
+    let load = move |_| {
+        if let Some(player) = node.get_untracked() {
+            total.set(player.duration());
+            spawn_local(async move {
+                if let Ok(samples) = waveform(&player).await {
+                    bars.try_set(samples.to_vec());
+                }
+            });
+        }
+    };
+    let toggle = move |_| {
+        if let Some(player) = node.get_untracked() {
+            if player.paused() {
+                play(&player);
+            } else {
+                let _ = player.pause();
+            }
+        }
+    };
+    view! {
+        <audio node_ref=node controls hidden=custom src=url preload="metadata" aria-label=label
+            on:loadedmetadata=load on:play=move |_|playing.set(true) on:error=move |_|bars.set(Vec::new()) on:pause=move |_|playing.set(false)
+            on:timeupdate=move|ev|time.set(event_target::<web_sys::HtmlAudioElement>(&ev).current_time())></audio>
+        <div class="p1-player" aria-live="off" hidden=move||!custom()>
+            <button type="button" on:click=toggle aria-label=move||if playing.get(){"Pause recording"}else{"Play recording"}>
+                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                    <path fill="currentColor" d=move||if playing.get(){"M5 3h4v14H5zm7 0h4v14h-4z"}else{"M6 3v14l11-7z"} />
+                </svg>
+            </button>
+            <div class="p1-wave">
+                {move||bars.with(|values| values.iter().enumerate().map(|(i,h)|{
+                    let fraction = i as f64 / values.len() as f64;
+                    view!{<span aria-hidden="true" style:height=format!("{h}px") class:heard=move||time.get().gt(&(total.get()*fraction))></span>}
+                }).collect_view())}
+                <input aria-label="Playback position" type="range" min="0" step="0.1"
+                    max=move||total.get() prop:value=move||time.get() aria-valuetext=move||elapsed(time.get())
+                    on:input=move|ev|if let Some(player)=node.get_untracked(){
+                        let seconds=event_target::<HtmlInputElement>(&ev).value_as_number();
+                        player.set_current_time(seconds);
+                        time.set(seconds);
+                    } />
+            </div>
+            <span>{move||format!("{} / {}",elapsed(time.get()),elapsed(total.get()))}</span>
+        </div>
+    }.into_any()
 }
 
 #[component]
@@ -67,7 +140,7 @@ pub(super) fn Playback(
                     {move||if busy.get(){"Loading audio…"}else{"Load recording"}}
                 </button>
             </Show>
-            {move||audio.get().map(|url|view!{<Player node=node url=url label=if attempt==0{"Speaking exercise recording".to_owned()}else{format!("Submitted recording for attempt {attempt}")} />})}
+            {move||audio.get().map(|url|view!{<Player node=node url=url timeline=auto_load label=if attempt==0{"Speaking exercise recording".to_owned()}else{format!("Submitted recording for attempt {attempt}")} />})}
             <Show when=move||!error.get().is_empty()><p role="alert" class="error-message">{move||error.get()}</p></Show>
         </div>
     }
@@ -228,6 +301,7 @@ pub(super) fn AudioInput(
     recording: RwSignal<bool>,
     #[prop(optional)] consent: Option<RwSignal<bool>>,
     #[prop(optional)] upload_only: bool,
+    #[prop(optional)] timeline: bool,
     #[prop(optional)] preview_audio: NodeRef<leptos::html::Audio>,
 ) -> impl IntoView {
     let error = RwSignal::new("");
@@ -280,8 +354,15 @@ pub(super) fn AudioInput(
     };
     view! {
         <div class="audio-input">
-            <strong>"Speaking recording"</strong>
-            <small>{if upload_only{"Upload WAV, MP3, WebM or M4A up to 24 MB. Check the recording before saving."}else{"Record up to 10 minutes or upload WAV, MP3, WebM or M4A up to 24 MB. Preview before submitting."}}</small>
+            {if timeline {
+                view!{<div class="p1-row">
+                    <strong>"Speaking recording"</strong>
+                    <span class="p1-success" hidden=move||file.audio.with(Option::is_none)>"✓ Ready"</span>
+                </div>}.into_any()
+            } else {
+                view!{<strong>"Speaking recording"</strong>}.into_any()
+            }}
+            <small hidden=move||timeline&&file.audio.with(Option::is_some)>{if upload_only{"Upload WAV, MP3, WebM or M4A up to 24 MB. Check the recording before saving."}else{"Record up to 10 minutes or upload WAV, MP3, WebM or M4A up to 24 MB. Preview before submitting."}}</small>
             <div class="course-actions" hidden=upload_only>
                 <Show when=move||recording.get() fallback=move||view!{
                     <button class="secondary-button" type="button" on:click=start disabled=move||file.audio.with(Option::is_some)>"Record audio"</button>
@@ -300,10 +381,12 @@ pub(super) fn AudioInput(
             <For each=move||file.audio.get() key=|file| (file.name(),file.last_modified() as i64,file.size() as i64)
                 children=move|file| {
                     let url=Url::create_object_url_with_blob(&file);
-                    view!{
-                        <strong>{file.name()}</strong>
-                        {url.ok().map(|url|view!{<Player node=preview_audio url=url label="Preview your speaking recording".to_owned() />})}
-                        <button type="button" class="link-button" on:click=move|_|capture.choose(None)>"Remove recording"</button>
+                    let player=url.ok().map(|url|view!{<Player node=preview_audio timeline=timeline url=url label="Preview your speaking recording".to_owned() />});
+                    let remove=view!{<button type="button" class="link-button" on:click=move|_|capture.choose(None)>"Remove recording"</button>};
+                    if timeline {
+                        view!{<div class="p1-row audio-name"><span>{file.name()}</span>{remove}</div>{player}}.into_any()
+                    } else {
+                        view!{<strong>{file.name()}</strong>{player}{remove}}.into_any()
                     }
                 } />
             <Show when=move||!error.get().is_empty()><p class="error-message" role="alert">{move||error.get()}</p></Show>
