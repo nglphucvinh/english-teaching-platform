@@ -1,6 +1,6 @@
 # Azure Pronunciation Assessment for the Speaking Transcriber
 
-**[Private sound details on Render staging](../deploy/render.md#staging-results-for-pr-105) · 2 January 2027.** Teachers can [review every replay candidate](#review-recognition-errors-before-sharing) before or after Groq drafts coaching. Azure provides the pronunciation assessment. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
+**[Automatic Part 1 review](../deploy/render.md#staging-results-for-pr-107) and [private sound details](../deploy/render.md#staging-results-for-pr-105) are live on Render staging · 2 January 2027.** Teachers can [review every replay candidate](#review-recognition-errors-before-sharing) before or after Groq drafts coaching. Azure provides the pronunciation assessment. Praat provides local pause timing. The [integrated F0 test](#integrated-f0-test) covers the earlier local worker. Live three-minute measurements remain open.
 
 ## Teacher workflow
 
@@ -202,7 +202,9 @@ In a separate terminal run `cd frontend && trunk serve`. Stop the API to end the
 
 ## API and privacy
 
-For [Teacher Tools](speaking-transcriber.md#private-assessments-in-tools), use `/api/tools/transcriber/{id}/pronunciation` with the same request and response as the course endpoint below. Read `pronunciation.attempts` from the teacher review. Send the selected times in milliseconds and the current attempt count.
+For [automatic Part 1 reviews](speaking-transcriber.md#automatic-part-1-review), the server runs Azure inside the private preview. Reopen evidence with `cached_only: true`. A cache miss cannot dispatch audio. Save word choices with the draft and send the saved version and generation to [`POST /api/tools/transcriber/{id}/regenerate`](../README.md#transcriber-api-and-deployment). Only an explicit clip on that endpoint can start another Azure check. The preview supplies the progress and Inbox result for the whole run.
+
+For separate checks in [Teacher Tools](speaking-transcriber.md#private-assessments-in-tools), use `/api/tools/transcriber/{id}/pronunciation` with the same request and response as the course endpoint below. Read `pronunciation.attempts` from the teacher review. Send the selected times in milliseconds and the current attempt count.
 
 | Action | Method and path | JSON body | Success |
 | --- | --- | --- | --- |

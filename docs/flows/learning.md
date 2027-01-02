@@ -142,11 +142,39 @@ flowchart TD
 
 ## 12 · Reviewing a recording from class
 
-For [private assessments](../speaking-transcriber.md#private-assessments-in-tools), start in **Tools**. For a review that can go to an enrolled student, start in **Grading** or **Courses**. The [Speaking Transcriber](../../README.md#speaking-transcriber) keeps teacher drafts private. New teacher uploads use the platform agreement. Older pending requests still require student approval for the named provider and purpose. Withdrawal or a switch to manual work discards pending responses. Teachers can [review words](../azure-pronunciation.md#review-recognition-errors-before-sharing) before or after Groq coaching.
+For [private assessments](../speaking-transcriber.md#private-assessments-in-tools), start in **Tools**. For a review that can go to an enrolled student, start in **Grading** or **Courses**. The [Speaking Transcriber](../../README.md#speaking-transcriber) keeps teacher drafts private. New teacher uploads use the platform agreement. Older pending requests still require student approval for the named provider and purpose. Withdrawal or a switch to manual work discards pending responses. For [automatic Part 1 reviews](../speaking-transcriber.md#automatic-part-1-review), teachers check the transcript and pronunciation examples after processing. For separate checks, they can [review words](../azure-pronunciation.md#review-recognition-errors-before-sharing) before or after Groq coaching.
+
+### Automatic Part 1 review in Tools
 
 ```mermaid
 flowchart TD
-    T["Tools → Speaking Assessment"] --> U["Choose Part 1, 2 or 3, an optional private folder, the exercise and audio"]
+    Upload["New Part 1 Groq preview in Tools"] --> Clip{"Recording duration?"}
+    Clip -->|Under 1 second| Replace["Choose a longer recording"]
+    Replace --> Upload
+    Clip -->|1 to 180 seconds| Full["Use whole recording or isolate learner speech"]
+    Clip -->|Over 3 minutes| Select["Select 1–180 seconds now or defer"]
+    Clip -->|Unknown| Later["Choose timestamps after saving"]
+    Full --> Save["Save private preview and transcribe the full recording"]
+    Select --> Save
+    Later --> Save
+    Save --> Chosen{"Clip selected?"}
+    Chosen -->|No| Pick["Select learner speech in the saved review"]
+    Pick --> Check["Check selected clip with Azure"]
+    Chosen -->|Yes| Check
+    Check --> Refine["Update fluency and pronunciation, then the overall goal"]
+    Refine --> Verify["Check transcript and exclude or restore words"]
+    Verify -->|Corrections| Update["Regenerate from saved evidence and keep teacher edits"]
+    Update --> Verify
+    Verify -->|Finished| Private["Enter practice bands if supported and keep the review private"]
+```
+
+If a step fails, reopen the partial draft and retry the indicated step. Reopening or regenerating from saved evidence uses no additional Azure seconds.
+
+### Other Tools reviews and course reviews
+
+```mermaid
+flowchart TD
+    T["Tools → Speaking Assessment"] --> U["Choose the part, optional folder, exercise and audio"]
     U --> B{"How should the review start?"}
     A["Course → Speaking"] --> V["Choose the student, exercise and recording"]
     V --> B
@@ -201,17 +229,17 @@ flowchart TD
     J --> Q{"Where did the review start?"}
     I -->|No| Q
     Q -->|Tools| S["Keep in private review history"]
-    S --> AH["Search, filter or move reviews between folders and Ungrouped"]
-    AH --> AI{"Delete a folder?"}
-    AI -->|Default| AJ["Keep the reviews in Ungrouped"]
-    AI -->|Explicit permanent deletion| AK["Recheck contents and processing before removing reviews and queuing audio cleanup"]
+    S --> Folders["Search, filter or move reviews between folders and Ungrouped"]
+    Folders --> DeleteFolder{"Delete a folder?"}
+    DeleteFolder -->|Default| KeepReviews["Keep the reviews in Ungrouped"]
+    DeleteFolder -->|Explicit permanent deletion| RemoveReviews["Recheck contents and processing before removing reviews and queuing audio cleanup"]
     Q -->|Course| K["Approve any estimate and choose whether to share corrected transcripts"]
     K --> L["Preview and return feedback to the selected student"]
 ```
 
 [Private folders](../speaking-transcriber.md#organize-private-reviews) belong only to the teacher in Tools. Moving a review does not change its feedback, create an enrollment or restart a check.
 
-**[Transcript updates](../speaking-transcriber.md#update-feedback-after-correcting-a-transcript)** An answer request uses the selected questions and saved transcripts. IELTS comments use all nonempty answers. Review organization, vocabulary and grammar separately from audio evidence. Request the goal after approving the criteria.
+**[Transcript updates](../speaking-transcriber.md#update-feedback-after-correcting-a-transcript)** An answer request uses the selected questions and saved transcripts. IELTS comments use all nonempty answers. Review organization, vocabulary and grammar separately from audio evidence. In automatic Part 1 reviews the overall update follows the criteria. For individual suggestions, request the goal after approving the criteria.
 
 **[Feedback style](../speaking-transcriber.md#choose-the-feedback-style)** A rewrite uses the saved answer notes, criterion comments and overall text. It keeps transcripts and scoring unchanged.
 

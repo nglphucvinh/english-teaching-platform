@@ -1,16 +1,18 @@
 # Speaking transcriber for teachers
 
-**[Guided pronunciation review](azure-pronunciation.md#compare-azure-and-whisper) with [private sound details](../deploy/render.md#staging-results-for-pr-105), [private review folders](#organize-private-reviews), [transcript updates](#update-feedback-after-correcting-a-transcript) and [simple English rewrites](#choose-the-feedback-style) are on Render staging · 2 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
+**[Automatic Part 1 review](#automatic-part-1-review), [guided pronunciation review](azure-pronunciation.md#compare-azure-and-whisper) with [private sound details](../deploy/render.md#staging-results-for-pr-105), [private review folders](#organize-private-reviews), [transcript updates](#update-feedback-after-correcting-a-transcript) and [simple English rewrites](#choose-the-feedback-style) are on Render staging · 2 January 2027.** Choose **Tools** for a private assessment. Choose **Grading** or **Courses** when an enrolled student should receive feedback. See the [phased roadmap](../BRD.md#speaking-transcriber-sequence).
 
 ## Private assessments in Tools
 
 Choose **Tools → Speaking Assessment** to grade a recording without a course or student account. Select **Speaking Part 1**, **Part 2** or **Part 3**. Add an exercise title, the questions or cue card and one recording. Writing Assessment is marked **Coming soon**.
 
-**Save private preview** sends the recording and questions to the configured speech provider. Choose **Manual review** to enter the transcript and feedback yourself. The usual playback, optional pronunciation checks and teacher-entered practice bands are available. Only the teacher who created the assessment can access it. There is no student notification, release action or grade entry.
+**Save private preview** sends the recording and questions to the configured speech provider. Choose **Manual review** to enter the transcript and feedback yourself. New [Part 1 Groq previews](#automatic-part-1-review) include an automatic pronunciation check when a clip is selected. Other reviews keep the separate check. Teachers enter all practice bands. Only the teacher who created the assessment can access it. There is no student notification, release action or grade entry.
 
 Edits save automatically. Choose **View saved review** to read the transcript alongside your notes and scores. **Assess another recording** returns to the part picker. Reopen or delete a review from **Private review history** on that screen.
 
 ## Automatic Part 1 review
+
+**[Live on Render staging in PR #107](../deploy/render.md#staging-results-for-pr-107)** · Use synthetic speech for the [live provider walkthrough](../deploy/render.md#verify-automatic-part-1-review).
 
 For a new **Tools → Speaking Assessment → Speaking Part 1** review, choose **Groq · Private preview**. This workflow starts only when you choose **Save private preview**. Saving can incur Groq and Azure charges.
 
@@ -91,25 +93,27 @@ If an update fails, retry or continue editing. Changes in the draft dismiss the 
 
 ## Update overall feedback
 
-In **Tools** or a course, open an authorized Groq preview. Review the four IELTS comments first. If you have just checked pronunciation, apply any suggested replacements you want to use. The reminder beside **Overall feedback** appears when the comments change. You can also request a new suggestion without running a pronunciation check.
+New [automatic Part 1 reviews](#automatic-part-1-review) already include the overall update when processing finishes. To request an individual suggestion in **Tools** or a course, open an authorized Groq preview. Review the four IELTS comments first. If you have just checked pronunciation, apply any suggested replacements you want to use. The reminder beside **Overall feedback** appears when the comments change. You can also request a new suggestion without running a pronunciation check.
 
 1. Complete all four comments and wait for autosave. Choose **Suggest update** beside the overall comment, or **Suggest feedback** if it is empty.
 2. Compare the **AI suggestion** with your original. Check that the strength, priorities and practice goal match what you heard. **Try again** requests another version. **Keep mine** dismisses the suggestion and clears the reminder for those comments.
 3. Choose **Use suggestion** to replace only the overall text. Wait for **Last saved**. **Undo overall feedback update** restores the previous wording even after reopening the draft. Typing in the overall field clears this undo step.
 4. In a course, check the review again before previewing and returning feedback. Tools reviews stay private.
 
-Overall suggestions, style rewrites and transcript updates share **10 requests per review per UTC day**. Retries and failed calls to Groq count toward the limit. After reaching it, keep editing manually or reopen the review after midnight UTC.
+Overall suggestions, style rewrites and transcript updates share **10 requests per review per UTC day**. Each new request for these updates counts, including failed calls. Applying a saved automatic suggestion after an interruption uses no additional request. After reaching it, keep editing manually or reopen the review after midnight UTC.
 
-Each overall request sends Groq the four saved comments. Remove identifying details from them first. The app does not attach the audio, transcript, previous overall text or scores. There is no Azure charge for this action. Editing a comment or the overall field discards a pending suggestion. Leaving the editor discards any unaccepted suggestion. If generation fails, use **Retry** or continue writing. Manual reviews, OpenAI previews and withdrawn permissions do not enable this action.
+Each overall request sends Groq the four saved comments. Remove identifying details from them first. The app does not attach the audio, transcript, previous overall text or scores. There is no Azure charge for this action. Editing a comment or the overall field discards a pending suggestion. Leaving the editor discards an unaccepted individual suggestion. An automatic Part 1 run continues on the server. If generation fails, use **Retry** or continue writing. Manual reviews, OpenAI previews and withdrawn permissions do not enable this action.
 
 ## Private preview notifications
 
-After **Save private preview** starts processing, you can leave the review. In both Teacher Tools and course speaking reviews, the teacher who owns the review receives a notification when Groq or OpenAI finishes.
+After **Save private preview** starts processing, you can leave the review. The owning teacher can receive a private preview notification in Tools and course reviews.
+
+For [automatic Part 1 reviews](#automatic-part-1-review), the preview includes the audio check. Expect one result per run. **Transcript ready · Select learner audio** means the clip is still needed. **Partial draft · Review and retry** opens saved work after a failed step. **Review your saved comments** means the update preserved your edits.
 
 - Choose **Open preview** to read the saved draft. **Review and retry** opens a failed preview. You can continue manually or confirm a retry when available. Opening the notification never sends the recording again.
 - If you stay in the review or its history, the status updates there. On another page, recent results appear in a dismissible notification. **View notifications** opens the Inbox when several results arrive together.
 - Dismissing a popup leaves its Inbox item unread. Viewing the draft or failure marks it read. After closing the tab, return to **Inbox → Notifications**. The latest preview attempt stays listed for up to 30 days. Only results from the last ten minutes can trigger a popup.
-- Turn **Private preview processing** off under **Inbox → Settings** to hide preview notifications and their unread count. Pronunciation assessments have a separate setting.
+- Turn **Private preview processing** off under **Inbox → Settings** to hide preview notifications and their unread count. Separate pronunciation checks have their own setting.
 
 Notifications contain the review title and status. Audio, transcripts and feedback stay in the review. A retry replaces the prior attempt. Cancellation, deletion, returning feedback or losing access removes the notification. Manual reviews and older permission requests do not create private preview notifications.
 
@@ -174,7 +178,7 @@ The [IELTS Speaking test](https://ielts.org/take-a-test/test-types/ielts-academi
 | 23B.1d.7d · Finding and filing | Search, filter, sort and file during upload. | Check the selected folder and mobile controls. |
 | [23B.1d.8a–8b · Guided review](azure-pronunciation.md#compare-azure-and-whisper) | Compare Azure and Whisper wording before listening for pronunciation. | Check occurrence choices across filters and pages. |
 | [23B.1d.8c · Sound details](azure-pronunciation.md#inspect-sound-details) | Inspect IPA accuracy and possible matches in context. | [Deployed in PR #105](../deploy/render.md#staging-results-for-pr-105). Check tied ranks, missing data and older clips. Keep the sound list private. |
-| [23B.1d.9a–9e · Automatic Part 1 review](#automatic-part-1-review) | Save once, then verify transcripts and pronunciation examples. | Tools only. Check long recordings, recovery and corrections on staging. |
+| [23B.1d.9a–9e · Automatic Part 1 review](#automatic-part-1-review) | Save once, then verify transcripts and pronunciation examples. | [PR #107 deployed](../deploy/render.md#staging-results-for-pr-107). [Check long recordings, recovery and corrections](../deploy/render.md#verify-automatic-part-1-review). |
 | [23B.1e · Tutor validation](../BRD.md#speaking-transcriber-sequence) | Compare suggestions with tutor judgments. | Evaluate false alarms, missed issues, cost and teacher time. |
 | 23C · Private pilot for F33 and F34 | Evaluate automated pronunciation scoring and proposed AI practice bands privately. | Require independent validation before release. F35 automated final grading stays excluded. |
 
@@ -186,7 +190,7 @@ A spoken answer to “What kind of clothes do you usually wear?” has no fixed 
 
 The synthetic comparison located both extended pauses. OpenPronounce missed the word substitutions and Whisper Phoneme CTC produced negative margins on some clean sounds. The [published pilot](https://nglphucvinh-ielts-pause-lab.static.hf.space/) merged in [PR #59](https://github.com/nglphucvinh/english-teaching-platform/pull/59) measures pauses on generated tones. Physical mobile checks remain open.
 
-In a private review, open **Pronunciation · Private listening checks** and play a learner-only selection. [Azure](azure-pronunciation.md) can suggest words to replay. Select 1–180 seconds and choose **Check with Azure** to send the clip directly. **Check pauses with Praat** analyzes the selected audio in the teacher’s browser. In manual reviews, check the [detailed results](azure-pronunciation.md#detailed-assessment), edit the suggested note and use **Add to Pronunciation** to save it in the existing draft. The teacher controls all scores and release. Classroom audio never goes to the public Space.
+For a separate pronunciation check, open **Pronunciation · Private listening checks** and play a learner-only selection. [Azure](azure-pronunciation.md) can suggest words to replay. Select 1–180 seconds and choose **Check with Azure** to send the clip directly. **Check pauses with Praat** analyzes the selected audio in the teacher’s browser. In manual reviews, check the [detailed results](azure-pronunciation.md#detailed-assessment), edit the suggested note and use **Add to Pronunciation** to save it in the existing draft. The teacher controls all scores and release. Classroom audio never goes to the public Space.
 
 Groq [refines eligible comments automatically](azure-pronunciation.md#automatic-ielts-feedback-refinement) unless you choose to review the words first. If Azure heard “awesome” during a hesitation, choose **Exclude** on that row. Choose **Generate Groq feedback** for the first request or **Update Groq feedback** for revised advice. Check **IELTS Speaking feedback** and correct the transcript separately if needed.
 
